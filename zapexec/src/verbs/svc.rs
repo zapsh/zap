@@ -68,7 +68,7 @@ fn run_ok(cmd: &str, args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-// ── systemd 实现 ───────────────────────────────────────────────
+// systemd 实现
 
 struct Systemd;
 impl ServiceManager for Systemd {
@@ -123,7 +123,7 @@ fn systemd_enabled(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-// ── openrc 实现 ────────────────────────────────────────────────
+// openrc 实现
 
 struct Openrc;
 impl ServiceManager for Openrc {

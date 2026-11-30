@@ -100,7 +100,7 @@ pub struct MailConfig {
     pub mailgun_region: String,
 }
 
-// ── 键名（与 system_basic.rs 保持一致）──────────────────────────
+// 键名（与 system_basic.rs 保持一致）
 const K_PROVIDER: &str = "basic_mail_provider";
 const K_FROM: &str = "basic_mail_from";
 const K_SMTP_HOST: &str = "basic_mail_host";
@@ -232,7 +232,7 @@ pub async fn send(
     }
 }
 
-// ── SMTP（lettre）──────────────────────────────────────────────
+// SMTP（lettre）
 async fn smtp_send(
     cfg: &MailConfig,
     to: &str,
@@ -317,7 +317,7 @@ async fn smtp_send(
     Ok(())
 }
 
-// ── SendGrid（Web API v3）──────────────────────────────────────
+// SendGrid（Web API v3）
 async fn sendgrid_send(
     cfg: &MailConfig,
     to: &str,
@@ -357,7 +357,7 @@ async fn sendgrid_send(
     Ok(())
 }
 
-// ── 阿里云 DirectMail（SingleSendMail，RPC + HMAC-SHA1）──────────
+// 阿里云 DirectMail（SingleSendMail，RPC + HMAC-SHA1）
 async fn aliyun_send(
     cfg: &MailConfig,
     to: &str,
@@ -441,7 +441,7 @@ async fn aliyun_send(
     Ok(())
 }
 
-// ── 腾讯云 SES（SendEmail，TC3-HMAC-SHA256）─────────────────────
+// 腾讯云 SES（SendEmail，TC3-HMAC-SHA256）
 /// 通用 TC3 签名 + 发送（payload 已包含 Simple 或 Template 结构）。
 async fn tencent_request(cfg: &MailConfig, payload: serde_json::Value) -> Result<(), String> {
     let secret_id = &cfg.tencent_secret_id;
@@ -565,7 +565,7 @@ async fn tencent_send_template(
     tencent_request(cfg, payload).await
 }
 
-// ── Mailgun（messages.send，Basic Auth）────────────────────────
+// Mailgun（messages.send，Basic Auth）
 fn mailgun_base(region: &str) -> String {
     if region.trim().eq_ignore_ascii_case("eu") {
         "https://api.eu.mailgun.net".to_string()
@@ -649,7 +649,7 @@ async fn mailgun_send_template(
     Ok(())
 }
 
-// ── 工具 ────────────────────────────────────────────────────────
+// 工具
 fn percent_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {

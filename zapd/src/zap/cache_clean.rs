@@ -139,7 +139,7 @@ async fn remove_via_exec(path: &Path) -> bool {
     }
 }
 
-// ── 日志 ────────────────────────────────────────────────
+// 日志
 
 fn analyze_logs(dir: &Path, protected: &HashSet<String>) -> TargetStat {
     let mut count = 0u64;
@@ -207,7 +207,7 @@ async fn clean_logs(dir: &Path, protected: &HashSet<String>) -> CleanResult {
     }
 }
 
-// ── 多用户日志（cron / Docker 构建）────────────────────
+// 多用户日志（cron / Docker 构建）
 
 /// 扫描某用户的 `<users_dir>/<用户名>/<sub>` 下所有 `run-<id>.log` 的聚合统计。
 ///
@@ -303,7 +303,7 @@ async fn clean_user_logs(
     }
 }
 
-// ── 运行现场（编译产物） ────────────────────────────────
+// 运行现场（编译产物）
 
 fn analyze_runs(dir: &Path, protected: &HashSet<String>) -> TargetStat {
     let mut count = 0u64;
@@ -375,7 +375,7 @@ async fn clean_runs(dir: &Path, protected: &HashSet<String>) -> CleanResult {
     }
 }
 
-// ── 下载缓存 ────────────────────────────────────────────
+// 下载缓存
 
 /// 通用「整目录清空」型目标的扫描：统计目录下全部条目。
 ///

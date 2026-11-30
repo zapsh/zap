@@ -187,7 +187,7 @@ pub async fn install(run_id: String) -> Response {
     .unwrap_or_else(|e| Response::err(-1, format!("任务执行失败: {e}")))
 }
 
-// ── sshd_config：可视化（原地改键）+ 文件编辑（全文）两种模式 ──────────
+// sshd_config：可视化（原地改键）+ 文件编辑（全文）两种模式
 //
 // 与 nginx.conf 不同，sshd_config 不做「全量重渲染」：
 //   - 发行版配置里有大量 Include、注释、Match 条件块,重渲染必然丢信息;

@@ -486,7 +486,7 @@ pub async fn test_connection(base: &str, token: &str, insecure: bool) -> Result<
     fetch_snapshot(&base, token, insecure, true).await
 }
 
-// ── 节点视图反向代理（/api/nodes/{id}/**）───────────────────────
+// 节点视图反向代理（/api/nodes/{id}/**）
 
 /// 代理等到响应头的超时（秒）：必须短于前端 axios 的 15s，否则浏览器先 abort，
 /// 用户看到的是「网络错误」而不是节点给出的真实原因。

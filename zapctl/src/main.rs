@@ -18,12 +18,12 @@ use std::process::Command as ProcessCommand;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
-// ── 服务登记表（后续新增服务在此处登记）───────────────────────
+// 服务登记表（后续新增服务在此处登记）
 // 不带 `.service` 后缀：由 [`svc::unit_name`] 统一补上。
 const UNIT_ZAPD: &str = "zapd";
 const UNIT_ZAPEXEC: &str = "zapexec";
 
-// ── 终端颜色（与 install.sh / rundev.sh 风格一致）─────────────
+// 终端颜色（与 install.sh / rundev.sh 风格一致）
 pub const GREEN: &str = "\x1b[0;32m";
 pub const RED: &str = "\x1b[0;31m";
 pub const YELLOW: &str = "\x1b[1;33m";
@@ -204,7 +204,7 @@ fn main() {
     }
 }
 
-// ── 子命令实现 ────────────────────────────────────────────────
+// 子命令实现
 
 /// 变更类操作（start/stop/restart/enable/disable）需要 root。
 fn manage(verb: &str, service: Service) -> Result<(), String> {
@@ -284,7 +284,7 @@ fn logs(service: Service, follow: bool, lines: u32) -> Result<(), String> {
     run_inherit("journalctl", &args_ref)
 }
 
-// ── 底层工具 ──────────────────────────────────────────────────
+// 底层工具
 
 pub fn ensure_root() -> Result<(), String> {
     let euid = unsafe { libc::geteuid() };

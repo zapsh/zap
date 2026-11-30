@@ -1,39 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 套餐（Packages）管理 ：
-//! Admin / Reseller Resource / Capability Management，
-//! 客户即继承该套餐的配额与能力开关。
+//! 套餐（Packages）管理：Admin / Reseller 的资源配额与能力开关，客户继承所属套餐。
 //!
-//! 限制项：
-//! - `disk_quota_mb`     磁盘配额（MB，0 = 不限），创建/变更用户时下发到系统 quota
-//! - `max_sites`         最大站点数（0 = 不限），创建站点时硬拦截
-//! - `max_domains`       单站点最大域名数（0 = 不限），创建/编辑站点时硬拦截
-//! - `max_bandwidth_mb`  月流量上限（MB，0 = 不限；面板暂无流量统计，仅记录与展示）
-//! - `max_mysql_dbs`     MySQL / MariaDB 数据库数量（0 = 不限），建库时硬拦截
-//! - `max_pgsql_dbs`     PostgreSQL 数据库数量（0 = 不限；面板暂无 PG 模块，仅记录与展示）
-//! - `max_ftp_users`     FTP 账号数量（0 = 不限；面板暂无 FTP 模块，仅记录与展示）
-//! - `fpm_spec_ref`      PHP-FPM 规格模板名（'' = 面板默认）
-//! - `allow_ssh`         是否允许使用 SSH 终端
-//! - `allow_proxy`       是否允许普通用户创建/编辑「反向代理」站点（upstream / location）
-//! - `allow_php`         是否允许该套餐的用户建 PHP 站点（默认开放；admin/reseller 恒可）
-//! - `allow_waf`         是否允许该套餐的用户为站点开启 WAF / 限速 / 限并发
-//!   （默认关闭，且仍要求全局 ModSecurity 已安装并启用）
-//! - `allow_docker`      是否允许该套餐的用户使用容器功能（默认关闭），
-//!   且**仅当容器运行时为 Podman 时**才对非管理员生效
-//! - `allow_apps`        是否允许部署应用（默认关闭）
-//! - `app_types`         允许部署的应用类型（逗号分隔，如 `python,nodejs`）；空 = 不限
-//! - `max_apps`          每个站点可部署的应用数量上限（0 = 不限）
-//! - `app_port_span`     每个用户分到的端口个数（0 = 不限）：端口段由「基准 + 用户ID × N」自动算出
-//! - `app_max_total`     该用户全部站点合计可部署的应用数量上限（0 = 不限）
+//! 限制项（除注明外，`0` 表示不限）：
+//! - 资源：`disk_quota_mb` 磁盘（下发系统 quota）、`max_sites` 站点、`max_domains` 单站域名、
+//!   `max_bandwidth_mb` 月流量（面板暂无统计，仅记录）、`max_mysql_dbs` / `max_pgsql_dbs` 数据库、
+//!   `max_ftp_users` FTP 账号（PG / FTP 面板暂无模块）、`fpm_spec_ref` FPM 规格（`''` = 默认）
+//! - 能力：`allow_ssh`、`allow_proxy`、`allow_php`（默认开，admin/reseller 恒可）、
+//!   `allow_waf`（默认关，仍需全局 ModSecurity 启用）、`allow_apps`、`app_types`（逗号分隔，空不限）、
+//!   `max_apps` 每站应用数、`app_max_total` 每用户应用总数、
+//!   `app_port_span` 每用户端口数（基准 + 用户ID × N 自动算段）
+//! - `allow_docker`：默认关，且仅当运行时为 Podman 时才对非管理员生效
 //!
-//! 归属：`owner_id = 0` 为全局套餐（admin 维护，所有人可用）；
-//! `owner_id` 为某 admin / reseller 自身 id 时，为仅该账号可见的私有套餐
-//! （reseller 自建的私有套餐，其资源 / 能力不得超过 reseller 自身套餐的上限）。
+//! 归属：`owner_id = 0` 全局套餐；非 0 为该 admin/reseller 私有，
+//! 其资源 / 能力不得超过 owner 自身套餐上限。
 //!
-//! 端点：
-//! - GET  /system/package/list    套餐列表（admin 全量；reseller 全局 + 自己名下）
-//! - POST /system/package/add     新增
-//! - POST /system/package/update  修改
-//! - POST /system/package/delete  删除（被客户引用时拒绝）
+//! 端点：GET /system/package/list、POST /system/package/{add,update,delete}（被引用时拒绝删除）。
 
 use std::net::SocketAddr;
 
@@ -264,7 +245,7 @@ fn row_json(r: &PackageRow, users_count: i64) -> Value {
     })
 }
 
-// ── 供其它模块调用的查询辅助 ────────────────────────────────
+// 供其它模块调用的查询辅助
 
 /// 取用户绑定的套餐（未绑定 / 套餐缺失或已停用 → None）。
 /// 用于站点数限制、SSH 终端开关等运行时校验。
@@ -330,7 +311,7 @@ pub async fn load_for_actor(
     }
 }
 
-// ── handlers ────────────────────────────────────────────────
+// handlers
 
 /// GET /system/package/list
 pub async fn package_list(claims: ValidatedClaims) -> ZapJsonResult {

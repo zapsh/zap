@@ -204,7 +204,7 @@ const SOCKETS: &[&str] = &[
 /// 系统库：列表与统计中一律排除
 const SYSTEM_SCHEMAS: &[&str] = &["information_schema", "mysql", "performance_schema", "sys"];
 
-// ── 连接与执行 ──────────────────────────────────────────────
+// 连接与执行
 
 /// 面板实际在用的 socket（状态页展示用；备份一键导出复用此入口）
 pub(crate) async fn socket_path() -> Option<String> {
@@ -481,7 +481,7 @@ async fn run_sqls(sqls: &[String]) -> Result<(), ZapError> {
     exec_on(&mut conn, sqls).await
 }
 
-// ── 校验与转义 ──────────────────────────────────────────────
+// 校验与转义
 
 /// 校验标识符（库名 / 用户名）：字母、数字、下划线、连字符，长度 ≤ 64。
 fn check_ident(name: &str, label: &str) -> Result<String, ZapError> {
@@ -620,7 +620,7 @@ fn ensure_owned(claims: &jwt::Claims, schema: &str) -> Result<String, ZapError> 
     Ok(name)
 }
 
-// ── 请求体 ──────────────────────────────────────────────────
+// 请求体
 
 #[derive(Deserialize)]
 pub struct SchemaReq {
@@ -703,7 +703,7 @@ pub struct RemoteGrantReq {
     pub password: Option<String>,
 }
 
-// ── handlers ────────────────────────────────────────────────
+// handlers
 
 /// GET /api/database/status：服务状态与版本。
 pub async fn status(_claims: ValidatedClaims) -> ZapJsonResult {
@@ -976,7 +976,7 @@ pub async fn create(claims: ValidatedClaims, Json(req): Json<CreateDbReq>) -> Za
     crate::zap::api_ok(data)
 }
 
-// ── AppStore provision：为建站包分配数据库 ──────────────────
+// AppStore provision：为建站包分配数据库
 
 /// 库是否已存在（用于 provision 自动避让重名）。
 ///
@@ -1433,7 +1433,7 @@ pub async fn remote_revoke(claims: ValidatedClaims, Json(req): Json<UserDropReq>
     crate::zap::api_ok(json!({ "ok": true, "user": user }))
 }
 
-// ── 审计项 1：数据库能力补全（表浏览 / 导入导出 / 慢查询） ──────
+// 审计项 1：数据库能力补全（表浏览 / 导入导出 / 慢查询）
 
 /// 转义标识符（库名 / 表名 / 列名）：反引号包裹并转义内部反引号。
 fn escape_ident(s: &str) -> String {

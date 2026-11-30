@@ -185,7 +185,7 @@ pub fn split_hit_key(k: &str) -> (&str, &str) {
     split_key(k)
 }
 
-// ── zapd 进程内上报 ────────────────────────────────────────────
+// zapd 进程内上报
 
 /// 面板登录失败上报队列：(rule_id, ip, 附加行文本)。
 /// 登录处理路径里只做内存入队，实际计数与封禁由 tick 统一处理。
@@ -211,7 +211,7 @@ fn drain_reports() -> Vec<(String, String, String)> {
         .unwrap_or_default()
 }
 
-// ── KV ─────────────────────────────────────────────────────────
+// KV
 
 async fn kv_get(key: &str) -> String {
     let pool = get_db_pool().await;
@@ -236,7 +236,7 @@ async fn kv_set(key: &str, value: &str) {
     .await;
 }
 
-// ── 对外读写 ───────────────────────────────────────────────────
+// 对外读写
 
 pub async fn settings() -> BanSettings {
     serde_json::from_str(&kv_get(KEY_SETTINGS).await).unwrap_or_default()
@@ -313,7 +313,7 @@ pub async fn unban(ip: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ── 日志来源解析 ───────────────────────────────────────────────
+// 日志来源解析
 
 #[derive(Debug, Clone, PartialEq)]
 #[allow(dead_code)]
@@ -386,7 +386,7 @@ fn detect_log_file(configured: &str) -> Option<String> {
     None
 }
 
-// ── 行匹配 ─────────────────────────────────────────────────────
+// 行匹配
 
 /// 该行是否是 sshd 认证失败，并取出失败来源 IP。
 ///
@@ -478,7 +478,7 @@ fn apply_line(re: Option<&Regex>, line: &str) -> Option<String> {
     }
 }
 
-// ── 策略 ───────────────────────────────────────────────────────
+// 策略
 
 /// 内网 / 环回 / 链路本地。
 fn is_private_ip(ip: &str) -> bool {
@@ -555,7 +555,7 @@ async fn skip_reason(ip: &str, s: &BanSettings, wl: &[String]) -> Option<String>
     None
 }
 
-// ── 防火墙动作 ─────────────────────────────────────────────────
+// 防火墙动作
 
 /// 封禁：直接调 zapexec 动词（不走面板 handler，避免「不能封当前登录 IP」的
 /// 自锁保护把爆破源挡在门外；自锁防护由白名单承担）。
@@ -647,7 +647,7 @@ async fn read_source_via_zapexec(
     Ok((lines, new_cursor, label))
 }
 
-// ── 主循环 ─────────────────────────────────────────────────────
+// 主循环
 
 /// 启动 IP Ban 循环（后台任务）。默认关闭，用户在面板开启后生效。
 pub fn start() {

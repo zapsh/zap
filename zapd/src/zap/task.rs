@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 通用任务队列内核：任务登记 / 状态机 / 并发组 / 日志读取 / 可见性。
+//! 通用任务队列内核：登记 / 状态机 / 并发组 / 调度 / 日志 / 可见性。
 //!
-//! 面板里所有"跑一会儿"的动作都是任务：应用商店安装与编译、Docker 镜像构建、
-//! 家目录备份、系统升级、计划任务执行。它们共用一张表 `task_queue`、同一套状态机，
-//! 也共用同一个日志协议（子进程写文件 + `__ZAP_DONE__ <code>` 收尾标记）。
+//! 面板里所有"跑一会儿"的动作共用 `task_queue` 一套状态机与日志协议
+//! （子进程写文件 + `__ZAP_DONE__ <code>` 收尾标记）：安装编译、镜像构建、备份、升级、计划任务。
+//! 本模块只管任务本身，不负责怎么跑——业务模块 [`enqueue`] 拿任务号与准入结论，
+//! 交给 zapexec 执行，结束后 [`finish`]。
 //!
-//! 这个模块只管"任务本身"（登记、查、改状态、读日志、并发准入），**不负责**
-//! 具体怎么把任务跑起来 —— 那是各业务模块（appstore / docker_build / updater ...）的事：
-//! 它们调用 [`enqueue`] 拿一个任务号与准入结论，交给 zapexec 执行，结束后 [`finish`]。
-//!
-//! 多用户边界：日志里有脚本输出、绝对路径甚至凭据回显，因此任务一律按归属用户隔离
-//! （admin 看全部 / reseller 看自己 + 名下客户 / 普通用户只看自己），见 [`ensure_access`]。
+//! 日志含脚本输出、绝对路径甚至凭据回显，一律按归属用户隔离
+//! （admin 全部 / reseller 自己 + 名下客户 / 普通用户自己），见 [`ensure_access`]。
 
 use serde::Serialize;
 use serde_json::json;
@@ -27,7 +24,6 @@ use zap_proto::Request;
 /// 日志结束标记：`__ZAP_DONE__ <exit_code>`（由 zapexec 写入日志末尾）。
 pub const DONE_MARKER: &str = "__ZAP_DONE__";
 
-// ── 任务大类（管理页按它分组；action 是类内具体动作）──────────
 pub const KIND_APPSTORE: &str = "appstore";
 pub const KIND_DOCKER: &str = "docker";
 pub const KIND_BACKUP: &str = "backup";
@@ -39,11 +35,9 @@ pub const KIND_SITE: &str = "site";
 pub const KIND_PHP: &str = "php";
 /// 站点应用部署任务（git clone / 装依赖 / 构建 / 拉起进程），可中途取消。
 pub const KIND_APPDEPLOY: &str = "appdeploy";
-/// 自定义脚本（`scripts/*.sh`，手动运行或被计划任务触发）：以前登记成 appstore，
-/// 任务队列里一律显示「应用商店」，说不清是谁跑的，所以单独成一类。
+/// 自定义脚本（`scripts/*.sh`）：原先混在 appstore 里，队列只显示「应用商店」分不清谁跑的。
 pub const KIND_SCRIPT: &str = "script";
 
-// ── 状态机 ────────────────────────────────────────────────
 /// 排队中：并发组槽位已满，等前一个任务结束。
 pub const STATUS_PENDING: &str = "pending";
 pub const STATUS_RUNNING: &str = "running";
@@ -115,10 +109,7 @@ impl Task {
     }
 }
 
-/// 登记一个新任务。
-///
-/// `task_id` 由调用方生成：日志路径与 zapexec 的请求参数都要先拿到它，
-/// 所以不能等落库后再回读。
+/// 登记一个新任务。`task_id` 由调用方生成：日志路径与 zapexec 参数都要先拿到它。
 #[derive(Debug, Clone)]
 pub struct NewTask {
     pub task_id: String,
@@ -175,10 +166,7 @@ pub fn new_id() -> String {
     format!("{millis:x}{rand_part:x}")
 }
 
-/// 默认日志目录：`{data}/task-logs`。
-///
-/// 历史任务的日志散落在 `data/appstore/logs`、`data/users/<u>/docker-build-logs`，
-/// 落库时都以 `log_path` 记了绝对路径，读日志一律以 DB 为准，这里只用于新任务。
+/// 默认日志目录：`{data}/task-logs`（只用于新任务；历史日志以 DB 的 `log_path` 为准）。
 pub fn logs_dir() -> std::path::PathBuf {
     let cfg = config::get_config().read().unwrap();
     Path::new(&cfg.db.path)
@@ -194,14 +182,8 @@ pub fn log_path_in(dir: &Path, task_id: &str) -> String {
         .into_owned()
 }
 
-// ── 登记 / 状态流转 ───────────────────────────────────────
-
-/// 登记任务并写入 `task_queue`。
-///
-/// 返回值里的 `status` 是**准入结论**：
-/// - `running`：拿到槽位了，调用方可以立即启动；
-/// - `pending`：并发组已满（如应用商店同一时刻只允许一个编译任务），
-///   调用方**不要**启动它，等 [`next_pending`] 轮到它时再启动。
+/// 登记任务并写入 `task_queue`。返回的 `status` 是准入结论：
+/// `running` = 拿到槽位，可立即启动；`pending` = 组满，**不要启动**，等 [`next_pending`] 放行。
 pub async fn enqueue(t: NewTask) -> Result<Task, ZapError> {
     let now = chrono::Utc::now().timestamp();
     let status = if admits_now(&t.group_key, t.group_limit).await {
@@ -232,8 +214,7 @@ pub async fn enqueue(t: NewTask) -> Result<Task, ZapError> {
     .bind(now)
     .execute(pool)
     .await?;
-    // 并发窗口补救：两个请求可能同时看到空槽位并都登记成 running。
-    // 登记后按"实际有几个在跑"复核一次，超了就把自己退回排队。
+    // 并发窗口补救：两个请求可能都看到空槽位，登记后复核在跑数，超了退回排队。
     if status == STATUS_RUNNING && t.group_limit > 0 && !t.group_key.is_empty() {
         let running: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM task_queue WHERE group_key = ? AND status = 'running'",
@@ -257,10 +238,8 @@ pub async fn enqueue(t: NewTask) -> Result<Task, ZapError> {
         .ok_or_else(|| ZapError::New(-1, "任务登记失败".to_string()))
 }
 
-/// 并发组当前是否还有槽位。
-///
-/// `group_key` 为空或 `group_limit <= 0` 表示不限制。计数含 `pending`：
-/// 排队中的任务也算占坑，否则同时提交 N 个任务会一起挤进运行。
+/// 并发组是否还有槽位。空 `group_key` / `group_limit <= 0` 不限制；计数含 `pending`，
+/// 否则同时提交 N 个任务会一起挤进运行。
 async fn admits_now(group_key: &str, group_limit: i64) -> bool {
     if group_key.is_empty() || group_limit <= 0 {
         return true;
@@ -292,11 +271,8 @@ pub async fn active_in_group(group_key: &str) -> i64 {
     .unwrap_or(0)
 }
 
-/// 并发组内**正在运行**的任务数。
-///
-/// 与 [`active_in_group`] 的唯一区别：不含 `pending`。调度放行只关心"槽位被谁占着"，
-/// 而被放行的候选本身就是 `pending` —— 若把它也算进来，组内只要有一条排队任务就恒
-/// 判定为满，那条任务永远等不到放行（`limit = 1` 的编译组必现死锁）。
+/// 并发组内**正在运行**的任务数（不含 `pending`）。放行时若按 [`active_in_group`]
+/// 把候选自己算成占坑者，`limit = 1` 的组会永远放不出排队任务。
 pub async fn running_in_group(group_key: &str) -> i64 {
     if group_key.is_empty() {
         return 0;
@@ -311,10 +287,8 @@ pub async fn running_in_group(group_key: &str) -> i64 {
     .unwrap_or(0)
 }
 
-/// 并发组内最早的一条 `pending` 任务（供调度器放行）。
-///
-/// 只挑选、不改状态：真正的 pending→running 由 [`start`] 在**启动成功后**改写，
-/// 避免"启动失败却已占着 running"的脏状态。
+/// 最早的一条 `pending` 任务。只挑选不改状态：pending→running 由 [`start`]
+/// 在启动成功后改写，避免启动失败却占着 running。
 pub async fn next_pending(group_key: &str) -> Option<Task> {
     if group_key.is_empty() {
         return None;
@@ -348,10 +322,7 @@ pub async fn start(task_id: &str) -> Result<bool, sqlx::Error> {
     Ok(res.rows_affected() > 0)
 }
 
-/// 任务收尾：落定状态与退出码。
-///
-/// 返回同组内下一个待放行的任务（若有）；真正把它跑起来由 [`spawn_scheduler`]
-/// 负责 —— 收尾只管记账，不做调度。
+/// 任务收尾：落定状态与退出码。返回同组下一个待放行任务，真正启动由 [`spawn_scheduler`] 负责。
 pub async fn finish(task_id: &str, status: &str, exit_code: i64) -> Option<Task> {
     let now = chrono::Utc::now().timestamp();
     let pool = db::get_db_pool().await;
@@ -377,8 +348,7 @@ pub async fn finish(task_id: &str, status: &str, exit_code: i64) -> Option<Task>
         warn!("任务收尾失败 {task_id}: {e}");
     }
 
-    // 任务可能改变了宿主机能力（装／卸载 Docker、更新组件…），能力台账当场失效，
-    // 下一次请求菜单就重新探测，不等 TTL —— 否则侧栏要过一分钟才长出/收起入口。
+    // 装/卸载会改变能力，台账当场失效；否则侧栏要等一分钟才长出/收起入口。
     crate::zap::feature::invalidate_all();
 
     match group {
@@ -387,16 +357,12 @@ pub async fn finish(task_id: &str, status: &str, exit_code: i64) -> Option<Task>
     }
 }
 
-// ── 排队调度 ────────────────────────────────────────────────
-
 /// 调度轮询间隔：任务结束到下一个排队任务启动之间最坏延迟这么久。
 const SCHED_INTERVAL_SECS: u64 = 2;
 
-/// 启动后台调度器（main 里调一次即可）：并发组空出槽位就放行最早排队的任务。
-///
-/// 做成"轮询数据库"而不是"谁结束谁拉下一个"，是因为后者在每个退出路径上都要
-/// 记得放行（正常结束、超时、启动失败、被取消、进程重启……），漏一处排队任务
-/// 就永远卡住；轮询以数据库为唯一事实来源，槽位空了就一定会被填上。
+/// 启动后台调度器（main 调一次）：组里空出槽位就放行最早排队的任务。
+/// 轮询数据库而非"谁结束谁拉下一个"——后者漏掉任一退出路径（超时 / 启动失败 / 重启）
+/// 就会让队列永久卡住；以 DB 为唯一事实来源，槽位空了必然被填上。
 pub fn spawn_scheduler() {
     tokio::spawn(async move {
         info!("任务队列调度器已启动");
@@ -430,8 +396,7 @@ async fn schedule_once() -> Result<(), sqlx::Error> {
         .fetch_one(pool)
         .await
         .unwrap_or(0);
-        // 槽位是否被占满，只看"正在跑"的任务：这里若用 `active_in_group`（含 pending），
-        // 候选自己就会被算成占坑者，`limit = 1` 的组永远放行不了。`limit <= 0` 视为不限制。
+        // 槽位只看在跑的：用 active_in_group（含 pending）候选会自己占坑，limit=1 必死锁。
         if limit > 0 && running_in_group(&g).await >= limit {
             continue;
         }
@@ -462,9 +427,7 @@ async fn dispatch(t: &Task) {
     }
 }
 
-/// 把任务交给执行侧：下发请求 → 成功则盯日志收尾，失败立刻落 failed。
-///
-/// 已 running 的任务也能用它（安装接口"拿到槽位就立刻启动"走的就是这里）。
+/// 下发执行请求 → 成功则盯日志收尾，失败落 failed；已 running 的任务也走这里。
 pub async fn launch(t: &Task) -> Result<(), ZapError> {
     if t.payload.is_empty() {
         let _ = finish(&t.task_id, STATUS_FAILED, -1).await;
@@ -525,10 +488,8 @@ pub async fn delete(task_id: &str) -> Result<bool, sqlx::Error> {
     Ok(res.rows_affected() > 0)
 }
 
-/// 请求取消 / 暂停：只写控制位，不直接杀进程。
-///
-/// 真正的停止要由执行侧（zapexec）对进程组发信号，zapd 不持有子进程句柄；
-/// 这里先落库，执行侧轮询到指令后再动作，管理页也能立刻看到"已请求取消"。
+/// 请求取消 / 暂停：只写控制位。zapd 不持有子进程句柄，信号由 zapexec 轮询后发出；
+/// 先落库是为了让管理页立刻显示"已请求取消"。
 pub async fn set_control(task_id: &str, control: &str) -> Result<bool, sqlx::Error> {
     let pool = db::get_db_pool().await;
     let res = sqlx::query(
@@ -554,8 +515,6 @@ pub async fn set_progress(task_id: &str, progress: i64) -> Result<(), sqlx::Erro
         .await?;
     Ok(())
 }
-
-// ── 查询 ──────────────────────────────────────────────────
 
 pub async fn get(task_id: &str) -> Result<Option<Task>, sqlx::Error> {
     let pool = db::get_db_pool().await;
@@ -758,8 +717,6 @@ async fn query_page(
     Ok((rows, total))
 }
 
-// ── 可见性 ────────────────────────────────────────────────
-
 /// `username` 是否落在 claims 的可见范围内（与站点 / 证书归属同一套规则）。
 pub async fn user_visible(claims: &jwt::Claims, username: &str) -> Result<bool, ZapError> {
     if jwt::is_admin(claims) {
@@ -795,13 +752,8 @@ pub async fn ensure_access(claims: &jwt::Claims, task_id: &str) -> Result<Task, 
     Ok(task)
 }
 
-// ── 日志 ──────────────────────────────────────────────────
-
-/// 后台盯日志：出现 `__ZAP_DONE__ <code>` 就落定状态；超时判失败。
-///
-/// `/task/ws/{id}` 之类的流式接口在断开时也会收尾，但用户"点了就关页面"的场景
-/// 需要这里兜底，否则记录一直停在 running。`timeout_secs` 由业务给
-/// （构建这类长任务给几小时，脚本任务 24 小时）。
+/// 后台盯日志：见 `__ZAP_DONE__ <code>` 落定状态，超时判失败。
+/// 流式接口断开时也会收尾，但"点了就关页面"要靠这里兜底，否则一直停在 running。
 pub fn watch_log(task_id: String, log_path: String, timeout_secs: u64) {
     tokio::spawn(async move {
         let interval = std::time::Duration::from_millis(500);
@@ -825,11 +777,9 @@ pub fn watch_log(task_id: String, log_path: String, timeout_secs: u64) {
     });
 }
 
-/// 退出码文件：`run-<id>.log` 对应 `run-<id>.ret`，由 zapexec 独占写入。
-///
-/// 日志里的 `__ZAP_DONE__` 只是**展示协议**：脚本往 stdout 打一行同样内容就能
-/// 伪造成功，而降权不等于可信（尤其第三方包 / 用户自定义脚本）。因此退出码另存
-/// 一份到 `.ret` —— logs/ 目录归 root，降权脚本写不进去，`.ret` 才是权威来源。
+/// 退出码文件：`run-<id>.log` → `run-<id>.ret`，由 zapexec 独占写入。
+/// 日志里的 `__ZAP_DONE__` 脚本自己也能打印，不能当真；`.ret` 所在 logs/ 归 root，
+/// 降权脚本写不进去，才是权威来源。
 pub fn ret_path(log_path: &str) -> std::path::PathBuf {
     let p = std::path::Path::new(log_path);
     match p.extension().and_then(|e| e.to_str()) {
@@ -838,10 +788,7 @@ pub fn ret_path(log_path: &str) -> std::path::PathBuf {
     }
 }
 
-/// 探测任务是否结束，返回退出码。
-///
-/// 优先读 `.ret`；没有 `.ret` 的老任务（或 docker 构建这类不走 zapexec 的任务）
-/// 仍回退到日志标记，保证升级过程中不丢状态。
+/// 探测任务是否结束：优先读 `.ret`；老任务 / 不走 zapexec 的构建回退日志标记，保证升级不丢状态。
 pub async fn read_done_marker(log_path: &str) -> Option<i64> {
     if let Ok(s) = tokio::fs::read_to_string(ret_path(log_path)).await
         && let Ok(code) = s.trim().parse::<i64>()
@@ -861,8 +808,7 @@ pub async fn read_log(
 ) -> Result<(String, Option<i64>, bool), ZapError> {
     let content = match tokio::fs::read_to_string(log_path).await {
         Ok(c) => c,
-        // 日志文件尚未生成（后台任务刚启动的竞态窗口），视为空日志，
-        // 由调用方（WebSocket / HTTP 轮询）继续等待而非直接失败。
+        // 日志尚未生成（刚启动的竞态窗口）视为空，让 WebSocket / 轮询继续等。
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.into()),
     };
@@ -881,12 +827,7 @@ pub fn strip_done_marker(content: &str) -> String {
     }
 }
 
-// ── 清理 ──────────────────────────────────────────────────
-
-/// 删除某次任务留下的产物：日志文件（路径以 DB 的 `log_path` 为准）。
-///
-/// 任务快照目录（如应用商店的 `runs/<task_id>/`）由各业务自行清理：
-/// 内核不知道快照放在哪，也不该替业务决定。
+/// 删除日志与退出码文件（路径以 DB 的 `log_path` 为准）。快照目录由各业务自清，内核不该替它决定。
 pub fn remove_log(task: &Task) {
     if task.log_path.is_empty() {
         return;
@@ -937,7 +878,6 @@ mod tests {
 
     #[tokio::test]
     async fn done_marker_prefers_ret_file() {
-        // 脚本往日志里伪造一行 __ZAP_DONE__ 0 不该被采信：.ret 才是权威来源
         let dir = std::env::temp_dir().join(format!("zap-task-ret-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let log = dir.join("run-x.log");

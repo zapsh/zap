@@ -728,7 +728,7 @@ fn detect_inner() -> Response {
     Response::ok("服务器运行环境探测完成", Some(data))
 }
 
-// ── 通用小工具 ────────────────────────────────────────────────
+// 通用小工具
 
 /// 运行命令并返回首个非空行（优先 stdout，其次 stderr），失败返回 None。
 fn probe_first_line(program: &str, args: &[&str]) -> Option<String> {
@@ -765,7 +765,7 @@ fn token_after(line: &str, marker: &str) -> Option<String> {
     }
 }
 
-// ── OS / 主机 ────────────────────────────────────────────────
+// OS / 主机
 
 fn os_release() -> (String, String, String) {
     let mut id = "linux".to_string();
@@ -807,7 +807,7 @@ fn hostname_detect() -> String {
         .unwrap_or_default()
 }
 
-// ── Web 服务器（nginx / openresty）────────────────────────────
+// Web 服务器（nginx / openresty）
 
 fn detect_webserver() -> Value {
     if let Some(conf) = site::find_nginx_conf_file() {
@@ -875,7 +875,7 @@ fn nginx_version(raw: &str) -> String {
         .to_string()
 }
 
-// ── PHP ──────────────────────────────────────────────────────
+// PHP
 
 fn detect_php() -> Value {
     // key: 短版本号（如 8.3）
@@ -1062,7 +1062,7 @@ fn normalize_version_token(t: &str) -> String {
     t.to_string()
 }
 
-// ── 数据库 ───────────────────────────────────────────────────
+// 数据库
 
 fn detect_databases() -> Value {
     let mut out = Vec::new();
@@ -1186,7 +1186,7 @@ fn db_version(name: &str, line: &str) -> String {
     }
 }
 
-// ── 常用工具链 ───────────────────────────────────────────────
+// 常用工具链
 
 fn detect_tools() -> Value {
     let mut out = Vec::new();
@@ -1205,7 +1205,7 @@ fn detect_tools() -> Value {
     json!(out)
 }
 
-// ── 网络接口 / IP ────────────────────────────────────────────
+// 网络接口 / IP
 
 /// 需要排除的虚拟/容器接口前缀（面板建站不会绑定这些地址）。
 const SKIP_IFACE_PREFIXES: [&str; 8] = [
@@ -1365,7 +1365,7 @@ fn default_route_ip(family: &str) -> Option<String> {
     it.next().map(|s| s.to_string())
 }
 
-// ── 单测（纯函数部分）────────────────────────────────────────
+// 单测（纯函数部分）
 
 #[cfg(test)]
 mod tests {

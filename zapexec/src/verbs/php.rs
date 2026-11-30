@@ -373,7 +373,7 @@ fn render_pool_conf(
     ));
     out.push_str("catch_workers_output = yes\n");
 
-    // ── php_admin_value：默认安全项 + 用户自定义（后者可覆盖 / 追加） ──
+    // php_admin_value：默认安全项 + 用户自定义（后者可覆盖 / 追加）
     // 默认把会话 / 上传引到用户独立 tmp；错误日志兜底写进家目录 logs
     // （全局默认规格会用 {user} 占位符把 error_log 集中到 /var/log/zap/php/ 下，
     //   每个 pool 一个文件、互不抢写）。用户传入的 `admin_value` 在其后追加，
@@ -436,9 +436,9 @@ fn render_pool_conf(
         get("max_execution_time", "300")
     ));
 
-    // ── 用户自定义 php_admin_value（含 disable_functions 等任意指令）已并入上方 ──
+    // 用户自定义 php_admin_value（含 disable_functions 等任意指令）已并入上方
 
-    // ── php_admin_flag：默认项 + 用户自定义 ──
+    // php_admin_flag：默认项 + 用户自定义
     let mut admin_flag: BTreeMap<String, bool> = BTreeMap::from([
         ("log_errors".to_string(), true),
         ("display_startup_errors".to_string(), false),

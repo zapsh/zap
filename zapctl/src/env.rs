@@ -134,7 +134,7 @@ pub fn dispatch(cmd: EnvCommand, db_path: &str) -> Result<(), String> {
     }
 }
 
-// ── 状态文件读写 ──────────────────────────────────────────────
+// 状态文件读写
 
 /// `{data}/server_env.yaml`：与 zap.db 同级目录。
 ///
@@ -227,7 +227,7 @@ fn save(path: &Path, file: &EnvFile) -> Result<(), String> {
     Ok(())
 }
 
-// ── 校验 ──────────────────────────────────────────────────────
+// 校验
 
 fn validate_key(key: &str) -> Result<(), String> {
     if key.is_empty() {
@@ -280,7 +280,7 @@ fn ensure_writable(scope: Scope) -> Result<(), String> {
     Ok(())
 }
 
-// ── 子命令实现 ────────────────────────────────────────────────
+// 子命令实现
 
 fn cmd_list(db_path: &str, scope: Option<Scope>, json_out: bool) -> Result<(), String> {
     let path = env_path(db_path);
@@ -585,7 +585,7 @@ fn cmd_import(
     Ok(())
 }
 
-// ── 工具 ──────────────────────────────────────────────────────
+// 工具
 
 /// 解析一行 `key=value`；`Ok(None)` 表示空行 / 注释。
 fn parse_env_line(line: &str) -> Result<Option<(&str, &str)>, String> {

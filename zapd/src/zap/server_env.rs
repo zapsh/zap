@@ -33,7 +33,7 @@ pub const FILE_NAME: &str = "server_env.yaml";
 /// 启动阶段：快照超过该秒数（或缺快照）则重新探测一次。
 pub const STARTUP_STALE_SECS: i64 = 300;
 
-// ── 数据结构 ────────────────────────────────────────────────
+// 数据结构
 
 /// conf 区单条记录。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -94,7 +94,7 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
-// ── 进程内缓存 ──────────────────────────────────────────────
+// 进程内缓存
 
 struct State {
     file: EnvFile,
@@ -120,7 +120,7 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
     state().lock().unwrap_or_else(|e| e.into_inner())
 }
 
-// ── 文件 IO ─────────────────────────────────────────────────
+// 文件 IO
 
 pub fn path() -> PathBuf {
     data_dir().join(FILE_NAME)
@@ -311,7 +311,7 @@ fn persist_locked(st: &mut State) {
     st.loaded = true;
 }
 
-// ── 生命周期 ────────────────────────────────────────────────
+// 生命周期
 
 /// 启动时加载；文件不存在则创建空文件。
 ///
@@ -357,7 +357,7 @@ pub async fn probe() -> Result<Value, String> {
     resp.data.ok_or_else(|| "环境探测未返回数据".to_string())
 }
 
-// ── conf 区（管理员配置）────────────────────────────────────
+// conf 区（管理员配置）
 
 /// 全部 conf 键值（value 快照）。
 pub fn conf_all() -> BTreeMap<String, String> {
@@ -414,7 +414,7 @@ pub fn conf_unset(key: &str) -> bool {
     true
 }
 
-// ── auto 区（自动探测快照）──────────────────────────────────
+// auto 区（自动探测快照）
 
 /// 读取快照 `(payload, detected_at)`。
 pub fn snapshot() -> (Option<Value>, i64) {

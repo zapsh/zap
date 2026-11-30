@@ -87,7 +87,7 @@ fn error_frame(msg: &str) -> Message {
     ))
 }
 
-// ── Database schema ────────────────────────────────────────
+// Database schema
 
 pub async fn init_table() {
     if !table_exists("ssh_connections").await {
@@ -210,7 +210,7 @@ async fn table_exists(table_name: &str) -> bool {
     result.is_ok()
 }
 
-// ── Models ─────────────────────────────────────────────────
+// Models
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SshConnection {
@@ -262,7 +262,7 @@ fn row_to_conn(row: &sqlx::sqlite::SqliteRow) -> SshConnection {
     }
 }
 
-// ── 归属 / 可见性 ────────────────────────────────────────────
+// 归属 / 可见性
 
 /// SSH 连接严格按归属隔离（为安全起见，admin / reseller / 普通用户一律只看自己的连接）：
 /// 仅 owner = 当前登录用户时可访问；历史/无主连接（user_id=0）已在启动迁移中划归 admin。
@@ -381,7 +381,7 @@ fn default_auth_type() -> String {
     "password".to_string()
 }
 
-// ── CRUD handlers ──────────────────────────────────────────
+// CRUD handlers
 
 const CONN_SEL_COLS: &str = "s.id, s.name, s.host, s.port, s.username, s.auth_type, s.password, \
                              s.ssh_key_name, s.jump_conn_id, s.remark, s.status, s.sort_order, s.created_at, s.updated_at, \
@@ -663,7 +663,7 @@ pub async fn delete_connection(
     Ok(Json(json!({ "code": 0, "message": "删除成功" })))
 }
 
-// ── WebSocket SSH terminal ─────────────────────────────────
+// WebSocket SSH terminal
 
 /// 终端 / SFTP 共用准入：演示账号 → 套餐开关 → 连接归属隔离。
 ///
@@ -1113,7 +1113,7 @@ async fn send_error_and_close(socket: WebSocket, msg: &str) {
     let _ = sender.close().await;
 }
 
-// ── Authentication ─────────────────────────────────────────
+// Authentication
 
 /// russh 客户端事件回调。
 ///
@@ -1793,7 +1793,7 @@ async fn resolve_pub_for_push(
     ))
 }
 
-// ── Test connection ────────────────────────────────────────
+// Test connection
 
 #[derive(Deserialize)]
 pub struct TestConnectionQuery {
@@ -1842,7 +1842,7 @@ pub async fn test_connection(
     }
 }
 
-// ── Push public key to host ────────────────────────────────
+// Push public key to host
 
 #[derive(Deserialize)]
 pub struct PushKeyPayload {

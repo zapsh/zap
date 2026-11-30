@@ -45,7 +45,7 @@ const MODULE_SO: &str = "ngx_http_modsecurity_module.so";
 /// 与四层转发的 `zap-stream.conf` 同级。
 const RULES_DIR_NAME: &str = "modsecurity";
 
-// ── 探测 ────────────────────────────────────────────────────
+// 探测
 
 /// nginx 的可执行文件、主配置与编译参数。
 struct NginxInfo {
@@ -434,7 +434,7 @@ pub async fn status() -> Response {
     .await
 }
 
-// ── 规则文件 ─────────────────────────────────────────────────
+// 规则文件
 
 /// 规则目录下的 `.conf` / `.data`（含 rules 子目录，深度 2）。
 fn conf_files(dir: &Path) -> Vec<Value> {
@@ -974,7 +974,7 @@ fn sev_name(n: &str) -> String {
     .to_string()
 }
 
-// ── 安装（长任务）───────────────────────────────────────────
+// 安装（长任务）
 
 const LIBMODSEC_VERSION: &str = "3.0.16";
 /// ModSecurity-nginx 连接器版本（v1.x 对应 libmodsecurity v3）

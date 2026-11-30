@@ -38,7 +38,7 @@ const ZEND_EXTS: &[&str] = &["opcache", "xdebug", "ioncube", "zend"];
 /// 内置扩展（编译进解释器，无 .so，无法禁用）。
 const BUILTIN_HINT: &str = "内置";
 
-// ── 上下文：找到实例的 php / phpize / 扩展目录 ──────────────────
+// 上下文：找到实例的 php / phpize / 扩展目录
 
 /// 一个 PHP 实例的可执行文件与路径信息。
 struct PhpCtx {
@@ -153,7 +153,7 @@ fn major_minor(v: &str) -> (u32, u32) {
     (major, minor)
 }
 
-// ── 清单 ────────────────────────────────────────────────────
+// 清单
 
 /// 已启用扩展名（`php -m`，跳过首行 `[PHP Modules]`）。
 fn enabled_exts(bin: &Path) -> Vec<String> {
@@ -330,7 +330,7 @@ pub async fn list(svc: &str) -> Response {
     .await
 }
 
-// ── 启用 / 禁用 ─────────────────────────────────────────────
+// 启用 / 禁用
 
 /// 扩展名 / 包名白名单：只允许 `[a-z0-9_./-]`，且不含 `..`。
 fn name_ok(s: &str) -> bool {
@@ -476,7 +476,7 @@ pub async fn toggle(svc: &str, name: &str, enable: bool) -> Response {
     .await
 }
 
-// ── 长任务：安装 / 卸载 ──────────────────────────────────────
+// 长任务：安装 / 卸载
 
 /// 安装命令脚本：按 PIE → pecl → 源码选路。
 ///

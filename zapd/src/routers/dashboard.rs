@@ -161,7 +161,7 @@ pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
     let reseller = is_reseller(&claims);
     let scope = site_scope(&claims).await;
 
-    // ── 用户数量 ────────────────────────────────────────────
+    // 用户数量
     let users: i64 = if admin {
         sqlx::query_scalar(
             "SELECT COUNT(*) FROM user WHERE (',' || COALESCE(roles,'') || ',') LIKE '%,user,%'",
@@ -182,7 +182,7 @@ pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
     let now = chrono::Utc::now().timestamp();
     let sc = scope_counts(pool, &scope, now).await;
 
-    // ── 数据库数量（按「用户名_」前缀归属）────────────────────
+    // 数据库数量（按「用户名_」前缀归属）
     let databases: i64 = if admin {
         crate::routers::database::count_schemas(&[]).await
     } else {
@@ -212,7 +212,7 @@ pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
         crate::routers::database::count_schemas(&prefixes).await
     };
 
-    // ── 未读站内信：与顶栏铃铛同一口径（只按本人 uid，不套团队）──
+    // 未读站内信：与顶栏铃铛同一口径（只按本人 uid，不套团队）
     let notices_unread = count_scalar(
         pool,
         "SELECT COUNT(*) FROM notice_message WHERE user_id = ? AND is_read = 0".to_string(),
@@ -220,7 +220,7 @@ pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
     )
     .await;
 
-    // ── 备份：backup_records.owner 存的是用户名字符串，不是 id ──
+    // 备份：backup_records.owner 存的是用户名字符串，不是 id
     let owner = claims.sub.as_str();
     let backups: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM backup_records WHERE owner = ? AND status = 1")

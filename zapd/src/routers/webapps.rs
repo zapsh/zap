@@ -82,7 +82,7 @@ async fn handle(
 ) -> Result<Response, (StatusCode, String)> {
     let method = req.method().clone();
 
-    // ── 1) 路径切分：base（URL 前缀）+ rest（应用内路径）──────
+    // 1) 路径切分：base（URL 前缀）+ rest（应用内路径）
     // 注意：`nest("/webapps")` 会把子路由看到的 URI 重写为应用内路径，
     // 因此这里必须用 OriginalUri（浏览器原始路径）来定位挂载点。
     let full = original.path().to_string();
@@ -94,7 +94,7 @@ async fn handle(
         .trim_start_matches('/')
         .to_string();
 
-    // ── 1.1) 规范地址：`/webapps/phpmyadmin` → `/webapps/phpmyadmin/` ──
+    // 1.1) 规范地址：`/webapps/phpmyadmin` → `/webapps/phpmyadmin/`
     // phpMyAdmin 输出的静态资源、表单 action 都是**相对路径**（其 Scripts::getDisplay()
     // 里 `base_dir` 只对子目录脚本非空），只有当页面 URL 以 `/` 结尾时，
     // `js/dist/console.js` 才会解析到 `/webapps/phpmyadmin/js/...`。
@@ -114,7 +114,7 @@ async fn handle(
             .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "重定向失败".to_string()));
     }
 
-    // ── 2) 登录态：Bearer / 会话 Cookie / ?token= ─────────────
+    // 2) 登录态：Bearer / 会话 Cookie / ?token=
     // 注意：HTTP/2 下浏览器不发 `Host` 头（用 :authority 伪头），
     // 因此优先取 URI 的 authority，Host 头仅作回退。
     let host = original
@@ -166,7 +166,7 @@ async fn handle(
         ));
     };
 
-    // ── 3) 角色 + 权限点（webapp.phpmyadmin:view / webapp.adminer:view …）────────────
+    // 3) 角色 + 权限点（webapp.phpmyadmin:view / webapp.adminer:view …）
     crate::routers::access::authorize_page(&claims, app.mount, &method).await?;
 
     // 会话续期：每次成功访问都重新签发一个长有效期 JWT 并写回 Cookie（滑动窗口）。
@@ -179,7 +179,7 @@ async fn handle(
     )
     .ok();
 
-    // ── 4) 起：程序目录 / 文件解析 / 静态直出或 FastCGI 转发 ──
+    // 4) 起：程序目录 / 文件解析 / 静态直出或 FastCGI 转发
     let outcome = serve_webapp_inner(app, original, req, &base, &rest, &method).await;
 
     // 成功与失败都要写回续期 Cookie：

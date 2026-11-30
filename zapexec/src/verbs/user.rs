@@ -95,7 +95,7 @@ fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-// ── user.home_init ──────────────────────────────────────────
+// user.home_init
 
 pub async fn home_init(home_dir: &str, owner: &str) -> Response {
     let home_dir = home_dir.to_string();
@@ -175,7 +175,7 @@ fn home_init_inner(home_dir: &str, owner: &str) -> Result<Response, String> {
     ))
 }
 
-// ── user.system_init（创建 Linux 账号，幂等）──────────────────
+// user.system_init（创建 Linux 账号，幂等）
 
 pub async fn system_init(linux_user: &str, home_dir: &str) -> Response {
     let linux_user = linux_user.to_string();
@@ -235,7 +235,7 @@ fn system_init_inner(linux_user: &str, home_dir: &str) -> Result<Response, Strin
     ))
 }
 
-// ── user.system_remove（移除 Linux 账号，幂等）────────────────
+// user.system_remove（移除 Linux 账号，幂等）
 
 pub async fn system_remove(linux_user: &str) -> Response {
     // 先清该用户在所有 PHP 实例中的 pool 并 reload（否则删账号后 fpm -t 报错）
@@ -270,7 +270,7 @@ fn system_remove_inner(linux_user: &str) -> Result<Response, String> {
     ))
 }
 
-// ── user.home_migrate（家目录跨挂载点迁移）──────────────────
+// user.home_migrate（家目录跨挂载点迁移）
 
 pub async fn migrate_home(src_home: &str, dest_home: &str, owner: &str) -> Response {
     let src_home = src_home.to_string();
@@ -361,7 +361,7 @@ fn migrate_home_inner(src_home: &str, dest_home: &str, owner: &str) -> Result<Re
     ))
 }
 
-// ── user.quota_set（磁盘配额，best-effort）───────────────────
+// user.quota_set（磁盘配额，best-effort）
 
 /// 设置 Linux 账号在其家目录所在文件系统上的块配额。
 /// quota_mb = 0 → 取消配额（不限）。自动适配 xfs 与 ext 系列。

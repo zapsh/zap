@@ -19,7 +19,7 @@ use crate::zap::{
 };
 use zap_proto::Request;
 
-// ── request types ──────────────────────────────────────────
+// request types
 
 #[derive(Deserialize)]
 pub struct PathQuery {
@@ -96,7 +96,7 @@ pub struct ExtractPayload {
     overwrite: bool,
 }
 
-// ── path helpers ───────────────────────────────────────────
+// path helpers
 // 授权（基于 JWT 角色）仍在 zapd 完成；实际文件操作转发给 zapexec（root）。
 
 /// Resolve and sanitize a path, preventing directory traversal.
@@ -246,7 +246,7 @@ fn normalize_name(raw: Option<String>) -> Option<String> {
     raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-// ── handlers ───────────────────────────────────────────────
+// handlers
 
 /// 列目录时把请求路径解析成实际要列的目标：
 /// - 不传 `path`（打开文件管理）：一律进入个人家目录，管理员也一样，

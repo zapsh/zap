@@ -40,7 +40,7 @@ fn apps_root() -> PathBuf {
     super::install_root()
 }
 
-// ── 日志源描述 ────────────────────────────────────────────────
+// 日志源描述
 
 struct Source {
     /// 前端回传的 id（`journal:<unit>` / `journal:` / `kernel:` / `file:<path>`）
@@ -101,7 +101,7 @@ impl Source {
     }
 }
 
-// ── 通配符展开（只支持单个路径分量内的 `*`）────────────────────
+// 通配符展开（只支持单个路径分量内的 `*`）
 
 fn glob_match(pattern: &str, name: &str) -> bool {
     let parts: Vec<&str> = pattern.split('*').collect();
@@ -155,7 +155,7 @@ fn glob_files(pattern: &str) -> Vec<PathBuf> {
     out
 }
 
-// ── 环境探测 ─────────────────────────────────────────────────
+// 环境探测
 
 /// journalctl 是否可用（--version 退出 0）。
 fn journal_available() -> bool {
@@ -256,7 +256,7 @@ fn mysql_error_log() -> Option<String> {
     .find(|p| Path::new(p).is_file())
 }
 
-// ── 自定义日志源（管理员手动添加的路径）──────────────────────
+// 自定义日志源（管理员手动添加的路径）
 
 /// 持久化位置：`{ZAP_PATH}/data/logs/custom_sources.json`。
 ///
@@ -295,7 +295,7 @@ fn valid_path(p: &str) -> bool {
     p.starts_with('/') && !p.split('/').any(|seg| seg == "..")
 }
 
-// ── 日志源清单 ───────────────────────────────────────────────
+// 日志源清单
 
 fn discover() -> Vec<Source> {
     let mut out: Vec<Source> = Vec::new();
@@ -307,7 +307,7 @@ fn discover() -> Vec<Source> {
     };
     let journal = journal_available();
 
-    // ── 内核 ──
+    // 内核
     push(
         Source {
             id: "kernel:".to_string(),
@@ -330,7 +330,7 @@ fn discover() -> Vec<Source> {
         }
     }
 
-    // ── 系统 ──
+    // 系统
     if journal {
         push(
             Source {
@@ -357,7 +357,7 @@ fn discover() -> Vec<Source> {
         }
     }
 
-    // ── Web（nginx）──
+    // Web（nginx）
     for (p, n) in [
         ("/var/log/nginx/error.log", "Nginx 错误日志"),
         ("/var/log/nginx/access.log", "Nginx 访问日志"),
@@ -394,7 +394,7 @@ fn discover() -> Vec<Source> {
         }
     }
 
-    // ── PHP ──
+    // PHP
     for f in glob_files("/var/log/zap/php/*.log") {
         let path = f.to_string_lossy().to_string();
         let name = format!(
@@ -406,14 +406,14 @@ fn discover() -> Vec<Source> {
         }
     }
 
-    // ── 数据库 ──
+    // 数据库
     if let Some(p) = mysql_error_log()
         && let Some(s) = Source::file(&p, "MySQL 错误日志", "数据库")
     {
         push(s, &mut out);
     }
 
-    // ── 面板自身 ──
+    // 面板自身
     let zap = zap_path().to_string_lossy().to_string();
     for f in glob_files(&format!("{zap}/data/appstore/logs/*.log")) {
         let path = f.to_string_lossy().to_string();
@@ -436,7 +436,7 @@ fn discover() -> Vec<Source> {
         }
     }
 
-    // ── 安全 ──
+    // 安全
     for (p, n) in [
         ("/var/log/modsec_audit.log", "WAF 审计日志"),
         ("/var/log/fail2ban.log", "fail2ban 日志"),
@@ -446,7 +446,7 @@ fn discover() -> Vec<Source> {
         }
     }
 
-    // ── 自定义（手动添加；文件此刻不存在也照样列出，读取时才报"打不开"）──
+    // 自定义（手动添加；文件此刻不存在也照样列出，读取时才报"打不开"）
     for c in load_custom() {
         push(
             Source {
@@ -462,7 +462,7 @@ fn discover() -> Vec<Source> {
         );
     }
 
-    // ── 已安装服务（systemd journal）──
+    // 已安装服务（systemd journal）
     if journal {
         for u in systemd_units() {
             push(
@@ -491,7 +491,7 @@ pub async fn sources() -> Response {
     .unwrap_or_else(|e| Response::err(-1, format!("探测日志源失败: {e}")))
 }
 
-// ── 读取 ────────────────────────────────────────────────────
+// 读取
 
 /// 取文件末尾 `n` 行（大文件只回读必要的尾部块，不整份载入）。
 fn tail_lines(path: &str, n: usize) -> Result<Vec<String>, String> {

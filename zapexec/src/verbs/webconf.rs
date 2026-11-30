@@ -1,37 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 站点配置（Nginx / Apache）的目录布局与发布（root 执行）。
+//! 站点配置（Nginx / Apache）的目录布局与发布（root 执行）。三层职责：
 //!
-//! 三层职责（与面板确认的规划一致）：
+//! 1. 面板数据区 `{ZAP_PATH}/data/sites/<id>/`：`site.json` 渲染入参快照、
+//!    `nginx.conf` / `apache.conf` 最近渲染结果、`backup/` 回滚版本；只作源与历史，引擎不 include。
+//! 2. 生效配置 `/etc/zap/webservers/<kind>/sites-{available,enabled}/zap-site-<id>.conf`
+//!    （enabled 是软链），只有 root 可改。与 webserver 安装位置解耦：卸载 / 换版本 /
+//!    换 `ZAP_APPS_DIR` 都不丢配置、不留旧文件。
+//! 3. 主配置一次性注入 include（幂等，改前备份 `*.zap.bak`）：
+//!    nginx.conf / httpd.conf → 上述 sites-enabled/*.conf。
 //!
-//! 1. 面板数据区（zapd / zapadm 可写，仅作渲染源与历史，不被引擎 include）
-//!
-//! ```text
-//! {ZAP_PATH}/data/sites/<site_id>/
-//!   ├── site.json     渲染入参快照（域名 / 根目录 / php socket / 启用状态）
-//!   ├── nginx.conf    最近一次渲染结果
-//!   ├── apache.conf
-//!   └── backup/       最近 N 次通过校验的版本（回滚用）
-//! ```
-//!
-//! 2. 生效配置（webserver 实际 include；只有 zapexec / root 能改）
-//!
-//! ```text
-//! /etc/zap/webservers/<kind>/sites-available/zap-site-<id>.conf
-//! /etc/zap/webservers/<kind>/sites-enabled/zap-site-<id>.conf → 软链到 available
-//! ```
-//!
-//! 与 webserver 的安装位置（/usr/local/apps/...）解耦：
-//! 卸载 / 换版本 / 换 ZAP_APPS_DIR 都不会丢站点配置，也不会残留旧文件。
-//!
-//! 3. 主配置一次性注入 include（幂等，改动前备份 `*.zap.bak`）
-//!
-//! ```text
-//! nginx.conf: include /etc/zap/webservers/nginx/sites-enabled/*.conf;
-//! httpd.conf: Include /etc/zap/webservers/apache/sites-enabled/*.conf
-//! ```
-//!
-//! 权限：目录 root:zapadm 0750、文件 root:zapadm 0640
-//! （nginx / apache 主进程是 root，可读；zapd 以 zapadm 组可读；其它用户无权限）
+//! 权限：目录 root:zapadm 0750、文件 0640；webserver 主进程 root 可读，
+//! zapd 靠 zapadm 组可读，其它用户无权限。
 
 use std::path::{Path, PathBuf};
 

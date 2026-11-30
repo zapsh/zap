@@ -1,24 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 包下载源配置：`{data}/mirror.yaml`。
+//! 包下载源配置：`{data}/mirror.yaml`。应用商店的安装脚本从这里取源码包。
 //!
-//! ## 为什么要有它
+//! 三种源：国内 `https://mirrors.zap.cn/pkg`（默认）、Cloudflare `https://mirrors.zap.sh/pkg`
+//! （海外）、本地目录 `/opt/zap-pkg` 或 `file:///opt/zap-pkg`（离线机房，运维预先按相同
+//! 目录结构放包，如 `/opt/zap-pkg/php/php-8.3.6.tar.gz`）。
 //!
-//! 应用商店的安装脚本要从镜像取源码包（nginx / php / mysql / pcre2 / …）。
-//! `mirrors.zap.sh`、离线机房根本没有外网 —— 那种环境里源是一个**本地目录**
-//! （运维把同样的包按相同目录结构预先放进去，如 `/opt/zap-pkg/php/php-8.3.6.tar.gz`）。
-//! Mirrors:
-//! - 国内：`https://mirrors.zap.cn/pkg`（默认）
-//! - Cloudflare：`https://mirrors.zap.sh/pkg`（海外)
-//! - 本地目录：`/opt/zap-pkg` 或 `file:///opt/zap-pkg`（离线机房）
-//!
-//! 与 `update_config.yaml` 同级（`{data}/`，即 zap.db 旁边）：
-//! - **zapd 写**：面板「系统设置 → 下载源」；
-//! - **zapexec 读**：执行包脚本时注入 `ZAP_PKG_MIRROR`（见 `verbs/appstore::base_env`）。
-//!
-//! 脚本侧由 `bash_utils::pkg_mirror()` 消费，未注入时回落国内镜像；
+//! zapd 写（面板「系统设置 → 下载源」），zapexec 读后注入 `ZAP_PKG_MIRROR`
+//! （见 `verbs/appstore::base_env`）；脚本侧由 `bash_utils::pkg_mirror()` 消费。
 //! `fetch_file` 认得 `/path` 与 `file:///path`，本地目录源直接 `cp`，不发网络请求。
 //!
-//! 缓存策略与 `update_config` 一致：读取前比对 mtime，手工编辑 / `zapctl` 改过无需重启。
+//! 与 `update_config.yaml` 同策略：读前比对 mtime，手工编辑 / `zapctl` 改过无需重启。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -77,8 +68,6 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
-// ── 进程内缓存 ──────────────────────────────────────────────
-
 struct State {
     file: MirrorFile,
     mtime: u128,
@@ -100,8 +89,6 @@ fn state() -> &'static Mutex<State> {
 fn lock() -> std::sync::MutexGuard<'static, State> {
     state().lock().unwrap_or_else(|e| e.into_inner())
 }
-
-// ── 文件 IO ─────────────────────────────────────────────────
 
 pub fn path() -> PathBuf {
     data_dir().join(FILE_NAME)
@@ -134,7 +121,7 @@ fn normalize(mut f: MirrorFile) -> MirrorFile {
     if f.version == 0 {
         f.version = default_version();
     }
-    // 手工编辑可能删掉值，也可能填了个不合法的：不合法就退回默认，
+    // 手工编辑可能删掉值或填错：非法值退回默认。
     match validate(&f.pkg_mirror) {
         Ok(v) => f.pkg_mirror = v,
         Err(_) => f.pkg_mirror = default_pkg_mirror(),
@@ -175,7 +162,7 @@ fn write_to(path: &Path, file: &MirrorFile) -> u128 {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        // zapd 与 zapexec 都要读（zapexec 以 root 运行，权限对它无碍）
+        // zapd 与 zapexec 都要读；zapexec 跑在 root，0640 对它不是障碍。
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o640));
     }
     mtime_of(path)
@@ -234,14 +221,8 @@ pub fn is_local(base: &str) -> bool {
     base.starts_with('/') || base.starts_with("file://")
 }
 
-/// 校验并规范化下载源。
-///
-/// 只允许三种形态：
-/// - `https://…` / `http://…`：远端镜像（末尾斜杠会被去掉）；
-/// - `/…`：本地目录（离线环境），目录必须**已存在**；
-/// - `file:///…`：同上，显式写法。
-///
-/// 拒绝空白与控制字符：这个值会被写进包脚本的环境变量，脏字符等于注入面。
+/// 校验并规范化下载源：只收 http(s) 地址与本地目录（`/…` / `file:///…`，目录须已存在）。
+/// 拒绝空白与控制字符——这个值会进包脚本的环境变量，脏字符等于注入面。
 pub fn validate(raw: &str) -> Result<String, String> {
     let base = raw.trim();
     if base.is_empty() {
@@ -306,7 +287,7 @@ mod tests {
         let got = validate(dir.to_string_lossy().as_ref()).unwrap();
         assert!(got.starts_with("file://"));
         assert!(is_local(&got));
-        // 不存在的目录：宁可当场报错，也不要让装包时才发现取不到
+        // 缺目录当场报错，别等装包时才发现。
         assert!(validate("/no/such/dir/for/zap").is_err());
         assert!(validate("file:///no/such/dir").is_err());
         std::fs::remove_dir_all(&dir).ok();
@@ -320,7 +301,6 @@ mod tests {
         assert!(validate("https://").is_err());
         assert!(validate("https://a b/pkg").is_err());
         assert!(validate("/").is_err());
-        // 换行是控制字符：环境变量里出现它就是注入面
         assert!(validate("https://x/pkg\nZAP_USER=root").is_err());
     }
 

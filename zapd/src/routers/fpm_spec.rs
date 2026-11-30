@@ -267,7 +267,7 @@ pub async fn resolve_user_spec(
     serde_json::Value::Object(base).to_string()
 }
 
-// ── handlers ────────────────────────────────────────────────
+// handlers
 
 /// GET /system/fpm-specs/list —— admin 全量；reseller 仅自己名下 + 全局模板。
 pub async fn spec_list(claims: ValidatedClaims) -> ZapJsonResult {

@@ -422,7 +422,7 @@ fn is_critical_path(path: &Path) -> bool {
     )
 }
 
-// ── 动词实现 ───────────────────────────────────────────────
+// 动词实现
 
 pub async fn list(path: String, as_user: Option<String>, skip_owner_check: bool) -> Response {
     tokio::task::spawn_blocking(move || {
@@ -738,7 +738,7 @@ pub async fn delete(path: String, as_user: Option<String>, skip_owner_check: boo
     .unwrap_or_else(|e| Response::err(-1, format!("任务执行失败: {e}")))
 }
 
-// ── 回收站（文件删除改为移入 trash 目录，可恢复 / 清空）────────────
+// 回收站（文件删除改为移入 trash 目录，可恢复 / 清空）
 static TRASH_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn now_secs() -> i64 {

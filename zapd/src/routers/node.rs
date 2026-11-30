@@ -1216,7 +1216,7 @@ fn proxy_denied(code: &str, msg: &str) -> Response {
         .into_response()
 }
 
-// ── 分组管理 ────────────────────────────────────────────────
+// 分组管理
 
 #[derive(Deserialize)]
 pub struct GroupPayload {
@@ -1352,7 +1352,7 @@ pub async fn group_delete(claims: ValidatedClaims, Json(p): Json<IdPayload>) -> 
     }
 }
 
-// ── 批量操作 / 归属 / 告警 ──────────────────────────────────
+// 批量操作 / 归属 / 告警
 
 #[derive(Deserialize)]
 pub struct BatchUpdatePayload {

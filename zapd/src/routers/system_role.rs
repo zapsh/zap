@@ -11,7 +11,7 @@ use crate::{
     zap::{ZapError, ZapJsonResult, audit, jwt::ValidatedClaims},
 };
 
-// ── types ──────────────────────────────────────────────────
+// types
 
 #[derive(sqlx::FromRow, Debug, Serialize)]
 struct RoleRow {
@@ -70,7 +70,7 @@ fn role_to_value(r: &RoleRow) -> Value {
     })
 }
 
-// ── helpers ────────────────────────────────────────────────
+// helpers
 
 /// System built-in role keys. These roles cannot be deleted, disabled,
 /// or have their key changed.
@@ -80,7 +80,7 @@ fn is_builtin_role(role_key: &str) -> bool {
     BUILTIN_ROLE_KEYS.contains(&role_key)
 }
 
-// ── handlers ───────────────────────────────────────────────
+// handlers
 
 pub async fn role_list(_claims: ValidatedClaims) -> ZapJsonResult {
     let pool = db::get_db_pool().await;

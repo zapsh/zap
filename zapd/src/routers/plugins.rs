@@ -83,7 +83,7 @@ pub struct PluginTestPayload {
     pub name: String,
 }
 
-// ── 插件级持久化配置（KV）─────────────────────────────────
+// 插件级持久化配置（KV）
 
 /// 读插件对当前用户的持久化配置。
 ///
@@ -149,7 +149,7 @@ pub async fn plugin_test(
     ))
 }
 
-// ── 定时任务 / Webhook 触发 ───────────────────────────────
+// 定时任务 / Webhook 触发
 
 #[derive(Deserialize)]
 pub struct ScheduleCreatePayload {
@@ -358,7 +358,7 @@ pub async fn plugin_run(
     ))
 }
 
-// ── 安装 / 卸载 ────────────────────────────────────────────
+// 安装 / 卸载
 
 /// 系统级插件目录落在 zapexec 侧（`$ZAP_PATH/plugins`），这里只负责收上传包。
 ///

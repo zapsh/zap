@@ -63,7 +63,7 @@ fn render_deny_hidefiles() -> String {
     .to_string()
 }
 
-// ── Nginx 探测 ───────────────────────────────────────────────
+// Nginx 探测
 
 /// 查找已部署 Nginx 的主配置 `conf/nginx.conf`，按优先级：
 /// 1) 环境变量 `ZAP_NGINX_CONF`（直接给主配置绝对路径）/
@@ -254,7 +254,7 @@ fn output_err(o: &std::process::Output, fallback: &str) -> String {
     out
 }
 
-// ── 文档根 ───────────────────────────────────────────────────
+// 文档根
 
 /// 站点骨架模板：`{ZAP_PATH}/data/www/skel/index.html`，为新站点的默认首页模板。
 /// 与 IP 默认页 / 维护页（同为 {ZAP_PATH}/data/www/_zap/）放在一起，便于统一维护。
@@ -318,7 +318,7 @@ fn ensure_web_root(
     Ok(())
 }
 
-// ── 渲染（纯函数，单测覆盖）──────────────────────────────────
+// 渲染（纯函数，单测覆盖）
 
 /// 站点类型白名单
 const SITE_TYPES: [&str; 3] = ["php", "static", "proxy"];
@@ -437,7 +437,7 @@ fn render_location_body(
         }
         _ => {}
     }
-    // ── raw 自由指令体（高级代理 / raw 类型共用；逐行原样输出，同步前已校验）──
+    // raw 自由指令体（高级代理 / raw 类型共用；逐行原样输出，同步前已校验）
     if !l.raw.trim().is_empty() {
         for line in l.raw.lines() {
             b.push_str("        ");
@@ -445,7 +445,7 @@ fn render_location_body(
             b.push('\n');
         }
     }
-    // ── 附加指令（白名单内；值形态与去重在 validate_loc_extra 里已校验）──
+    // 附加指令（白名单内；值形态与去重在 validate_loc_extra 里已校验）
     for d in &l.extra {
         let k = d.key.trim();
         let v = d.value.trim();
@@ -454,7 +454,7 @@ fn render_location_body(
         }
         b.push_str(&format!("        {k} {v};\n"));
     }
-    // ── 本 location 的限速 / 限并发 / 下载限速（zone 见 ensure_limit_zones）──
+    // 本 location 的限速 / 限并发 / 下载限速（zone 见 ensure_limit_zones）
     if l.limit_req_rate > 0 {
         let burst = if l.limit_req_burst > 0 {
             format!(" burst={}", l.limit_req_burst)
@@ -1297,7 +1297,7 @@ pub(super) fn render_default_vhost(stub: bool) -> String {
     )
 }
 
-// ── 站点 SSL 证书文件（{ZAP_PATH}/data/ssl/site_{id}/）────────────────
+// 站点 SSL 证书文件（{ZAP_PATH}/data/ssl/site_{id}/）
 
 fn site_ssl_dir(site_id: i64) -> PathBuf {
     zap_path().join("data/ssl").join(format!("site_{site_id}"))
@@ -1453,7 +1453,7 @@ pub(super) fn ensure_default_vhost(conf_file: &Path, bin: &Path) {
     }
 }
 
-// ── 同步 / 移除入口 ──────────────────────────────────────────
+// 同步 / 移除入口
 
 /// 目录参数校验：必须是绝对路径且不含 `..`（zapd 传入的家目录/站点路径来自用户表，双保险）
 fn dir_arg_ok(p: &str) -> bool {
@@ -3335,7 +3335,7 @@ pub(super) fn reload_nginx(bin: &Path) -> Result<(), String> {
     }
 }
 
-// ── 单测 ─────────────────────────────────────────────────────
+// 单测
 
 #[cfg(test)]
 mod tests {

@@ -119,7 +119,7 @@ pub fn detect() -> DistroInfo {
     }
 }
 
-// ── 镜像站目录 ────────────────────────────────────────────
+// 镜像站目录
 
 /// apt 系（debian / ubuntu）镜像站。
 ///
@@ -351,7 +351,7 @@ pub fn apt_base(mirror_url: &str, distro_id: &str) -> String {
     format!("{}/{}/", mirror_url.trim_end_matches('/'), distro_id)
 }
 
-// ── apt 系换源内容生成 ─────────────────────────────────────
+// apt 系换源内容生成
 
 /// 生成 debian 的 sources.list 内容（`mirror_base` 需已含 `debian/` 段）。
 pub fn debian_sources(mirror_base: &str, suite: &str) -> String {
@@ -380,7 +380,7 @@ pub fn ubuntu_sources(mirror_url: &str, suite: &str) -> String {
     )
 }
 
-// ── rpm 系换源内容生成（原地改 baseurl）────────────────────
+// rpm 系换源内容生成（原地改 baseurl）
 
 /// rpm repo 文件里可识别的仓库段名。
 const RPM_SECTIONS: &[&str] = &[
@@ -555,7 +555,7 @@ pub fn is_epel_repo_file(path: &str) -> bool {
         .unwrap_or(false)
 }
 
-// ── 第三方源预设 ──────────────────────────────────────────
+// 第三方源预设
 pub const PRESET_META: &[(&str, &str, &str)] = &[
     (
         "epel",
@@ -605,7 +605,7 @@ pub fn preset_content(id: &str, distro: &DistroInfo, family: &str) -> Option<(St
     let suite = distro.suite.as_str();
     let major = distro.version.split('.').next().unwrap_or_default();
     let (file, content): (String, String) = match (id, family) {
-        // ── rpm 系 ──
+        // rpm 系
         ("epel", "rhel") => (
             "epel-aliyun.repo".into(),
             format!(
@@ -632,7 +632,7 @@ pub fn preset_content(id: &str, distro: &DistroInfo, family: &str) -> Option<(St
              gpgcheck=0\n"
                 .into(),
         ),
-        // ── apt 系：Backports（与主源同镜像） ──
+        // apt 系：Backports（与主源同镜像）
         ("backports", "debian") if !suite.is_empty() => (
             format!("{suite}-backports.list"),
             format!(

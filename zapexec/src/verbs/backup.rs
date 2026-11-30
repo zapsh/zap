@@ -333,7 +333,7 @@ fn root_shell(script: &str) -> Command {
     c
 }
 
-// ── 磁盘查询 ──────────────────────────────────────────────────────
+// 磁盘查询
 
 /// 查询备份目录所在文件系统的可用 / 总空间。
 pub async fn disk(dir: String) -> Response {
@@ -357,7 +357,7 @@ pub async fn disk(dir: String) -> Response {
     )
 }
 
-// ── 列表 ────────────────────────────────────────────────────────
+// 列表
 
 pub async fn list(dir: String, backup_root: String) -> Response {
     let dest = match resolve_dest_dir(&dir, &backup_root) {
@@ -417,7 +417,7 @@ pub async fn list(dir: String, backup_root: String) -> Response {
     )
 }
 
-// ── 目录打包 ──────────────────────────────────────────────────────
+// 目录打包
 
 pub(crate) struct DirArgs {
     pub(crate) name: String,
@@ -530,7 +530,7 @@ pub async fn dir(a: DirArgs) -> Response {
     )
 }
 
-// ── 数据库导出 ────────────────────────────────────────────────────
+// 数据库导出
 
 pub(crate) struct DbArgs {
     pub(crate) name: String,
@@ -689,7 +689,7 @@ fn run_status(mut c: Command, err_msg: &str) -> Result<(), String> {
     }
 }
 
-// ── 删除 ─────────────────────────────────────────────────────────
+// 删除
 
 pub async fn delete(path: String, backup_root: String) -> Response {
     let p = match assert_in_root(&path, &backup_root) {
@@ -705,7 +705,7 @@ pub async fn delete(path: String, backup_root: String) -> Response {
     Response::ok("已删除", None)
 }
 
-// ── 目录还原 ──────────────────────────────────────────────────────
+// 目录还原
 
 #[allow(clippy::too_many_arguments)] // 还原需携带路径/目标/归属/校验信息，参数固定
 pub async fn restore_dir(
@@ -802,7 +802,7 @@ pub async fn restore_dir(
     )
 }
 
-// ── 数据库还原 ────────────────────────────────────────────────────
+// 数据库还原
 
 pub(crate) struct RestoreDbArgs {
     pub(crate) path: String,
@@ -969,7 +969,7 @@ pub async fn restore_db(a: RestoreDbArgs) -> Response {
     }
 }
 
-// ── 异地推送（rsync）────────────────────────────────────────────────
+// 异地推送（rsync）
 
 /// 把备份归档推送到远端副本（rsync over ssh）。归档须位于备份根内。
 #[allow(clippy::too_many_arguments)] // 远端推送需携带主机/端口/用户/目标等连接信息，参数固定

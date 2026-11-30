@@ -26,7 +26,7 @@ use crate::{
 
 use super::system_menu;
 
-// ── helpers ────────────────────────────────────────────────
+// helpers
 
 /// 目标用户是否可被当前操作者调整菜单。
 ///
@@ -75,7 +75,7 @@ fn sorted(ids: HashSet<i64>) -> Vec<i64> {
     v
 }
 
-// ── payloads ───────────────────────────────────────────────
+// payloads
 
 #[derive(Debug, Deserialize)]
 pub struct UserMenusPayload {
@@ -84,7 +84,7 @@ pub struct UserMenusPayload {
     pub menu_ids: Vec<i64>,
 }
 
-// ── handlers ───────────────────────────────────────────────
+// handlers
 
 /// GET /user/menus?user_id=
 ///

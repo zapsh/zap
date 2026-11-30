@@ -25,7 +25,7 @@ const TAIL_SCAN_BYTES: u64 = 8 * 1024 * 1024;
 /// 归档解压上限（压缩后体积），超过则拒绝在线查看
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 
-// ── 工具 ──────────────────────────────────────────────────
+// 工具
 
 /// 日志目录校验：必须是绝对路径且不含 `..`
 fn safe_log_root(raw: &str) -> Result<PathBuf, String> {
@@ -249,7 +249,7 @@ fn pick_lines(text: &str, want: usize, keyword: &str, status: &str) -> Vec<Strin
     out
 }
 
-// ── verbs ─────────────────────────────────────────────────
+// verbs
 
 /// site.log_rotate：按天切割 + gzip + 清理超期归档 + nginx reopen
 pub async fn rotate(log_roots: Vec<String>, keep_days: u32) -> Response {

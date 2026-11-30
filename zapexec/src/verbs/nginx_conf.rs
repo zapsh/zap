@@ -101,7 +101,7 @@ fn detect_log_dir(conf_dir: &Path) -> PathBuf {
     PathBuf::from("/var/log/nginx")
 }
 
-// ── 值清洗 / 防注入 ───────────────────────────────────────────
+// 值清洗 / 防注入
 
 /// 指令值清洗：剔除 `;` `{}` 与换行，压缩空白。
 ///
@@ -130,7 +130,7 @@ fn ident(v: &str) -> String {
         .collect()
 }
 
-// ── 行输出辅助 ───────────────────────────────────────────────
+// 行输出辅助
 
 fn push_val(out: &mut String, indent: &str, name: &str, v: &Option<String>) {
     if let Some(raw) = v {
@@ -163,7 +163,7 @@ fn push_num<T: std::fmt::Display>(out: &mut String, indent: &str, name: &str, v:
     }
 }
 
-// ── 渲染 ─────────────────────────────────────────────────────
+// 渲染
 
 /// 把结构模型渲染为 nginx.conf 全文（纯函数，便于单测）。
 pub fn render(spec: &NginxGlobalSpec, ctx: &RenderCtx) -> String {
@@ -175,7 +175,7 @@ pub fn render(spec: &NginxGlobalSpec, ctx: &RenderCtx) -> String {
     o.push_str("# Custom configuration should be written to the conf.d/ directory, and will not be overwritten.\n");
     o.push_str("# ---------------------------------------------------------------------------\n\n");
 
-    // ── main context ──
+    // main context
     for m in &spec.load_modules {
         let s = clean(m);
         if !s.is_empty() {
@@ -221,7 +221,7 @@ pub fn render(spec: &NginxGlobalSpec, ctx: &RenderCtx) -> String {
     push_val(&mut o, "", "error_log", &g.error_log);
     push_val(&mut o, "", "thread_pool", &g.thread_pool);
 
-    // ── events {} ──
+    // events {}
     o.push_str("\nevents {\n");
     let e = &spec.events;
     push_num(&mut o, i4, "worker_connections", e.worker_connections);
@@ -231,7 +231,7 @@ pub fn render(spec: &NginxGlobalSpec, ctx: &RenderCtx) -> String {
     push_val(&mut o, i4, "use", &e.use_method);
     o.push_str("}\n");
 
-    // ── http {} ──
+    // http {}
     o.push_str("\nhttp {\n");
     if let Some(mime) = &ctx.mime_types {
         o.push_str(i4);
@@ -292,7 +292,7 @@ fn emit_http_body(o: &mut String, h: &NginxHttpSpec, i: &str) {
     push_bool(o, i, "server_tokens", b.server_tokens);
     push_val(o, i, "charset", &b.charset);
 
-    // ── Gzip ──
+    // Gzip
     let gz = &h.gzip;
     o.push_str("\n    # ── Compression ──\n");
     push_bool(o, i, "gzip", gz.enable);
@@ -313,7 +313,7 @@ fn emit_http_body(o: &mut String, h: &NginxHttpSpec, i: &str) {
     push_val(o, i, "gzip_http_version", &gz.http_version);
     push_val(o, i, "gzip_buffers", &gz.buffers);
 
-    // ── SSL / TLS / OCSP ──
+    // SSL / TLS / OCSP
     let t = &h.tls;
     o.push_str("\n    # ── SSL / TLS / OCSP stapling ──\n");
     push_val(o, i, "ssl_protocols", &t.protocols);
@@ -334,7 +334,7 @@ fn emit_http_body(o: &mut String, h: &NginxHttpSpec, i: &str) {
     push_val(o, i, "resolver", &t.resolver);
     push_val(o, i, "resolver_timeout", &t.resolver_timeout);
 
-    // ── 日志：log_format 必须先于 access_log（nginx 解析时校验名字）──
+    // 日志：log_format 必须先于 access_log（nginx 解析时校验名字）
     let l = &h.logging;
     o.push_str("\n    # ── Logging ──\n");
     if let Some(f) = &l.log_format_main {
@@ -359,7 +359,7 @@ fn emit_http_body(o: &mut String, h: &NginxHttpSpec, i: &str) {
     push_val(o, i, "error_log", &l.error_log);
     push_val(o, i, "open_log_file_cache", &l.open_log_file_cache);
 
-    // ── 反代默认参数 ──
+    // 反代默认参数
     let p = &h.proxy;
     o.push_str("\n    # ── Reverse Proxy Default Parameters ──\n");
     push_val(o, i, "proxy_connect_timeout", &p.connect_timeout);
@@ -378,11 +378,11 @@ fn emit_http_body(o: &mut String, h: &NginxHttpSpec, i: &str) {
     push_val(o, i, "proxy_next_upstream", &p.next_upstream);
     push_bool(o, i, "proxy_force_ranges", p.force_ranges);
 
-    // ── 代理缓存（多 zone）──
+    // 代理缓存（多 zone）
     emit_cache_zones(o, &h.proxy_cache, i);
     emit_cache_purge(o, &h.cache_purge, i);
 
-    // ── 高级自定义 ──
+    // 高级自定义
     if !h.custom_raw.trim().is_empty() {
         o.push_str("\n    # ── Custom Directives ──\n");
         for line in h.custom_raw.lines() {
@@ -537,7 +537,7 @@ fn emit_includes(o: &mut String, ctx: &RenderCtx, i: &str) {
     o.push_str(";\n");
 }
 
-// ── 默认模型 ─────────────────────────────────────────────────
+// 默认模型
 
 /// 面板默认配置：数据库无记录时用这份兜底（生产可用，非最小集）。
 pub fn default_spec(ctx: &RenderCtx) -> NginxGlobalSpec {
@@ -678,7 +678,7 @@ pub fn default_spec(ctx: &RenderCtx) -> NginxGlobalSpec {
     }
 }
 
-// ── 接管：解析现有 nginx.conf ─────────────────────────────────
+// 接管：解析现有 nginx.conf
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ctx {
@@ -1111,7 +1111,7 @@ fn parse_cache_zone(a: &str) -> Option<NginxCacheZone> {
     Some(z)
 }
 
-// ── 冲突扫描 ─────────────────────────────────────────────────
+// 冲突扫描
 
 /// 扫描 conf.d：若用户在同一 http 上下文（brace 深度 0）已写了同名指令，
 /// 面板再生成就会出现 `directive is duplicate`。
@@ -1179,7 +1179,7 @@ pub fn scan_conflicts(rendered: &str, ctx: &RenderCtx) -> Vec<String> {
     hits
 }
 
-// ── diff ─────────────────────────────────────────────────────
+// diff
 
 /// 简单行级 unified diff（LCS，行数上限保护）。
 pub fn diff(old: &str, new: &str) -> String {
@@ -1238,7 +1238,7 @@ pub fn diff(old: &str, new: &str) -> String {
     }
 }
 
-// ── 对外 RPC ─────────────────────────────────────────────────
+// 对外 RPC
 
 fn parse_spec(raw: &str) -> Result<NginxGlobalSpec, String> {
     let mut spec: NginxGlobalSpec =

@@ -85,7 +85,7 @@ impl ProjectConf {
         Ok(())
     }
 
-    // ── 结构化模型（YAML）──────────────────────────────────────
+    // 结构化模型（YAML）
 
     /// 把结构化模型以 YAML 写入 `<file>`（如 `nginx_conf.yaml`）。
     pub async fn write_yaml(&self, file: &str, value: &Value) -> Result<(), ZapError> {
@@ -106,7 +106,7 @@ impl ProjectConf {
         read_yaml_opt(&path).await
     }
 
-    // ── 渲染 / 生成文本（raw）──────────────────────────────────
+    // 渲染 / 生成文本（raw）
 
     /// 把渲染出的文本写入 `<file>`（如 `nginx.conf` 生成件），供预览或落盘前对比。
     pub async fn write_raw(&self, file: &str, content: &str) -> Result<(), ZapError> {
@@ -129,7 +129,7 @@ impl ProjectConf {
         }
     }
 
-    // ── 历史版本（revisions）──────────────────────────────────
+    // 历史版本（revisions）
 
     /// 留存一次生成 / 应用的全文，返回版本 id（时间戳秒）。保留最近 30 条。
     pub async fn save_revision(
@@ -175,7 +175,7 @@ impl ProjectConf {
         }
     }
 
-    // ── 内部 ───────────────────────────────────────────────────
+    // 内部
 
     async fn read_index(&self) -> Result<Vec<RevisionMeta>, ZapError> {
         let path = self.revisions_index();

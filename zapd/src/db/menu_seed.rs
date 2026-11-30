@@ -118,7 +118,7 @@ pub(crate) fn all_seeds() -> impl Iterator<Item = &'static MenuSeed> {
 /// 组内顺序与 `sort_order` 语义一致（顶层升序、子项挂父级下再升序、并列保持原序）。
 /// 调整顺序只需挪动这里的行。
 pub static MENU_SEEDS: &[MenuSeed] = &[
-    // ── 仪表盘 ──────────────────────────────────────────────
+    // 仪表盘
     MenuSeed::new(
         "dashboard",
         "仪表盘",
@@ -130,7 +130,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     )
     .icon("material-symbols:home")
     .affix(),
-    // ── 站点 ────────────────────────────────────────────────
+    // 站点
     MenuSeed::new(
         "site",
         "站点",
@@ -155,7 +155,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("site")
     .icon("material-symbols:public")
     .affix(),
-    // ── 数据库 ──────────────────────────────────────────────
+    // 数据库
     MenuSeed::new(
         "database",
         "数据库",
@@ -183,7 +183,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .icon("material-symbols:database")
     .feature("mysql")
     .affix(),
-    // ── 文件管理 ────────────────────────────────────────────
+    // 文件管理
     MenuSeed::new("files", "文件管理", "menu", "/files", "Layout", R_ALL, 3)
         .icon("material-symbols:folder")
         .redirect("/files/index")
@@ -200,7 +200,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("files")
     .icon("material-symbols:folder")
     .affix(),
-    // ── 终端 ────────────────────────────────────────────────
+    // 终端
     MenuSeed::new("terminal", "终端", "menu", "/terminal", "Layout", R_ALL, 4)
         .icon("material-symbols:monitor")
         .redirect("/terminal/index")
@@ -217,7 +217,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("terminal")
     .icon("material-symbols:monitor")
     .affix(),
-    // ── 计划任务（目录）──────────────────────────────────────
+    // 计划任务（目录）
     MenuSeed::new("crontab", "计划任务", "dir", "/crontab", "Layout", R_ALL, 4)
         .icon("material-symbols:schedule")
         .redirect("/crontab/index")
@@ -234,7 +234,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("crontab")
     .icon("material-symbols:alarm")
     .affix(),
-    // ── 备份中心（目录 / 数据库备份与还原，可定时）───────────
+    // 备份中心（目录 / 数据库备份与还原，可定时）
     // 「我的备份」对所有登录角色可见（nav pill 切换）；「备份设置」仅管理员，pill 内按角色隐藏。
     MenuSeed::new(
         "backup",
@@ -260,7 +260,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("backup")
     .icon("material-symbols:cloud-upload")
     .affix(),
-    // ── 容器管理（Docker）：没装 Docker 时不下发 ──────────────
+    // 容器管理（Docker）：没装 Docker 时不下发
     MenuSeed::new("docker", "容器管理", "dir", "/docker", "Layout", R_ADMIN, 5)
         .icon("material-symbols:deployed-code")
         .redirect("/docker/index")
@@ -277,7 +277,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("docker")
     .icon("material-symbols:deployed-code")
     .feature("docker"),
-    // ── SSL/TLS（目录）──────────────────────────────────────
+    // SSL/TLS（目录）
     MenuSeed::new(
         "ssl-tls",
         "SSL/TLS",
@@ -315,7 +315,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("ssl-tls")
     .icon("material-symbols:dns")
     .hidden(),
-    // ── 应用商店 ────────────────────────────────────────────
+    // 应用商店
     MenuSeed::new(
         "appstore",
         "应用商店",
@@ -354,7 +354,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .icon("material-symbols:deployed-code")
     .affix()
     .hidden(),
-    // ── 客户管理（admin / reseller 都可见，置于「服务器状态」之上）────────
+    // 客户管理（admin / reseller 都可见，置于「服务器状态」之上）
     MenuSeed::new(
         "reseller-users",
         "客户管理",
@@ -390,7 +390,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     )
     .parent("reseller-users")
     .icon("material-symbols:storefront"),
-    // ── 通知（客户管理下的平铺子菜单）：reseller 可编辑私有模板 + 主动向名下客户群发邮件；
+    // 通知（客户管理下的平铺子菜单）：reseller 可编辑私有模板 + 主动向名下客户群发邮件；
     //    admin 两项都可用。全局发信配置（发信渠道 / 测试邮件）在「Zap 设置 → 通知设置」里。
     //    注意：dir 会映射成嵌套 Layout，不能挂在另一个 Layout 菜单下，所以这里直接用 menu。
     MenuSeed::new(
@@ -426,7 +426,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     )
     .parent("reseller-users")
     .icon("material-symbols:tune"),
-    // ── 服务器状态（目录）────────────────────────────────────
+    // 服务器状态（目录）
     MenuSeed::new(
         "server-status",
         "服务器状态",
@@ -502,7 +502,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("server-status")
     .icon("material-symbols:article")
     .affix(),
-    // ── 集群（目录）：主控面板查看 / 管理其它 ZAP 节点 ──────────
+    // 集群（目录）：主控面板查看 / 管理其它 ZAP 节点
     //
     // 打了 feature="cluster" 门禁：绝大多数实例只管一台服务器，用不上纳管节点，
     // 侧栏却常年挂着这两个入口。开关在「系统设置 → Zap 设置 → 功能开关」，
@@ -538,7 +538,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .icon("material-symbols:dns")
     .feature("cluster")
     .affix(),
-    // ── 团队成员：入口已并入「个人中心」，整组隐藏 ──────────────
+    // 团队成员：入口已并入「个人中心」，整组隐藏
     MenuSeed::new(
         "team",
         "团队成员",
@@ -564,7 +564,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .icon("material-symbols:group")
     .affix()
     .hidden(),
-    // ── 服务器配置（目录）────────────────────────────────────
+    // 服务器配置（目录）
     MenuSeed::new(
         "server",
         "服务器配置",
@@ -652,7 +652,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("server")
     .icon("material-symbols:sort")
     .affix(),
-    // ── 旧「脚本/自动化」目录：两个页面已挂到「系统设置」下 ──────
+    // 旧「脚本/自动化」目录：两个页面已挂到「系统设置」下
     // 目录本身隐藏，保留是为了不占掉已分配的 id 段（历史库里的 role_menus 行
     // 还指向它）。新库里它只是个空壳入口，可随时删。
     MenuSeed::new(
@@ -668,7 +668,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .redirect("/system/automation")
     .affix()
     .hidden(),
-    // ── 系统设置（目录）：仅管理员可见（其下子菜单均 R_ADMIN）。
+    // 系统设置（目录）：仅管理员可见（其下子菜单均 R_ADMIN）。
     MenuSeed::new(
         "system",
         "系统设置",
@@ -754,7 +754,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("system")
     .icon("material-symbols:timer")
     .affix(),
-    // ── 开发（目录）─────────────────────────────────────────
+    // 开发（目录）
     MenuSeed::new(
         "dev",
         "开发",
@@ -803,7 +803,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("dev")
     .icon("material-symbols:menu-book")
     .affix(),
-    // ── 文档：已整合进 About ZAP，整组隐藏（路由仍可达）────────
+    // 文档：已整合进 About ZAP，整组隐藏（路由仍可达）
     MenuSeed::new("docs", "文档", "dir", "/docs", "Layout", R_ALL, 14)
         .icon("material-symbols:menu-book")
         .redirect("/docs/index")

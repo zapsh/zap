@@ -99,7 +99,7 @@ fn warn(msg: &str) {
     println!("{YELLOW}[!]{NC} {msg}");
 }
 
-// ── 通用工具 ──────────────────────────────────────────────────
+// 通用工具
 
 /// 解析并创建备份输出目录（`--path` 缺省用默认目录），返回绝对路径。
 fn resolve_root(output: Option<&str>) -> Result<PathBuf, String> {
@@ -222,7 +222,7 @@ fn human_size(bytes: u64) -> String {
     }
 }
 
-// ── 归档读取 / 识别 ──────────────────────────────────────────
+// 归档读取 / 识别
 
 /// 列出归档内条目（tar -tzf）。
 fn tar_list(archive: &Path) -> Result<Vec<String>, String> {
@@ -304,9 +304,9 @@ fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// ── 服务协调（还原数据库期间避免进程占用）────────────────────
+// 服务协调（还原数据库期间避免进程占用）
 
-// ── 用户数据导出 ──────────────────────────────────────────────
+// 用户数据导出
 
 /// user 表记录 JSON 对象 + 家目录路径。
 type UserRow = (Map<String, Value>, Option<String>);
@@ -367,7 +367,7 @@ fn copy_home(dir: &Path, home_dir: Option<String>) -> Result<bool, String> {
     }
 }
 
-// ── 各备份动作 ────────────────────────────────────────────────
+// 各备份动作
 
 fn backup_zap(db_path: &str, output: Option<&str>) -> Result<(), String> {
     let root = resolve_root(output)?;
@@ -482,7 +482,7 @@ fn backup_users(db_path: &str, output: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-// ── list / prune：备份目录管理 ────────────────────────────────
+// list / prune：备份目录管理
 
 struct ArchiveEntry {
     path: PathBuf,
@@ -661,7 +661,7 @@ fn cmd_prune(output: Option<&str>, keep: u32) -> Result<(), String> {
     Ok(())
 }
 
-// ── restore：还原 ─────────────────────────────────────────────
+// restore：还原
 
 fn cmd_restore(db_path: &str, archive: &Path, output: Option<&str>) -> Result<(), String> {
     if !archive.is_file() {
@@ -839,7 +839,7 @@ fn do_zap_restore(db_path: &str, staging: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// ── 用户还原（user / users 归档）──────────────────────────────
+// 用户还原（user / users 归档）
 
 /// 还原 users-*.tar.gz 中的全部用户。
 fn restore_all_users(db_path: &str, staging: &Path) -> Result<(), String> {

@@ -486,7 +486,7 @@ pub async fn dispatch(req: Request) -> Response {
         } => logs::read(log_root, kind, archive, lines, keyword, status).await,
         Request::SiteLogClear { log_root, kind } => logs::clear(log_root, kind).await,
         Request::SiteLogAudit { unique_id } => waf::audit_by_unique_id(&unique_id).await,
-        // ── 站点应用（Application Manager）─────────────────────
+        // 站点应用（Application Manager）
         Request::AppDeploy {
             site_id,
             name,
@@ -825,7 +825,7 @@ pub async fn dispatch(req: Request) -> Response {
         }
         Request::HostShellExec { .. } => Response::err(-1, "主机终端请使用流式会话".to_string()),
         Request::DockerEvents => Response::err(-1, "事件流请使用流式会话".to_string()),
-        // ── 备份（目录 / 数据库）──────────────────────────────
+        // 备份（目录 / 数据库）
         Request::BackupList { dir, backup_root } => backup::list(dir, backup_root).await,
         Request::BackupDir {
             name,
@@ -1142,7 +1142,7 @@ pub(crate) struct LinuxAccount {
     pub home: PathBuf,
 }
 
-// ── 用户私有目录的属主 ──────────────────────────────────────
+// 用户私有目录的属主
 //
 // `{ZAP_PATH}/data/users/<user>/` 下混着两类数据，属主边界必须分清：
 //

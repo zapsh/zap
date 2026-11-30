@@ -48,7 +48,7 @@ async fn require_linux_user(claims: &ValidatedClaims) -> Result<String, ZapError
     }
 }
 
-// ── GET /terminal/keys ─────────────────────────────────────
+// GET /terminal/keys
 
 /// 我的密钥列表：本人（家目录扫描）+ (admin) 系统级密钥。
 /// data.items：密钥列表（运行模式固定为独立系统用户，每个用户都有家目录 ~/.ssh）。
@@ -89,7 +89,7 @@ pub async fn list_keys(claims: ValidatedClaims) -> ZapJsonResult {
     })))
 }
 
-// ── POST /terminal/keys/generate ───────────────────────────
+// POST /terminal/keys/generate
 
 #[derive(Debug, Deserialize)]
 pub struct GeneratePayload {
@@ -138,7 +138,7 @@ pub async fn generate_key(
     ))
 }
 
-// ── POST /terminal/keys/import ─────────────────────────────
+// POST /terminal/keys/import
 
 #[derive(Debug, Deserialize)]
 pub struct ImportPayload {
@@ -186,7 +186,7 @@ pub async fn import_key(
     ))
 }
 
-// ── POST /terminal/keys/delete ─────────────────────────────
+// POST /terminal/keys/delete
 
 #[derive(Debug, Deserialize)]
 pub struct DeletePayload {
@@ -219,7 +219,7 @@ pub async fn delete_key(
     Ok(Json(json!({ "code": 0, "message": "密钥已删除" })))
 }
 
-// ── GET /terminal/keys/public?name= ────────────────────────
+// GET /terminal/keys/public?name=
 
 #[derive(Debug, Deserialize)]
 pub struct KeyNameQuery {
@@ -244,7 +244,7 @@ pub async fn public_key(claims: ValidatedClaims, Query(q): Query<KeyNameQuery>) 
     })))
 }
 
-// ── GET /terminal/keys/private?name= ───────────────────────
+// GET /terminal/keys/private?name=
 
 /// 下载自己的私钥（经 zapexec root 读取家目录文件，仅本人可操作）。
 pub async fn private_key(claims: ValidatedClaims, Query(q): Query<KeyNameQuery>) -> ZapJsonResult {

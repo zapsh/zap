@@ -25,7 +25,7 @@ use crate::{
     zap::{ZapError, ZapJsonResult, acme, audit, crypto, jwt},
 };
 
-// ── 行结构 ───────────────────────────────────────────────────
+// 行结构
 
 #[derive(sqlx::FromRow, Debug, serde::Serialize)]
 struct CertListRow {
@@ -79,7 +79,7 @@ struct CertDetailRow {
     updated_at: i64,
 }
 
-// ── 归属 / 可见性 ────────────────────────────────────────────
+// 归属 / 可见性
 
 /// 证书按归属用户隔离，可见性与站点一致：
 /// admin → 全部（含 user_id=0 的系统证书）；reseller → 自己 + 名下客户；
@@ -136,7 +136,7 @@ async fn resolve_cert_owner(claims: &jwt::Claims, target: i64) -> Result<(), Zap
     crate::routers::site::resolve_target_user(claims, target).await
 }
 
-// ── 列表 / 详情 ──────────────────────────────────────────────
+// 列表 / 详情
 
 pub async fn cert_list(claims: ValidatedClaims) -> ZapJsonResult {
     let pool = db::get_db_pool().await;
@@ -260,7 +260,7 @@ pub async fn cert_detail(
     }
 }
 
-// ── 手动添加 / 修改 / 删除 ───────────────────────────────────
+// 手动添加 / 修改 / 删除
 
 #[derive(Debug, Deserialize)]
 pub struct CertAddPayload {
@@ -601,7 +601,7 @@ pub async fn cert_delete(
     Ok(Json(json!({ "code": 0, "message": "OK" })))
 }
 
-// ── 证书解析（自动读取域名 / 有效期等，供添加证书时自动填充）──
+// 证书解析（自动读取域名 / 有效期等，供添加证书时自动填充）
 //
 // 安全说明：这里刻意不走 OpenSSL。证书 / CSR 是用户在页面上粘贴的**不可信输入**，
 // 而 X.509 / ASN.1 解析历史上是 OpenSSL 的高危区域（Heartbleed、ASN.1 BIO 系列漏洞等）。
@@ -856,7 +856,7 @@ fn parse_pem_info(raw: &str) -> Option<ParsedCertInfo> {
     None
 }
 
-// ── 证书 / CSR 与私钥配对校验 ────────────────────────────────
+// 证书 / CSR 与私钥配对校验
 
 /// 校验证书（或 CSR）里的公钥与给定私钥是否属于同一对密钥。
 ///
@@ -1051,7 +1051,7 @@ pub async fn cert_parse(
     }
     Ok(Json(json!({ "code": 0, "message": "OK", "data": info })))
 }
-// ── 自签名生成 ───────────────────────────────────────────────
+// 自签名生成
 
 #[derive(Debug, Deserialize)]
 pub struct CertSelfSignPayload {
@@ -1184,7 +1184,7 @@ pub async fn cert_self_sign(
     ))
 }
 
-// ── Let's Encrypt 申请（ACME 异步订单）──────────────────────
+// Let's Encrypt 申请（ACME 异步订单）
 //
 // 一个订单代表一次申请：下单后服务端只把订单句柄与各个域名的验证材料落库，
 // 后续（用户去解析 DNS / 后台自动校验签发）都围绕这个订单记录展开。
@@ -1381,7 +1381,7 @@ pub async fn letsencrypt_orders(claims: ValidatedClaims) -> ZapJsonResult {
     Ok(Json(json!({ "code": 0, "message": "OK", "data": orders })))
 }
 
-// ── 证书自动续期 ─────────────────────────────────────────
+// 证书自动续期
 //
 // 续期由 `zap::cert_renew` 调度器定时触发；这里提供三个入口：
 //   - 设置某张证书的续期配置（开关 / 邮箱 / 验证方式）
@@ -1565,7 +1565,7 @@ pub async fn renew_config_set(
     Ok(Json(json!({ "code": 0, "message": "OK" })))
 }
 
-// ── ACME 的 DNS 服务商凭据管理 ─────────────────────────────
+// ACME 的 DNS 服务商凭据管理
 
 /// 支持的服务商及其凭据字段定义（前端据此动态渲染表单，后端不再硬编码）。
 pub async fn acme_dns_providers(_claims: ValidatedClaims) -> ZapJsonResult {
@@ -1821,7 +1821,7 @@ pub async fn acme_dns_test(
     ))
 }
 
-// ── ACME 的 DNS 解析记录管理 ─────────────────────────────
+// ACME 的 DNS 解析记录管理
 //
 // 复用已保存的 DNS 服务商凭据（同一套归属隔离），把服务商 API 暴露成记录管理操作。
 // 记录属高危操作：改错 A / CNAME 可让站点下线，因此写操作全部走审计日志，且要求

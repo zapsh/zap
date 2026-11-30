@@ -42,7 +42,7 @@ const MAX_LIST_ITEMS: usize = 20;
 /// 列表型关键项单项的字符数上限。
 const MAX_ITEM_LEN: usize = 512;
 
-// ── 服务定义 ─────────────────────────────────────────────────
+// 服务定义
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -196,7 +196,7 @@ struct UnitTemplate {
     start_limit_burst: Option<u32>,
 }
 
-// ── 服务定义加载 ──────────────────────────────────────────────
+// 服务定义加载
 //
 // 服务不再写死在代码里：内置定义随包发布（`data/services/*.yaml`，编译进
 // 二进制），运行时 `/etc/zap/services/*.yaml` 按 key 覆盖或追加（新增服务
@@ -394,7 +394,7 @@ fn php_inst_svc(svc: &str) -> Option<String> {
     Some(rest.to_string())
 }
 
-// ── 探测工具 ─────────────────────────────────────────────────
+// 探测工具
 
 fn zap_path() -> PathBuf {
     std::env::var("ZAP_PATH")
@@ -775,7 +775,7 @@ fn service_running(d: &ServiceDef, svc: &str, bin: Option<&Path>) -> bool {
     false
 }
 
-// ── 文件操作 ─────────────────────────────────────────────────
+// 文件操作
 
 /// 服务配置备份目录：`{ZAP_PATH}/data/backups/<svc>`（svc 为实例名，如
 /// php74 / php81 / mysql 等）。统一约定：nginx 与各服务应用的备份共用
@@ -938,7 +938,7 @@ fn collect_files(exts: &[&str], root: &Path, out: &mut Vec<Value>) {
     walk(exts, root, root, 0, out);
 }
 
-// ── ini 关键项托管 ───────────────────────────────────────────
+// ini 关键项托管
 
 /// 生成托管块起始 / 结束标记行。
 fn marker_begin(comment: &str, svc: &str) -> String {
@@ -1096,7 +1096,7 @@ fn parse_ini_line(line: &str) -> Option<(String, String)> {
     Some((key, val))
 }
 
-// ── json 关键项 ──────────────────────────────────────────────
+// json 关键项
 
 fn json_read_values(
     content: &str,
@@ -1206,7 +1206,7 @@ fn set_json_path(obj: &mut Value, path: &[&str], value: Value) {
     set_json_path(entry, &path[1..], value);
 }
 
-// ── verbs ────────────────────────────────────────────────────
+// verbs
 
 pub(crate) async fn run_blocking<F>(f: F) -> Response
 where
@@ -1706,7 +1706,7 @@ pub async fn def_read(key: String) -> Response {
     )
 }
 
-// ── 单元文件自动生成 ───────────────────────────────────────────
+// 单元文件自动生成
 //
 // 管理员在定义里附 `unit` 模板后，可由面板一键渲染成系统单元文件并 enable，
 // 实现「创建自动启动文件」：systemd 渲染 `<key>.service` 并 `systemctl enable`；
@@ -2463,7 +2463,7 @@ pub async fn control(svc: &str, action: &str) -> Response {
     .await
 }
 
-// ── PHP 多版本实例：列表 + 全局默认访问 ─────────────────────────
+// PHP 多版本实例：列表 + 全局默认访问
 
 /// 全局命令注册目录（install.sh 把实例注册到此处供所有用户直接使用）。
 const GLOBAL_BIN_DIR: &str = "/usr/local/bin";

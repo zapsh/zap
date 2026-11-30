@@ -96,21 +96,21 @@ impl Perm {
 /// 拆到动作级后**不再给模块留兜底条目**（如没有裸 `/site` 规则）：
 /// 新增接口必须显式登记，否则落到默认 `Admin` 下限（fail-closed）。
 const RULES: &[(&str, Required, Option<Perm>)] = &[
-    // ── 免鉴权 ───────────────────────────────────────────────
+    // 免鉴权
     ("/health", Required::Public, None),
     ("/auth/login", Required::Public, None),
-    // ── 登录态即可访问的个人接口 ─────────────────────────────
+    // 登录态即可访问的个人接口
     ("/auth", Required::User, None),
     ("/user", Required::User, None),
-    // ── 仪表盘统计卡片：任意登录用户，数据范围由 handler 按 owner 收敛 ──
+    // 仪表盘统计卡片：任意登录用户，数据范围由 handler 按 owner 收敛
     ("/dashboard/counts", Required::User, None),
     ("/dashboard/traffic", Required::User, None),
     ("/dashboard/sites", Required::User, None),
     // 客户概览只有经销商用得上，与 /system/user/list 同级
     ("/dashboard/customers", Required::Reseller, None),
-    // ── 文档（CHANGELOG / 用户手册 / FAQ / 升级指南）：所有已登录用户 ──
+    // 文档（CHANGELOG / 用户手册 / FAQ / 升级指南）：所有已登录用户
     ("/docs", Required::User, None),
-    // ── 站点：view / create / update / delete / state / sync ──
+    // 站点：view / create / update / delete / state / sync
     (
         "/site/list",
         Required::User,
@@ -200,7 +200,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("site", "update")),
     ),
-    // ── 站点应用（Application Manager）：view=查看，deploy=部署/更新，manage=启停/重启，delete=删除 ──
+    // 站点应用（Application Manager）：view=查看，deploy=部署/更新，manage=启停/重启，delete=删除
     // 拆成独立 app:* 权限点（不再复用 site:update/delete），便于按角色细分
     // 「可改站点但禁止部署应用」「可看应用但禁止删除」等。
     // 全部 Required::User → 内置 user / reseller 角色默认即持有（随代码升级在启动时自动补齐）。
@@ -250,7 +250,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("app", "delete")),
     ),
-    // ── 站点日志与流量分析 ────────────────────────────────
+    // 站点日志与流量分析
     (
         "/site/logs",
         Required::User,
@@ -281,7 +281,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("site", "view")),
     ),
-    // ── SSL 证书：view / create / update / delete ────────────
+    // SSL 证书：view / create / update / delete
     (
         "/ssl/cert/list",
         Required::User,
@@ -323,7 +323,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("ssl", "delete")),
     ),
-    // ── 证书自动续期：改配置 / 立即续期 / 全局策略 ────────────
+    // 证书自动续期：改配置 / 立即续期 / 全局策略
     // 续期会重新签发并部署到站点，按 update 授权；策略读取按 view、保存按 update
     (
         "/ssl/cert/auto-renew",
@@ -345,7 +345,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("ssl", "update")),
     ),
-    // ── Let's Encrypt 订单（异步流程：提交 → 轮询 → 验证 / 取消）──
+    // Let's Encrypt 订单（异步流程：提交 → 轮询 → 验证 / 取消）
     // 子路径必须逐条登记：前缀规则是「最长命中」，漏一条就会继承父路径的动作。
     (
         "/ssl/letsencrypt",
@@ -372,7 +372,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("ssl", "create")),
     ),
-    // ── ACME DNS-01 服务商凭据（证书页加载即拉清单，必须对用户可见）──
+    // ACME DNS-01 服务商凭据（证书页加载即拉清单，必须对用户可见）
     (
         "/ssl/acme/dns/providers",
         Required::User,
@@ -428,7 +428,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("ssl", "delete")),
     ),
-    // ── 文件管理：view / write / delete（handler 内按 home 收敛）──
+    // 文件管理：view / write / delete（handler 内按 home 收敛）
     (
         "/system/files/list",
         Required::User,
@@ -528,7 +528,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("system.file", "delete")),
     ),
-    // ── 云存储：view / write / delete（配置与对象都按当前用户隔离）──
+    // 云存储：view / write / delete（配置与对象都按当前用户隔离）
     (
         "/system/cloud/stores",
         Required::User,
@@ -589,7 +589,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("system.cloud", "delete")),
     ),
-    // ── 插件：view / run / install / uninstall ──
+    // 插件：view / run / install / uninstall
     // `install` 与 `uninstall` 在 handler 里二次校验：插件统一由管理员装到系统目录（可能以 root 运行），
     // 仅管理员能装 / 卸；列表 / 运行对全员开放，普通用户只能使用已安装插件。
     (
@@ -646,7 +646,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
     ),
     // Webhook：外部系统不带 JWT，靠 URL 里的随机令牌鉴权，因此必须是 Public
     ("/plugin/hook", Required::Public, None),
-    // ── 应用商店：view / install / uninstall / upgrade / manage / log / retry ──
+    // 应用商店：view / install / uninstall / upgrade / manage / log / retry
     (
         "/appstore/install",
         Required::User,
@@ -747,7 +747,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::Admin,
         Some(Perm::action("appstore.script", "write")),
     ),
-    // ── 脚本密钥环境变量（按用户隔离，加密落盘）：仅管理员 ──
+    // 脚本密钥环境变量（按用户隔离，加密落盘）：仅管理员
     (
         "/appstore/secrets",
         Required::Admin,
@@ -773,7 +773,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("appstore", "view")),
     ),
-    // ── 用户 / 角色 / 菜单 / IP：增删改查拆开 ────────────────
+    // 用户 / 角色 / 菜单 / IP：增删改查拆开
     (
         "/system/user/list",
         Required::Reseller,
@@ -830,7 +830,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::Reseller,
         Some(Perm::action("system.user", "quota")),
     ),
-    // ── 备份中心：个人备份（我的备份 / 自己的库与站点 / 自己的定时任务）登录即可，
+    // 备份中心：个人备份（我的备份 / 自己的库与站点 / 自己的定时任务）登录即可，
     //    数据范围与「用户自助备份」开关由 handler 收敛；系统级备份仅管理员 ──
     ("/system/backup/my", Required::User, None),
     ("/system/backup/my-retention", Required::User, None),
@@ -994,7 +994,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::Admin,
         Some(Perm::action("system.ip", "delete")),
     ),
-    // ── 开发者接口（API Token）───────────────────────────────
+    // 开发者接口（API Token）
     (
         "/dev/api-token/list",
         Required::Admin,
@@ -1020,7 +1020,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::Admin,
         Some(Perm::action("dev", "delete")),
     ),
-    // ── 服务器配置：view / edit + 高危动作单独拆出 ───────────
+    // 服务器配置：view / edit + 高危动作单独拆出
     (
         "/system/config/services/action",
         Required::Admin,
@@ -1072,7 +1072,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
     // 代登录（一键登录客户面板）：admin 可代登录任意账号，reseller 仅限自己
     // 名下客户（目标合法性由 handler 二次校验）
     ("/system/user/sudo", Required::Reseller, None),
-    // ── 只读监控 / 审计 ──────────────────────────────────────
+    // 只读监控 / 审计
     (
         "/system/info",
         Required::User,
@@ -1094,7 +1094,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::Admin,
         Some(Perm::action("system.monitor", "view")),
     ),
-    // ── 集群：监控查询走只读权限，注册/删除才是管理动作 ────────
+    // 集群：监控查询走只读权限，注册/删除才是管理动作
     // 归属隔离在 handler / 代理里做：非管理员只能看、管自己名下的节点。
     (
         "/node/overview",
@@ -1125,15 +1125,15 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::Admin,
         Some(Perm::action("system.audit", "view")),
     ),
-    // ── 全局任务：GET 做状态变更，显式标记 edit ──────────────
+    // 全局任务：GET 做状态变更，显式标记 edit
     (
         "/system/job",
         Required::Admin,
         Some(Perm::action("system.job", "edit")),
     ),
-    // ── 终端与密钥：路径含动态 id，按方法派生 view / edit ────
+    // 终端与密钥：路径含动态 id，按方法派生 view / edit
     ("/terminal", Required::User, Some(Perm::module("terminal"))),
-    // ── 计划任务（crontab）：所有角色管理自己的任务；执行身份由 handler 收敛 ──
+    // 计划任务（crontab）：所有角色管理自己的任务；执行身份由 handler 收敛
     // 更具体的条目排在前面亦无妨：匹配取最长前缀。
     (
         "/terminal/crontab/exec-users",
@@ -1145,7 +1145,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::module("crontab")),
     ),
-    // ── 其余 admin-only 模块：按方法派生 view / edit ─────────
+    // 其余 admin-only 模块：按方法派生 view / edit
     (
         "/system/nginx",
         Required::Admin,
@@ -1213,7 +1213,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
     // 不挂权限点（None）：否则 user / reseller 角色还得先被授予 system.update:view。
     ("/system/update/status", Required::User, None),
     ("/system/update/log", Required::User, None),
-    // ── 系统日志查看器（服务器状态 → 日志查看器）──
+    // 系统日志查看器（服务器状态 → 日志查看器）
     (
         "/system/logs",
         Required::Admin,
@@ -1698,7 +1698,7 @@ pub fn default_permissions_for(role_key: &str) -> Vec<String> {
     out
 }
 
-// ── 角色权限缓存 ───────────────────────────────────────────
+// 角色权限缓存
 
 type PermMap = HashMap<String, HashSet<String>>;
 static PERM_CACHE: OnceLock<RwLock<Option<Arc<PermMap>>>> = OnceLock::new();
@@ -1751,7 +1751,7 @@ pub async fn perm_map() -> Arc<PermMap> {
     map
 }
 
-// ── 用户生效权限缓存 ───────────────────────────────────────
+// 用户生效权限缓存
 
 /// 用户类型：成员（子账号）。见 `user.user_kind`。
 ///
@@ -1894,7 +1894,7 @@ pub async fn user_perm_map() -> Arc<UserPermMap> {
     map
 }
 
-// ── 只读账号 ───────────────────────────────────────────────
+// 只读账号
 //
 // `user.read_only=1` 的账号「共享可见但不能改」。生效权限已在
 // `load_user_perm_map` 里收敛为 `{ns}:view`，但门禁还有一路**角色授予**：

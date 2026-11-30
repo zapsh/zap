@@ -42,7 +42,7 @@ pub struct LaunchInfo {
     pub latest: String,
 }
 
-// ── 目录（与 zap.db 同级的 upgrade/ 数据区；zapexec 端校验前缀一致）────
+// 目录（与 zap.db 同级的 upgrade/ 数据区；zapexec 端校验前缀一致）
 
 pub fn upgrade_dir() -> PathBuf {
     let cfg = config::get_config().read().unwrap();
@@ -68,7 +68,7 @@ pub fn log_path_for(run_id: &str) -> String {
         .into_owned()
 }
 
-// ── 配置读写（`{data}/update_config.yaml`）──────────────────
+// 配置读写（`{data}/update_config.yaml`）
 
 /// 当前自动更新配置（同步：直接读 YAML 缓存，无需 DB）。
 pub fn load_config() -> UpdateConfig {
@@ -86,7 +86,7 @@ pub fn record_check(version: &str, has_update: bool, error: &str) {
     update_config::record_check(version, has_update, error);
 }
 
-// ── 版本比较 ────────────────────────────────────────────────
+// 版本比较
 
 /// 版本号数值化（容忍 `v` 前缀与非数字尾）。
 fn parse_version(v: &str) -> Vec<u64> {
@@ -126,7 +126,7 @@ pub fn channel_allowed(channel: &str, allow_insecure: bool) -> bool {
     allow_insecure || channel.starts_with("https://")
 }
 
-// ── 网络与下载 ──────────────────────────────────────────────
+// 网络与下载
 
 fn http_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
@@ -384,7 +384,7 @@ pub async fn download_and_stage(
         // 主包下载写进度日志：弱网下用户能在面板看到进度，而不是全程静默像卡死
         let data = http_get_bytes_progress(&base, Some(Path::new(&log_path)))?;
 
-        // ── Tier 2：发布签名（Ed25519 分离签名 {pkg}.sig）──
+        // Tier 2：发布签名（Ed25519 分离签名 {pkg}.sig）
         // 签名由 CI 私钥签署，二进制内固化发布公钥；比 sha256 更强（抗中间人替换包体）。
         if let Some(pk) = release_key::release_pubkey() {
             match http_get_text(&format!("{base}.sig")) {
@@ -407,7 +407,7 @@ pub async fn download_and_stage(
             warn!("未配置发布公钥，跳过签名校验（仅依赖 sha256）");
         }
 
-        // ── Tier 1：sha256 强校验（fail-closed，缺失 / 不匹配均拒绝）──
+        // Tier 1：sha256 强校验（fail-closed，缺失 / 不匹配均拒绝）
         // 旧实现用 unwrap_or_default() 在 .sha256 取不到时静默跳过，已被绕过；
         // 现在缺失即拒绝安装（insecure 模式除外）。
         // .sha256 是 sha256sum 输出格式 "<hex>  <文件名>"（--sync 从仓库根生成时带
@@ -470,7 +470,7 @@ pub async fn download_and_stage(
     .map_err(|e| ZapError::New(-1, format!("下载升级包任务异常: {e}")))?
 }
 
-// ── 升级触发与收尾 ──────────────────────────────────────────
+// 升级触发与收尾
 
 /// 启动一次系统升级（手动 / 自动共用）。
 ///

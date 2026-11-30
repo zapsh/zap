@@ -148,7 +148,7 @@ pub async fn password_changed(user_id: i64, operator: &str) {
     }
 }
 
-// ── 邮件渠道 + 模板 ───────────────────────────────────────────
+// 邮件渠道 + 模板
 
 /// 渲染模板：将 `{{key}}` 占位符替换为参数值。
 fn render(template: &str, params: &HashMap<&str, String>) -> String {
@@ -375,7 +375,7 @@ pub async fn disk_low(user_id: i64, _owner_id: i64, pct: i32) {
     );
 }
 
-// ── SSL 证书：到期提醒 / 自动续期结果 ──────────────────────────
+// SSL 证书：到期提醒 / 自动续期结果
 
 /// 时间戳 → 本地时间字符串（与磁盘预警等其它通知保持一致的可读格式）。
 fn fmt_ts(ts: i64) -> String {

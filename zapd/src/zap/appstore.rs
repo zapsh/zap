@@ -627,7 +627,7 @@ pub async fn list_runs(page: i64, page_size: i64) -> Result<(Vec<AppstoreRun>, i
     crate::zap::task::list(Default::default(), page, page_size).await
 }
 
-// ── 运行记录归属 / 可见性 ─────────────────────────────────
+// 运行记录归属 / 可见性
 
 /// 运行日志含脚本输出、绝对路径、配置片段甚至凭据回显，必须按归属用户隔离：
 /// admin → 全部；reseller → 自己 + 名下客户；普通用户 → 仅自己。
@@ -731,7 +731,7 @@ pub fn strip_done_marker(content: &str) -> String {
     crate::zap::task::strip_done_marker(content)
 }
 
-// ── 本地目录扫描（包列表 / 已安装列表）──────────────────────
+// 本地目录扫描（包列表 / 已安装列表）
 
 #[derive(Debug, Default, serde::Deserialize)]
 struct AppYaml {

@@ -49,7 +49,7 @@ async fn check_pkg_run_as(pkg_path: &str) -> Result<(), ZapError> {
     Ok(())
 }
 
-// ── 面板侧编排（建站 / 建库）────────────────────────────────
+// 面板侧编排（建站 / 建库）
 //
 // 建站类包（webapps）的脚本以 Linux 账号运行，拿不到「建站点」「建数据库」的权限。
 // 因此由面板在任务入队前把资源准备好，再把连接信息作为环境变量注入脚本；
@@ -315,7 +315,7 @@ fn validate_script_path(path: &str) -> Result<(), ZapError> {
     Ok(())
 }
 
-// ── Git 源管理（多源）───────────────────────────────────────
+// Git 源管理（多源）
 
 /// 列出全部 Git 源（含内置源）。
 pub async fn list_repos(_claims: ValidatedClaims) -> ZapJsonResult {
@@ -455,7 +455,7 @@ pub async fn repo_update(
     })))
 }
 
-// ── 包列表 / 安装 / 卸载 / 升级 ─────────────────────────────
+// 包列表 / 安装 / 卸载 / 升级
 
 pub async fn packages(claims: ValidatedClaims) -> ZapJsonResult {
     let is_admin = crate::zap::jwt::is_admin(&claims);
@@ -898,7 +898,7 @@ pub async fn upgrade(
     })))
 }
 
-// ── 脚本管理 ────────────────────────────────────────────────
+// 脚本管理
 
 /// 递归构建自定义脚本树（路径相对 custom/）。
 async fn build_script_tree(dir: &std::path::Path, rel_base: &std::path::Path) -> Value {
@@ -1130,7 +1130,7 @@ pub async fn script_run(
     })))
 }
 
-// ── 脚本密钥环境变量（按用户隔离，加密落盘）────────────────────
+// 脚本密钥环境变量（按用户隔离，加密落盘）
 //
 // 用户在大输入框里粘贴 `KEY=VALUE` 文本，后端整体加密存到
 // `{data}/users/<username>/secrets.env.enc`；脚本运行时由 zapexec 解密并注入
@@ -1304,7 +1304,7 @@ pub async fn script_stop(
     Ok(Json(json!({ "code": 0, "message": "已发送停止信号" })))
 }
 
-// ── 运行快照（失败后查看/编辑脚本并重跑）─────────────────────
+// 运行快照（失败后查看/编辑脚本并重跑）
 
 #[derive(Debug, Deserialize)]
 pub struct RunFilesQuery {
@@ -1479,7 +1479,7 @@ pub async fn run_retry(
     })))
 }
 
-// ── 运行记录 / 日志 ─────────────────────────────────────────
+// 运行记录 / 日志
 
 #[derive(Debug, Deserialize)]
 pub struct RunsQuery {
@@ -1521,7 +1521,7 @@ pub async fn log(
 // WebSocket 实时日志已收进通用任务队列路由 `/task/ws/{task_id}`
 // （`/appstore/ws/{run_id}` 作为兼容路径指向同一实现，见 routers/mod.rs）。
 
-// ── 已安装应用（实例管理）───────────────────────────────────
+// 已安装应用（实例管理）
 
 /// 已安装应用列表：root 侧扫描 apps/*/meta.yaml + info.yaml 并探测运行状态。
 pub async fn installed_apps(claims: ValidatedClaims) -> ZapJsonResult {

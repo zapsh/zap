@@ -40,7 +40,7 @@ const MAX_KEEP_DAYS: i64 = 30;
 /// 回放时单条录制的最大读取体积（> 这个大小的 cast 前端也吃不消）
 const MAX_READ_BYTES: u64 = 32 * 1024 * 1024;
 
-// ── 建表 ────────────────────────────────────────────────────
+// 建表
 
 pub async fn init_table() {
     let pool = db::get_db_pool().await;
@@ -73,7 +73,7 @@ fn recordings_dir(user_id: i64) -> PathBuf {
         .join(user_id.to_string())
 }
 
-// ── 录制器 ──────────────────────────────────────────────────
+// 录制器
 
 /// 一次终端会话的录制器；未开启录制时用 `None`（见 `Recorder::start`）。
 pub(crate) struct Recorder {
@@ -286,7 +286,7 @@ async fn remove_one(user_id: i64, id: i64, file_name: &str) {
         .await;
 }
 
-// ── 接口 ────────────────────────────────────────────────────
+// 接口
 
 #[derive(Deserialize)]
 pub struct ListQuery {

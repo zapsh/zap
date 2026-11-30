@@ -234,7 +234,7 @@ pub async fn claims_from_token(raw_token: &str) -> Option<Claims> {
     decode_verified(raw_token)
 }
 
-// ── Claims extractor (allows default-password users through) ────────────────
+// Claims extractor (allows default-password users through)
 
 impl<S> FromRequestParts<S> for Claims
 where
@@ -247,7 +247,7 @@ where
     }
 }
 
-// ── ValidatedClaims extractor ───────────────────────────────
+// ValidatedClaims extractor
 
 impl<S> FromRequestParts<S> for ValidatedClaims
 where
@@ -365,7 +365,7 @@ impl IntoResponse for AuthError {
     }
 }
 
-// ── 静态 API Token 校验 ─────────────────────────────────────
+// 静态 API Token 校验
 
 #[derive(sqlx::FromRow)]
 struct ApiTokenLookup {

@@ -103,7 +103,7 @@ fn socket_path() -> String {
     runtime().socket().to_string()
 }
 
-// ── 容器运行时（Docker / Podman）───────────────────────────
+// 容器运行时（Docker / Podman）
 
 /// 面板当前操作哪一套容器引擎。
 ///
@@ -233,7 +233,7 @@ fn action_response(result: Result<String, String>) -> Response {
     }
 }
 
-// ── 环境探测 ──────────────────────────────────────────────
+// 环境探测
 
 /// compose 是否可用（`docker compose version --short`）。
 ///
@@ -399,7 +399,7 @@ pub async fn status() -> Response {
     }
 }
 
-// ── 容器 ─────────────────────────────────────────────────
+// 容器
 
 /// 端口映射的文本形式（`0.0.0.0:8080->80/tcp`），无宿主机端口时只显示容器端口。
 fn ports_text(ports: &Option<Vec<bollard::models::PortSummary>>) -> String {
@@ -707,7 +707,7 @@ pub async fn stats() -> Response {
     list_response(result)
 }
 
-// ── 镜像 ─────────────────────────────────────────────────
+// 镜像
 
 /// 镜像列表（含悬空镜像）。
 pub async fn images() -> Response {
@@ -880,7 +880,7 @@ pub async fn image_action(id: &str, action: &str) -> Response {
     action_response(result)
 }
 
-// ── 容器快启 / 镜像详情 / 镜像构建 ───────────────────────
+// 容器快启 / 镜像详情 / 镜像构建
 
 /// 容器名白名单：字母或数字开头，其余为字母数字与 `. _ -`，最长 63。
 fn valid_container_name(name: &str) -> bool {
@@ -1201,7 +1201,7 @@ pub async fn image_build(
 ) -> Response {
     use std::io::Write;
 
-    // ── 校验（失败直接同步返回，前端能立刻看到原因）──
+    // 校验（失败直接同步返回，前端能立刻看到原因）
     let log_path = match super::cron::safe_log_path(&log_path) {
         Ok(p) => p,
         Err(e) => return Response::err(-1, e),
@@ -1258,7 +1258,7 @@ pub async fn image_build(
         }
     }
 
-    // ── 组装参数（全部作为独立 argv 传递，无 shell 参与，无注入面）──
+    // 组装参数（全部作为独立 argv 传递，无 shell 参与，无注入面）
     let tags: Vec<String> = tags.iter().map(|t| normalize_image_tag(t)).collect();
     // `--progress=plain` 只在 BuildKit 下有效，用环境变量表达更稳妥
     let mut args: Vec<String> = vec!["build".to_string()];
@@ -1284,7 +1284,7 @@ pub async fn image_build(
     }
     args.push(ctx.to_string_lossy().to_string());
 
-    // ── 打开日志并起进程 ──
+    // 打开日志并起进程
     let mut log = match std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -1413,7 +1413,7 @@ fn safe_abs_path(path: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-// ── 数据卷 ───────────────────────────────────────────────
+// 数据卷
 
 /// 数据卷列表。
 pub async fn volumes() -> Response {
@@ -1614,7 +1614,7 @@ fn chown_to(path: &Path, owner: &str) -> Result<(), String> {
         .map_err(|e| format!("设置属主失败 {}: {e}", path.display()))
 }
 
-// ── 网络 ─────────────────────────────────────────────────
+// 网络
 
 /// 网络列表。
 pub async fn networks() -> Response {
@@ -1684,7 +1684,7 @@ pub async fn network_action(name: &str, action: &str, driver: Option<&str>) -> R
     action_response(result)
 }
 
-// ── Compose（CLI 插件，Engine API 无对应端点）──────────────
+// Compose（CLI 插件，Engine API 无对应端点）
 
 /// 构造一个清空环境、仅带安全 PATH 的容器命令（docker 或 podman，看运行时）。
 ///
@@ -2125,7 +2125,7 @@ fn chown_new_dirs(root: &Path, dir: &Path, owner: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ── 项目位置注册表 ──────────────────────────────────────────
+// 项目位置注册表
 
 /// 面板创建过的项目 → 落盘位置（`{ "项目": { "path": …, "location": … } }`）。
 ///
@@ -2183,7 +2183,7 @@ fn registry_write(reg: serde_json::Map<String, Value>) {
     }
 }
 
-// ── 位置判定 ────────────────────────────────────────────────
+// 位置判定
 
 /// 配置文件是否落在某个用户 home 之下（`/home/<用户>/…`、`/root/…`，任意深度）。
 ///

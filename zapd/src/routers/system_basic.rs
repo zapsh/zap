@@ -35,7 +35,7 @@ use crate::zap::jwt::ValidatedClaims;
 use crate::zap::jwt::is_admin;
 use crate::zap::server_env;
 
-// ── 键定义 ──────────────────────────────────────────────────
+// 键定义
 
 /// 基础设置（建站默认网络）：默认 IPv4 / 默认 IPv6 / 网络设备。
 ///
@@ -152,7 +152,7 @@ fn network_options() -> (Vec<Value>, Vec<String>, Vec<String>, String, String) {
     )
 }
 
-// ── handlers ────────────────────────────────────────────────
+// handlers
 
 /// GET /system/config/basic
 pub async fn basic_get(claims: ValidatedClaims) -> ZapJsonResult {
@@ -191,7 +191,7 @@ pub async fn basic_get(claims: ValidatedClaims) -> ZapJsonResult {
             "mail": {
                 "provider": mail_provider,
                 "from": get(&conf, K_MAIL_FROM),
-                // ── SMTP ──
+                // SMTP
                 "host": get(&conf, K_MAIL_HOST),
                 "port": get(&conf, K_MAIL_PORT),
                 "encryption": get(&conf, K_MAIL_ENCRYPTION),
@@ -199,23 +199,23 @@ pub async fn basic_get(claims: ValidatedClaims) -> ZapJsonResult {
                 "password": "",
                 "password_set": mail_password_set,
                 "password_hint": mail_password_hint,
-                // ── SendGrid ──
+                // SendGrid
                 "sg_api_key": "",
                 "sg_api_key_set": sg_key_set,
                 "sg_api_key_hint": sg_key_hint,
-                // ── 阿里云 ──
+                // 阿里云
                 "aliyun_access_key": get(&conf, K_MAIL_ALI_KEY),
                 "aliyun_access_secret": "",
                 "aliyun_access_secret_set": ali_secret_set,
                 "aliyun_access_secret_hint": ali_secret_hint,
                 "aliyun_region": get(&conf, K_MAIL_ALI_REGION),
-                // ── 腾讯云 ──
+                // 腾讯云
                 "tencent_secret_id": get(&conf, K_MAIL_TC_ID),
                 "tencent_secret_key": "",
                 "tencent_secret_key_set": tc_key_set,
                 "tencent_secret_key_hint": tc_key_hint,
                 "tencent_region": get(&conf, K_MAIL_TC_REGION),
-                // ── Mailgun ──
+                // Mailgun
                 "mailgun_api_key": "",
                 "mailgun_api_key_set": mg_key_set,
                 "mailgun_api_key_hint": mg_key_hint,
@@ -253,20 +253,20 @@ pub struct MailPane {
     pub username: Option<String>,
     /// 留空 = 不修改原密码
     pub password: Option<String>,
-    // ── SendGrid ──
+    // SendGrid
     /// 留空 = 不修改
     pub sg_api_key: Option<String>,
-    // ── 阿里云 DirectMail ──
+    // 阿里云 DirectMail
     pub aliyun_access_key: Option<String>,
     /// 留空 = 不修改
     pub aliyun_access_secret: Option<String>,
     pub aliyun_region: Option<String>,
-    // ── 腾讯云 SES ──
+    // 腾讯云 SES
     pub tencent_secret_id: Option<String>,
     /// 留空 = 不修改
     pub tencent_secret_key: Option<String>,
     pub tencent_region: Option<String>,
-    // ── Mailgun ──
+    // Mailgun
     pub mailgun_api_key: Option<String>,
     /// 留空 = 不修改
     pub mailgun_domain: Option<String>,
@@ -365,7 +365,7 @@ pub async fn basic_save(
             upserts.push((K_MAIL_PROVIDER.to_string(), p));
         }
         push_opt(&mut upserts, &m.from, K_MAIL_FROM, 128)?;
-        // ── SMTP ──
+        // SMTP
         push_opt(&mut upserts, &m.host, K_MAIL_HOST, 128)?;
         push_opt(&mut upserts, &m.port, K_MAIL_PORT, 8)?;
         if let Some(e) = &m.encryption {
@@ -380,9 +380,9 @@ pub async fn basic_save(
         }
         push_opt(&mut upserts, &m.username, K_MAIL_USERNAME, 128)?;
         push_secret(&mut upserts, &m.password, K_MAIL_PASSWORD, 256)?;
-        // ── SendGrid ──
+        // SendGrid
         push_secret(&mut upserts, &m.sg_api_key, K_MAIL_SG_KEY, 256)?;
-        // ── 阿里云 ──
+        // 阿里云
         push_opt(&mut upserts, &m.aliyun_access_key, K_MAIL_ALI_KEY, 128)?;
         push_secret(
             &mut upserts,
@@ -391,11 +391,11 @@ pub async fn basic_save(
             256,
         )?;
         push_opt(&mut upserts, &m.aliyun_region, K_MAIL_ALI_REGION, 32)?;
-        // ── 腾讯云 ──
+        // 腾讯云
         push_opt(&mut upserts, &m.tencent_secret_id, K_MAIL_TC_ID, 128)?;
         push_secret(&mut upserts, &m.tencent_secret_key, K_MAIL_TC_KEY, 256)?;
         push_opt(&mut upserts, &m.tencent_region, K_MAIL_TC_REGION, 32)?;
-        // ── Mailgun ──
+        // Mailgun
         push_secret(&mut upserts, &m.mailgun_api_key, K_MG_KEY, 256)?;
         push_opt(&mut upserts, &m.mailgun_domain, K_MG_DOMAIN, 128)?;
         push_opt(&mut upserts, &m.mailgun_region, K_MG_REGION, 8)?;
@@ -434,7 +434,7 @@ pub async fn basic_save(
     Ok(Json(json!({ "code": 0, "message": "Basic config saved" })))
 }
 
-// ── 通知邮件模板（admin 全局 / reseller 私有）────────────────
+// 通知邮件模板（admin 全局 / reseller 私有）
 /// 支持自定义模板的事件（与 [`crate::zap::notify::builtin_template`] 保持一致）。
 const MAIL_EVENTS: &[&str] = &[
     "login_success",
@@ -762,7 +762,7 @@ pub async fn mail_broadcast_send(
     })))
 }
 
-// ── 群发通知模板（用户自建命名模板，如「维护通知」）─────────────────
+// 群发通知模板（用户自建命名模板，如「维护通知」）
 //
 // 作用域：
 // - `global`：owner_id = 0，仅管理员可见 / 可建可改可删；

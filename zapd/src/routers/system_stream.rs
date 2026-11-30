@@ -128,7 +128,7 @@ fn row_json(r: &StreamRow) -> Value {
     })
 }
 
-// ── 校验 ────────────────────────────────────────────────────
+// 校验
 
 /// 规则名：只是标识，但会进配置文件注释，不能带换行/引号。
 fn validate_name(raw: &str) -> Result<String, ZapError> {
@@ -422,7 +422,7 @@ fn validate_proxy_pass(raw: &str) -> Result<String, ZapError> {
     Ok(v.to_string())
 }
 
-// ── 渲染 ────────────────────────────────────────────────────
+// 渲染
 
 /// 按规则渲染 `stream { }` 块。
 ///
@@ -662,7 +662,7 @@ fn backend_servers(r: &StreamRow) -> Vec<String> {
     )]
 }
 
-// ── 端点 ────────────────────────────────────────────────────
+// 端点
 
 /// GET /system/stream/status
 pub async fn status(claims: ValidatedClaims) -> ZapJsonResult {
@@ -1230,7 +1230,7 @@ pub async fn apply(claims: ValidatedClaims) -> ZapJsonResult {
     finish_apply("四层转发配置已重新应用").await
 }
 
-// ── 证书库 ──────────────────────────────────────────────────
+// 证书库
 
 /// 证书库里选的证书落盘目录：`{data}/ssl/stream/`。
 ///

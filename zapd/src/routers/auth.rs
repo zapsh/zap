@@ -420,7 +420,7 @@ pub async fn logout(
     ))
 }
 
-// ── 登录记录 / 下线所有设备 ───────────────────────────────
+// 登录记录 / 下线所有设备
 
 #[derive(Debug, Deserialize)]
 pub struct LoginHistoryQuery {
@@ -622,7 +622,7 @@ pub async fn reflash_token(
     ))
 }
 
-// ── TOTP 2FA ────────────────────────────────────────────────
+// TOTP 2FA
 
 #[derive(Debug, Deserialize)]
 pub struct TotpCodePayload {

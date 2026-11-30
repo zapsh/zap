@@ -25,7 +25,7 @@ use zap_proto::{
 use super::system_basic::{K_IPV4 as K_DEFAULT_IPV4, K_IPV6 as K_DEFAULT_IPV6};
 use super::user::USER_KIND_MEMBER;
 
-// ── SQL 行结构 ──────────────────────────────────────────────
+// SQL 行结构
 
 // sqlx 行映射元组别名（避免 clippy::type_complexity）
 type SiteRow = (
@@ -74,7 +74,7 @@ struct OwnerCandidate {
     nickname: String,
 }
 
-// ── 入参 ────────────────────────────────────────────────────
+// 入参
 
 #[derive(Debug, Deserialize, Default)]
 pub struct SiteListQuery {
@@ -237,7 +237,7 @@ pub struct SiteDeletePayload {
     pub remove_data: bool,
 }
 
-// ── 工具函数 ────────────────────────────────────────────────
+// 工具函数
 
 fn has_role(roles: &str, role: &str) -> bool {
     roles.split(',').any(|r| r.trim() == role)
@@ -818,7 +818,7 @@ async fn ensure_domains_unique(
     Ok(())
 }
 
-// ── 站点扩展档案（site_profile）与功能开关 ───────────────────────
+// 站点扩展档案（site_profile）与功能开关
 
 /// 站点类型白名单（与 zapexec 保持一致）
 const SITE_TYPES: [&str; 3] = ["php", "static", "proxy"];
@@ -1807,7 +1807,7 @@ async fn validate_advanced_inputs(
     Ok(())
 }
 
-// ── 处理器 ──────────────────────────────────────────────────
+// 处理器
 
 /// GET /site/trash：列出回收站里的站点（已软删）。
 pub async fn site_trash(claims: ValidatedClaims) -> ZapJsonResult {
@@ -3377,7 +3377,7 @@ pub async fn site_sync(
     Ok(Json(json!({ "code": 0, "message": msg, "data": data })))
 }
 
-// ── vhost 同步状态机 ────────────────────────────────────────
+// vhost 同步状态机
 // pending（同步中）→ synced（成功）/ failed（失败，原因写入 vhost_error）
 // 面板可据此展示「已同步 / 同步中 / 失败（原因）」并提供重试入口。
 
@@ -3739,7 +3739,7 @@ async fn sync_one_site_inner(
     Ok((resp.message, resp.data, name, status))
 }
 
-// ── 站点安全配置（site_sec）：WAF / 限速 / 限并发 ────────────
+// 站点安全配置（site_sec）：WAF / 限速 / 限并发
 
 /// 站点安全配置（与 site_sec 列一一对应）
 #[derive(Debug, Clone, Deserialize)]
@@ -4187,7 +4187,7 @@ fn php_version_suffix(php_instance: &str) -> String {
     if d.is_empty() { t.to_string() } else { d }
 }
 
-// ── AppStore provision：为建站包准备站点 ────────────────────
+// AppStore provision：为建站包准备站点
 
 /// provision 查询「已存在站点」时的一行：(id, web_root, php_instance, 面板用户名, Linux 账号)
 type ProvisionSiteRow = (i64, String, String, Option<String>, Option<String>);
@@ -4430,7 +4430,7 @@ pub(crate) async fn provision_site(
     ))
 }
 
-// ── 站点日志 / 流量分析 ──────────────────────────────────────
+// 站点日志 / 流量分析
 // 日志读写一律经 zapexec（日志文件归 www:www，面板进程未必有权限直读）。
 
 /// 取站点日志目录（面板规划 {home}/logs/{site_id}-{name}）

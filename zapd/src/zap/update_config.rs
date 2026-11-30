@@ -30,7 +30,7 @@ pub const DEFAULT_CHANNEL: &str = "https://github.com/zapsh/zap/releases";
 /// 默认调度：每天凌晨 3 点。
 pub const DEFAULT_CRON: &str = "0 3 * * *";
 
-// ── 数据结构 ────────────────────────────────────────────────
+// 数据结构
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateConfigFile {
@@ -96,7 +96,7 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
-// ── 进程内缓存 ──────────────────────────────────────────────
+// 进程内缓存
 
 struct State {
     file: UpdateConfigFile,
@@ -121,7 +121,7 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
     state().lock().unwrap_or_else(|e| e.into_inner())
 }
 
-// ── 文件 IO ─────────────────────────────────────────────────
+// 文件 IO
 
 pub fn path() -> PathBuf {
     data_dir().join(FILE_NAME)
@@ -234,7 +234,7 @@ fn persist_locked(st: &mut State) {
     st.loaded = true;
 }
 
-// ── 对外 API ────────────────────────────────────────────────
+// 对外 API
 
 /// 启动时加载；文件不存在则写入默认配置。
 pub fn init() {

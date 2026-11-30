@@ -12,7 +12,7 @@ use crate::{
     zap::{ZapError, ZapJsonResult, audit, feature, jwt, jwt::ValidatedClaims},
 };
 
-// ── types ──────────────────────────────────────────────────
+// types
 
 #[derive(sqlx::FromRow, Debug, Serialize)]
 pub struct MenuRow {
@@ -90,7 +90,7 @@ pub struct MenuStatusPayload {
     pub status: i64,
 }
 
-// ── tree builder ───────────────────────────────────────────
+// tree builder
 
 fn menu_to_tree_value(m: &MenuRow, children: Vec<Value>, explicit: bool) -> Value {
     let mut meta = json!({
@@ -247,7 +247,7 @@ fn revision_of(rows: &[MenuRow]) -> String {
     hash.to_string()
 }
 
-// ── handlers ───────────────────────────────────────────────
+// handlers
 
 /// GET /system/menus/features —— 可选的能力门禁清单 + 当前可用性。
 ///

@@ -49,7 +49,7 @@ fn backup_root_path() -> String {
     dir.unwrap_or_else(default_backup_dir)
 }
 
-// ── 请求体 ────────────────────────────────────────────────────────
+// 请求体
 
 /// 备份策略全局 KV 读取（缺省返回空串）。
 async fn gs_get(key: &str) -> String {
@@ -411,7 +411,7 @@ pub struct BackupRestoreDbPayload {
     pub dry_run: bool,
 }
 
-// ── 异地备份远端配置 ────────────────────────────────────────────────
+// 异地备份远端配置
 
 #[derive(Debug, Deserialize)]
 pub struct BackupRemotePayload {
@@ -485,7 +485,7 @@ pub struct BackupSettingPayload {
     pub path: String,
 }
 
-// ── 任务行 ────────────────────────────────────────────────────────
+// 任务行
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 struct BackupJobRow {
@@ -503,7 +503,7 @@ struct BackupJobRow {
     last_message: String,
 }
 
-// ── 核心：执行一次备份（手动 / 定时共用）───────────────────────────
+// 核心：执行一次备份（手动 / 定时共用）
 
 /// 执行一次备份：写记录 → 调 zapexec → 更新记录；定时任务（job_id 有值）会按
 /// `retain_count` 清理旧归档。返回 `{ record_id, path, size, data }`。
@@ -793,7 +793,7 @@ async fn prune_by_owner(owner: &str, keep: i64, root: &str) {
     }
 }
 
-// ── Handlers ──────────────────────────────────────────────────────
+// Handlers
 
 /// POST /system/backup/create_dir —— 打包目录/文件。
 pub async fn create_dir(
@@ -1285,7 +1285,7 @@ pub async fn restore_db(
     ))
 }
 
-// ── 异地备份远端管理 ────────────────────────────────────────────────
+// 异地备份远端管理
 
 /// 异地备份远端只允许管理员管理（涉及远端主机凭据，属高敏感操作）。
 fn require_backup_manage(claims: &ValidatedClaims) -> Result<(), ZapError> {
@@ -1846,7 +1846,7 @@ pub async fn job_run(
     ))
 }
 
-// ── 备份策略（管理员）──────────────────────────────────────────
+// 备份策略（管理员）
 
 #[derive(Debug, Deserialize, Default)]
 pub struct BackupPolicyPayload {
@@ -1945,7 +1945,7 @@ pub async fn policy_set(
     Ok(Json(json!({ "code": 0, "message": "策略已更新" })))
 }
 
-// ── 额外备份目录（策略一站点附加目录 / 策略二用户家目录外路径）──────
+// 额外备份目录（策略一站点附加目录 / 策略二用户家目录外路径）
 
 #[derive(Debug, Deserialize, Default)]
 pub struct BackupPathPayload {
@@ -2092,7 +2092,7 @@ pub async fn paths_delete(
     Ok(Json(json!({ "code": 0, "message": "已删除" })))
 }
 
-// ── 个人备份保留份数（任意登录用户）────────────────────────────
+// 个人备份保留份数（任意登录用户）
 
 #[derive(Debug, Deserialize)]
 pub struct BackupRetainPayload {
@@ -2134,7 +2134,7 @@ pub async fn my_retention_set(
     Ok(Json(json!({ "code": 0, "message": "已保存" })))
 }
 
-// ── 用户自助备份列表（本人可见自己，管理员可见全部）──────────────
+// 用户自助备份列表（本人可见自己，管理员可见全部）
 
 #[derive(Debug, sqlx::FromRow)]
 struct BackupRecordRow {
@@ -2194,7 +2194,7 @@ pub async fn my_list(claims: ValidatedClaims) -> ZapJsonResult {
     ))
 }
 
-// ── 管理员全量备份（遍历所有站点 / 数据库，按主人打标写入系统目录）──
+// 管理员全量备份（遍历所有站点 / 数据库，按主人打标写入系统目录）
 
 /// POST /system/backup/all —— 立即对全量用户数据做一次备份（后台执行）。
 pub async fn backup_all(claims: ValidatedClaims) -> ZapJsonResult {

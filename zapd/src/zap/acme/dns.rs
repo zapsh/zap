@@ -32,7 +32,7 @@ fn http() -> &'static reqwest::Client {
     })
 }
 
-// ── 服务商元信息（前端凭据表单据此动态渲染）──────────────────
+// 服务商元信息（前端凭据表单据此动态渲染）
 
 /// 一个凭据字段的描述。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -115,7 +115,7 @@ fn meta_of(kind: &str) -> Option<ProviderMeta> {
     providers().into_iter().find(|p| p.kind == kind)
 }
 
-// ── Provider trait ─────────────────────────────────────────
+// Provider trait
 
 /// 账号下的一个域名（zone）。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -245,7 +245,7 @@ pub fn build(kind: &str, creds: &Value) -> Result<Box<dyn DnsProvider>, String> 
     }
 }
 
-// ── TXT 传播检测（DNS-over-HTTPS，无需 UDP socket）──────────
+// TXT 传播检测（DNS-over-HTTPS，无需 UDP socket）
 //
 // 走公共解析器而不是自己发 UDP：既避免新增 DNS 库，也天然复用了 rustls 链路。
 
@@ -309,7 +309,7 @@ pub async fn wait_txt(host: &str, value: &str, timeout: Duration) -> bool {
     false
 }
 
-// ── 凭据脱敏 ───────────────────────────────────────────────
+// 凭据脱敏
 
 /// 按服务商字段定义把凭据脱敏成可下发的 JSON（secret 字段只保留首尾 4 位）。
 pub fn mask(kind: &str, creds: &Value) -> Value {
@@ -333,7 +333,7 @@ pub fn mask(kind: &str, creds: &Value) -> Value {
     json!(out)
 }
 
-// ── Cloudflare ─────────────────────────────────────────────
+// Cloudflare
 
 struct Cloudflare {
     api_token: String,
@@ -593,7 +593,7 @@ impl DnsProvider for Cloudflare {
     }
 }
 
-// ── 腾讯云 DNSPod ──────────────────────────────────────────
+// 腾讯云 DNSPod
 
 struct Dnspod {
     id: String,
@@ -960,7 +960,7 @@ impl DnsProvider for Dnspod {
     }
 }
 
-// ── NameSilo ────────────────────────────────────────────────
+// NameSilo
 //
 // API 特点（与 Cloudflare / DNSPod 不同之处）：
 // - 成功码是字符串 "300"（不是 1），`code != "300"` 即失败；

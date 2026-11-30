@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use super::root_cmd;
 use zap_proto::Response;
 
-// ── 后端探测 ────────────────────────────────────────────────
+// 后端探测
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Backend {
@@ -118,7 +118,7 @@ fn detect() -> Backend {
     detect_kind().0
 }
 
-// ── 统一规则结构 ────────────────────────────────────────────
+// 统一规则结构
 
 #[derive(Debug, Clone)]
 struct Rule {
@@ -144,7 +144,7 @@ fn rule_json(r: &Rule, protected: bool) -> Value {
     })
 }
 
-// ── 各后端实现 ──────────────────────────────────────────────
+// 各后端实现
 
 fn firewalld_rules() -> Vec<Rule> {
     let mut out = Vec::new();
@@ -477,7 +477,7 @@ fn list_rules(b: Backend) -> Vec<Rule> {
     }
 }
 
-// ── 端口转发 / IP 黑名单 ────────────────────────────────────
+// 端口转发 / IP 黑名单
 
 #[derive(Debug, Clone)]
 struct Forward {
@@ -622,7 +622,7 @@ fn list_whitelist(b: Backend) -> Vec<White> {
     }
 }
 
-// ── nftables：面板自管 zap_fw 表的 dstnat / srcnat 链 ──────
+// nftables：面板自管 zap_fw 表的 dstnat / srcnat 链
 
 /// 确保 zap_fw 表与 input / dstnat / srcnat 链存在（已存在时 nft 返回错误，忽略即可）。
 fn nft_ensure_chains() {
@@ -885,7 +885,7 @@ fn nft_whitelist_add(ip: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ── iptables：nat 表 PREROUTING / POSTROUTING ──────────────
+// iptables：nat 表 PREROUTING / POSTROUTING
 
 fn iptables_forwards() -> Vec<Forward> {
     let mut out = Vec::new();
@@ -1103,7 +1103,7 @@ fn iptables_whitelist_add(ip: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ── firewalld：forward-port + 富规则黑名单 ─────────────────
+// firewalld：forward-port + 富规则黑名单
 
 fn firewalld_forwards() -> Vec<Forward> {
     let mut out = Vec::new();
@@ -1266,7 +1266,7 @@ fn firewalld_whitelist_add(ip: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ── ufw：黑名单用 deny from（端口转发不支持） ───────────────
+// ufw：黑名单用 deny from（端口转发不支持）
 
 fn ufw_blacklist() -> Vec<Black> {
     let mut out = Vec::new();
@@ -1373,7 +1373,7 @@ fn ufw_whitelist_add(ip: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ── 动作 ────────────────────────────────────────────────────
+// 动作
 
 fn firewalld_apply(r: &Rule) -> Result<(), String> {
     if r.action == "accept" && r.source.is_empty() {
@@ -1646,7 +1646,7 @@ fn toggle_service(b: Backend, action: &str) -> Result<(), String> {
     }
 }
 
-// ── 对外的纯函数（便于单测） ────────────────────────────────
+// 对外的纯函数（便于单测）
 
 /// 规则是否命中面板自身端口（受保护，不允许拒绝/删除导致把自己锁在外面）
 pub(super) fn hits_panel_port(rule_port: u16, panel_port: u16) -> bool {
@@ -1726,7 +1726,7 @@ fn validate_blacklist_ip(ip: &str) -> Result<(), String> {
     Ok(())
 }
 
-// ── handlers ────────────────────────────────────────────────
+// handlers
 
 pub async fn status(panel_port: u16) -> Response {
     let (b, via) = detect_kind();
@@ -1964,7 +1964,7 @@ pub async fn toggle(action: String) -> Response {
     }
 }
 
-// ── 转发 / 黑名单 / 导入导出 handlers ───────────────────────
+// 转发 / 黑名单 / 导入导出 handlers
 
 fn apply_forward(b: Backend, f: &Forward) -> Result<(), String> {
     match b {
@@ -2398,7 +2398,7 @@ pub async fn import(payload: Value, panel_port: u16) -> Response {
     )
 }
 
-// ── 安全加固（锁服）：封禁全部入站，仅开放白名单 ─────────────
+// 安全加固（锁服）：封禁全部入站，仅开放白名单
 //
 // 防自锁铁律：
 // 1) 永远最先放通 `ct state established,related`（已建连接），否则当前 SSH / 面板会话

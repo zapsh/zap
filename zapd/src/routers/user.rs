@@ -179,7 +179,7 @@ const ROOT_ADMIN_ID: i64 = 1;
 /// 用户类型：成员（子账号）。与 `access::USER_KIND_MEMBER` 同一取值。
 pub const USER_KIND_MEMBER: i32 = crate::routers::access::USER_KIND_MEMBER;
 
-// ── 账号状态 ───────────────────────────────────────────────
+// 账号状态
 /// 正常：可登录，网站/服务正常运行
 pub const USER_STATUS_NORMAL: i32 = 1;
 /// 已禁用：禁止登录、强制下线
@@ -613,7 +613,7 @@ pub async fn user_info(claims: Claims) -> Json<Value> {
     }))
 }
 
-// ── 个人中心 → 偏好设置 ──────────────────────────────────────
+// 个人中心 → 偏好设置
 
 fn default_true() -> bool {
     true
@@ -916,7 +916,7 @@ async fn create_user_inner(
     };
 
     if is_member_create {
-        // ── 成员分支：共享父账号的家目录 / 系统账号 / 套餐，不建自己的运行实体 ──
+        // 成员分支：共享父账号的家目录 / 系统账号 / 套餐，不建自己的运行实体
         // 归属默认建在自己名下；admin 可挂到指定用户下
         if is_admin && let Some(oid) = payload.owner_id.filter(|v| *v > 0) {
             owner_id = oid;
@@ -1676,7 +1676,7 @@ async fn delete_user_inner(claims: &jwt::Claims, ip: &str, id: i64) -> ZapJsonRe
     })))
 }
 
-// ── 团队成员（子账号）────────────────────────────────────────
+// 团队成员（子账号）
 // 成员共享父账号的家目录与 Linux 系统账号（同一个 uid），权限默认继承父账号的
 // 生效权限，父账号可通过 `perm_deny` 再收紧。层级固定一层：成员不能再建成员。
 //
@@ -1920,7 +1920,7 @@ pub async fn user_home_sync(
     })))
 }
 
-// ── 家目录备份 ────────────────────────────────────────────
+// 家目录备份
 // 把某个面板用户的家目录整体打包成 `{home}/backups/home_backup_<时间戳>.tar.gz`
 // （排除 `backups` 目录自身，避免把上一份备份再套进去）。
 //

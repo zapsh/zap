@@ -359,7 +359,7 @@ async fn refresh_snapshot_now() {
 /// 快照超过该秒数后在 GET 时自动重测。
 const SNAPSHOT_STALE_SECS: i64 = 60;
 
-// ── 内部存取 ────────────────────────────────────────────────
+// 内部存取
 
 async fn probe_payload() -> Result<Value, ZapError> {
     server_env::probe().await.map_err(|e| ZapError::New(-1, e))
@@ -463,7 +463,7 @@ fn build_env_data(
     })
 }
 
-// ── handlers ────────────────────────────────────────────────
+// handlers
 
 /// GET /system/env：读快照；超时则自动重测。
 pub async fn env_get(claims: ValidatedClaims) -> ZapJsonResult {

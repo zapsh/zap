@@ -28,7 +28,7 @@ fn require_admin(claims: &jwt::Claims) -> Result<(), ZapError> {
     }
 }
 
-// ── Time ───────────────────────────────────────────────────
+// Time
 
 #[derive(Debug, Deserialize)]
 pub struct SetTimezonePayload {
@@ -86,7 +86,7 @@ pub async fn list_timezones(claims: ValidatedClaims) -> ZapJsonResult {
     crate::zap::api_ok(resp.data)
 }
 
-// ── SSH ────────────────────────────────────────────────────
+// SSH
 
 /// Get SSH server status
 pub async fn ssh_status(claims: ValidatedClaims) -> ZapJsonResult {
@@ -108,7 +108,7 @@ pub async fn ssh_restart(claims: ValidatedClaims) -> ZapJsonResult {
     Ok(Json(json!({ "code": 0, "message": resp.message })))
 }
 
-// ── sshd_config（可视化 / 文件编辑 两种模式）──────────────────────────
+// sshd_config（可视化 / 文件编辑 两种模式）
 //
 // 两种模式都在 zapexec 侧强制 `sshd -t` 校验 + 备份落盘,写坏配置不会把人锁在门外。
 
@@ -228,7 +228,7 @@ pub async fn ssh_config_apply(
     Ok(res)
 }
 
-// ── System Services ─────────────────────────────────────────
+// System Services
 
 /// Get list of system services (systemd)
 pub async fn list_services(claims: ValidatedClaims) -> ZapJsonResult {
@@ -268,7 +268,7 @@ pub async fn service_action(
     ))
 }
 
-// ── Process Management ─────────────────────────────────────
+// Process Management
 
 /// 获取运行中的进程列表
 pub async fn list_processes(claims: ValidatedClaims) -> ZapJsonResult {
@@ -306,7 +306,7 @@ pub async fn process_kill(
     ))
 }
 
-// ── SSH Install ──────────────────────────────────────────────
+// SSH Install
 
 /// 安装 openssh-server（后台异步，日志写入 run 记录，供前端轮询）
 pub async fn ssh_install(
@@ -373,7 +373,7 @@ pub async fn ssh_install_log(
     })))
 }
 
-// ── Network（主机名 / DNS Resolver）─────────────────────────
+// Network（主机名 / DNS Resolver）
 
 /// 读取主机名与 DNS 解析器配置
 pub async fn network_get(claims: ValidatedClaims) -> ZapJsonResult {
@@ -443,7 +443,7 @@ pub async fn network_set_resolver(
     Ok(Json(json!({ "code": 0, "message": resp.message })))
 }
 
-// ── 包下载源（应用商店取源码包 / 离线本地目录）───────────────
+// 包下载源（应用商店取源码包 / 离线本地目录）
 
 /// 当前下载源与可选预设（管理员）。
 pub async fn mirror_get(claims: ValidatedClaims) -> ZapJsonResult {

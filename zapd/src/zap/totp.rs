@@ -16,7 +16,7 @@ pub const TOTP_DIGITS: u32 = 6;
 /// 时间步长（秒）
 const STEP: u64 = 30;
 
-// ── Base32（RFC 4648，无填充） ─────────────────────────────
+// Base32（RFC 4648，无填充）
 
 const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 

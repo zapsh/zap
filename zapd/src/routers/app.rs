@@ -29,7 +29,7 @@ use zap_proto::{APP_TYPES, LocationSpec, Request};
 
 use super::{package, site};
 
-// ── 载荷 ────────────────────────────────────────────────
+// 载荷
 
 #[derive(Deserialize)]
 pub struct SiteAppQuery {
@@ -114,7 +114,7 @@ pub struct AppRemovePayload {
     pub name: String,
 }
 
-// ── 上下文与能力 ────────────────────────────────────────
+// 上下文与能力
 
 /// 站点上下文：工作目录 / 日志目录 / 运行身份
 struct SiteCtx {
@@ -514,7 +514,7 @@ fn exec_err(resp: &zap_proto::Response) -> ZapError {
     ZapError::New(resp.code, resp.message.clone())
 }
 
-// ── 路由 ────────────────────────────────────────────────
+// 路由
 
 /// GET /site/app/caps —— 当前用户在某站点上的应用能力（前端据此禁用 UI）
 pub async fn app_caps(claims: ValidatedClaims, Query(q): Query<SiteAppQuery>) -> ZapJsonResult {
@@ -1898,7 +1898,7 @@ pub async fn run_app_deploy_task(task_id: String, log_path: String, payload: Str
     let _ = task::finish(&task_id, task::STATUS_SUCCESS, 0).await;
 }
 
-// ── 账号暂停 / 恢复：停掉 / 拉起该用户全部运行中的应用 ──────────
+// 账号暂停 / 恢复：停掉 / 拉起该用户全部运行中的应用
 // 应用以独立 systemd unit（`Restart=always`）运行，停止时仅 `stop` 会被自动拉起，
 // 因此用 `mask`（阻止自动重启，且保留原 enable 状态）+ `stop`；恢复时 `unmask` + `start`。
 

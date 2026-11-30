@@ -1,30 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 云存储（对象存储）管理：多存储配置 + 凭据加密落盘 + opendal 统一读写。
+//! 云存储（对象存储）：多存储配置 + 凭据加密落盘 + opendal 统一读写。
 //!
-//! ## 目录布局（按用户隔离，与 `crontab.yaml` 同级）
+//! 配置按用户隔离：`{ZAP_PATH}/data/users/<user>/cloud/stores/<id>.json`，
+//! 一存储一文件（0600）。这样并发写互不干扰、单条损坏不扩散、删除即删文件；
+//! 将来挂同步日志就在 `cloud/logs/<store-id>/` 平级加目录。
 //!
-//! ```text
-//! {ZAP_PATH}/data/users/<user>/
-//! ├── crontab.yaml
-//! └── cloud/
-//!     └── stores/
-//!         └── <id>.json        # 一个云存储一个文件（0600）
-//! ```
+//! `access_key_id` / `secret_access_key` / `security_token` 用 `zap-crypto`
+//! （AES-256-GCM，机器主密钥 `/etc/zap/secret.key`）加密后落盘。
 //!
-//! 为什么「一个存储一个文件」而不是单文件存数组：并发写不同存储互不干扰、
-//! 单条损坏不影响其它、删除即删文件；将来按存储挂同步任务/日志时也只需在
-//! `cloud/` 下平级加目录（如 `cloud/logs/<store-id>/`）。
-//!
-//! ## 凭据加密
-//!
-//! `access_key_id` / `secret_access_key` / `security_token` 序列化后用
-//! `zap-crypto`（AES-256-GCM，机器主密钥 `/etc/zap/secret.key`）加密，以
-//!
-//! ## 统一访问层
-//!
-//! 四种服务（AWS S3 / 阿里云 OSS / 腾讯云 COS / S3 兼容）统一走 opendal
-//! [`Operator`]，`root` 作为桶内逻辑根：所有对外路径都是**相对逻辑根**的路径
-//! （如 `docs/a.txt`），前端无需感知 bucket 与 root 的拼接。
+//! S3 / OSS / COS / S3 兼容统一走 opendal [`Operator`]；`root` 是桶内逻辑根，
+//! 对外路径一律相对它（如 `docs/a.txt`），前端无需感知 bucket 与 root 的拼接。
 
 use std::error::Error as _;
 use std::path::{Path, PathBuf};
@@ -136,7 +121,7 @@ fn proxy_hint() -> String {
     String::new()
 }
 
-// ── 服务类型 ────────────────────────────────────────────────
+// 服务类型
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -186,7 +171,7 @@ impl CloudService {
     }
 }
 
-// ── 数据模型 ────────────────────────────────────────────────
+// 数据模型
 
 /// 云存储凭据（仅存在于内存，落盘前加密）
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -296,7 +281,7 @@ pub struct StoreInput {
     pub security_token: String,
 }
 
-// ── 路径与落盘 ──────────────────────────────────────────────
+// 路径与落盘
 
 /// `{ZAP_PATH}/data/users/<user>/cloud`
 ///
@@ -388,7 +373,7 @@ fn write_store_file(username: &str, store: &CloudStore) -> Result<(), ZapError> 
     Ok(())
 }
 
-// ── 配置 CRUD ───────────────────────────────────────────────
+// 配置 CRUD
 
 pub fn list_stores(username: &str) -> Result<Vec<StoreView>, ZapError> {
     user_cron::safe_username(username)?;
@@ -563,7 +548,7 @@ fn normalize_root(raw: &str) -> String {
         .join("/")
 }
 
-// ── opendal 接入 ────────────────────────────────────────────
+// opendal 接入
 
 /// 安装 opendal 的进程级默认 HTTP 传输层（幂等，可重复调用）。
 ///
@@ -696,7 +681,7 @@ fn parent_of(path: &str) -> String {
     }
 }
 
-// ── 浏览与操作 ──────────────────────────────────────────────
+// 浏览与操作
 
 #[derive(Debug, Serialize)]
 pub struct CloudEntry {
@@ -1050,7 +1035,7 @@ pub async fn upload_from_path(
     session.finish().await
 }
 
-// ── 前端表单预设 ────────────────────────────────────────────
+// 前端表单预设
 
 /// 服务预设：默认端点、哪些字段必填。
 ///

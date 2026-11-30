@@ -494,7 +494,7 @@ pub struct FirewallLockdownPayload {
     pub unlock: bool,
 }
 
-// ── IP 白名单（放行优先，命中后不再被封禁）────────────────────
+// IP 白名单（放行优先，命中后不再被封禁）
 
 const WL_KEY: &str = "firewall.whitelist";
 
@@ -689,7 +689,7 @@ pub async fn firewall_whitelist_delete(
     Ok(Json(json!({ "code": 0, "message": resp.message })))
 }
 
-// ── IP Ban（fail2ban）──────────────────────────────────────────
+// IP Ban（fail2ban）
 
 /// GET /system/config/firewall/ban/status
 pub async fn firewall_ban_status(claims: ValidatedClaims) -> ZapJsonResult {

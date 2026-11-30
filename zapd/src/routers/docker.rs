@@ -1,31 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Docker 容器管理端点（面板「容器」：容器 / 镜像 / 卷 / 网络 / Compose）。
-//!
-//! 端点（全部透传 zapexec 返回，角色门禁见 `access.rs` 的 `/docker` 条目）：
-//! - GET  /docker/status                环境探测（是否安装 / daemon / compose）
-//! - GET  /docker/containers            容器列表（Query: all）
-//! - GET  /docker/stats                 资源占用快照
-//! - GET  /docker/container/inspect     容器详情（Query: id）
-//! - GET  /docker/container/logs        容器日志（Query: id, tail, since, timestamps）
-//! - POST /docker/container/action      容器批量动作（body: ids, action）
-//! - GET  /docker/images                镜像列表
-//! - POST /docker/image/action          镜像动作 pull / remove / prune（body: id, action）
-//! - GET  /docker/image/inspect         镜像详情 inspect + 构建历史（Query: id）
-//! - POST /docker/image/build           用 Containerfile 构建镜像（长任务，返回 run_id）
-//! - POST /docker/container/run         从镜像快启容器（等价 docker run -d）
-//! - GET  /docker/volumes               数据卷列表
-//! - POST /docker/volume/action         卷动作 create / remove / prune（body: name, action）
-//! - GET  /docker/networks              网络列表
-//! - POST /docker/network/action        网络动作 create / remove / prune（body: name, action, driver）
-//! - GET  /docker/compose               Compose 项目列表
-//! - POST /docker/compose/action        Compose 动作 up / down / …（body: project, action）
-//! - GET  /docker/compose/file          项目配置文件内容（Query: project）
-//! - POST /docker/compose/save          新建 / 覆盖项目配置文件（body: project, content）
-//! - GET  /docker/compose/logs          项目日志尾部（Query: project, tail）
-//! - POST /docker/compose/remove        删除项目（down + 清理受管目录）
-//!
-//! 本模块不做白名单校验之外的业务：容器 / 镜像 / 卷 / 网络的名字原样传给
-//! `docker` CLI 作为**被操作对象**，命令本身由 zapexec 的 `verbs/docker.rs` 固定构造。
+//! Docker 容器管理端点（容器 / 镜像 / 卷 / 网络 / Compose），全部透传 zapexec；
+//! 角色门禁见 `access.rs` 的 `/docker` 条目，端点清单见 API 文档。
+//! 本模块不做白名单之外的业务：对象名原样传给 CLI 作被操作对象，
+//! 命令由 zapexec 的 `verbs/docker.rs` 固定构造。
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -883,7 +860,7 @@ pub async fn compose_remove(
     .await
 }
 
-// ── WebSocket 容器终端 ─────────────────────────────────────
+// WebSocket 容器终端
 
 /// 前端上行控制消息（Text 帧，JSON）。
 #[derive(Debug, Deserialize)]
@@ -1134,7 +1111,7 @@ fn plain_status(status: StatusCode, body: &str) -> HttpResponse {
         .unwrap_or_default()
 }
 
-// ── WebSocket 守护事件流 ───────────────────────────────────
+// WebSocket 守护事件流
 
 /// GET /docker/events/ws —— 守护进程实时事件流（`docker events` 的等价物）。
 ///

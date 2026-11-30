@@ -32,7 +32,7 @@ pub const SCRIPT_OWNER: &str = "admin";
 /// 落盘文件名（位于 `{data}/users/<username>/` 下）。
 const FILE_NAME: &str = "cron-jobs.yaml";
 
-// ── 数据结构 ────────────────────────────────────────────────
+// 数据结构
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CronJob {
@@ -81,7 +81,7 @@ fn default_version() -> i64 {
     1
 }
 
-// ── Cron 表达式（5 段）──────────────────────────────────────
+// Cron 表达式（5 段）
 
 pub struct Cron {
     minutes: [bool; 60],
@@ -226,7 +226,7 @@ fn parse_field(
     Ok(())
 }
 
-// ── 路径与读写 ──────────────────────────────────────────────
+// 路径与读写
 
 /// 某管理员的计划任务文件：`{data}/users/<username>/cron-jobs.yaml`。
 pub fn cron_file_path(username: &str) -> PathBuf {
@@ -315,7 +315,7 @@ fn next_ts(schedule: &str) -> i64 {
         .unwrap_or(0)
 }
 
-// ── CRUD ────────────────────────────────────────────────────
+// CRUD
 
 /// 列出当前管理员的任务，并计算（不落盘）下次运行时间。
 pub async fn list(username: &str) -> Result<Vec<CronJob>, ZapError> {
@@ -494,7 +494,7 @@ pub async fn clear_dangling_last_run_ids() {
     }
 }
 
-// ── 执行与调度 ──────────────────────────────────────────────
+// 执行与调度
 
 /// 执行一次脚本运行（与「自定义脚本 → 运行」同一链路）。
 ///

@@ -31,7 +31,7 @@ const MAX_CONF_BYTES: u64 = 2 * 1024 * 1024;
 /// 上限仅用于防御 symlink 循环等异常目录结构导致的无限递归。
 const SCAN_DEPTH: usize = 16;
 
-// ── 探测与工具 ─────────────────────────────────────────────
+// 探测与工具
 
 /// (主配置, nginx 二进制)。未探测到安装时返回 None。
 fn probe() -> Option<(PathBuf, PathBuf)> {
@@ -184,7 +184,7 @@ fn backup_file(path: &Path) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-// ── verbs ──────────────────────────────────────────────────
+// verbs
 
 /// nginx.status：安装 / 版本 / 配置路径 / 运行态。
 pub async fn status() -> Response {
@@ -604,7 +604,7 @@ pub async fn conf_save(path: String, content: String) -> Response {
     .unwrap_or_else(|e| Response::err(-1, e))
 }
 
-// ── 默认站点（IP / 未匹配域名兜底）─────────────────────────
+// 默认站点（IP / 未匹配域名兜底）
 
 /// 默认站点欢迎页目录：`{ZAP_PATH}/data/www/_zap`（与维护页同目录，nginx worker 可读）。
 fn default_page_dir() -> PathBuf {
@@ -761,7 +761,7 @@ pub async fn default_vhost(enable: bool) -> Response {
     .unwrap_or_else(|e| Response::err(-1, e))
 }
 
-// ── 状态页 stub_status 采集 ─────────────────────────────
+// 状态页 stub_status 采集
 
 /// 状态页 URL 路径（注入默认站点，见 `site::STUB_PATH`）。
 const STUB_PATH: &str = "/nginx_status";
@@ -1149,7 +1149,7 @@ pub async fn control(action: &str) -> Response {
     .unwrap_or_else(|e| Response::err(-1, e))
 }
 
-// ── 四层转发（stream）──────────────────────────────────────
+// 四层转发（stream）
 
 /// stream 配置文件名：放在 nginx.conf 同目录，由主配置**顶层** include。
 ///

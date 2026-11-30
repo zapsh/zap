@@ -33,7 +33,7 @@ use crate::zap::jwt::ValidatedClaims;
 use crate::zap::jwt::is_admin;
 use crate::zap::security_check;
 
-// ── 证书来源持久化（{data}/server_env.yaml 的 conf 区，避免塞进 zap.yaml）──
+// 证书来源持久化（{data}/server_env.yaml 的 conf 区，避免塞进 zap.yaml）
 
 const K_SSL_SOURCE: &str = "zap_ssl_source";
 const K_SSL_CERT_ID: &str = "zap_ssl_cert_id";
@@ -65,7 +65,7 @@ fn server_snapshot() -> Result<(String, u16, String, String, String), String> {
     ))
 }
 
-// ── GET /system/config/zap ──────────────────────────────────
+// GET /system/config/zap
 
 #[derive(sqlx::FromRow, Debug, serde::Serialize)]
 struct CertOption {
@@ -190,7 +190,7 @@ pub async fn zap_get(claims: ValidatedClaims) -> ZapJsonResult {
     })))
 }
 
-// ── POST /system/config/zap ─────────────────────────────────
+// POST /system/config/zap
 
 #[derive(Debug, Default, Deserialize)]
 pub struct ZapServerPane {
@@ -486,7 +486,7 @@ pub async fn zap_save(
     Ok(Json(json!({ "code": 0, "message": message })))
 }
 
-// ── POST /system/config/zap/ssl/self-sign ───────────────────
+// POST /system/config/zap/ssl/self-sign
 
 /// 重新生成自签证书：删除现有文件后由 certmgr 重新签发（10 年，CN=zap-local）。
 pub async fn ssl_self_sign(
@@ -523,7 +523,7 @@ pub async fn ssl_self_sign(
     })))
 }
 
-// ── 缓存清理（appstore 安装日志 / 编译产物 / 下载缓存）──────────
+// 缓存清理（appstore 安装日志 / 编译产物 / 下载缓存）
 
 /// 清理目标列表（与 cache_clean 模块的 TARGET_* 常量一致）。
 #[derive(Debug, Default, Deserialize)]
@@ -582,7 +582,7 @@ pub async fn zap_cache_clean(
     })))
 }
 
-// ── 安全检测（Zap 运行环境权限 / 配置安全）────────────────────
+// 安全检测（Zap 运行环境权限 / 配置安全）
 
 /// GET /system/config/zap/security —— 运行安全检测，返回分类后的检查结果。
 pub async fn zap_security(claims: ValidatedClaims) -> ZapJsonResult {

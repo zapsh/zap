@@ -39,7 +39,7 @@ const POLL_TIMEOUT: Duration = Duration::from_secs(120);
 /// DNS-01 等待 TXT 记录传播的上限。
 const DNS_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
 
-// ── 类型 ───────────────────────────────────────────────────
+// 类型
 
 /// 域名验证方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,7 +246,7 @@ pub fn strip_wildcard(domain: &str) -> String {
     domain.trim().trim_start_matches("*.").to_string()
 }
 
-// ── 订单读写 ───────────────────────────────────────────────
+// 订单读写
 
 async fn load_row(order_id: i64) -> Result<AcmeOrderRow, String> {
     let row: Option<AcmeOrderRow> = sqlx::query_as(
@@ -405,7 +405,7 @@ pub async fn list_orders(claims: &jwt::Claims) -> Result<Vec<OrderView>, String>
     Ok(rows.iter().map(view_of).collect())
 }
 
-// ── 账户 ───────────────────────────────────────────────────
+// 账户
 
 /// 复用（必要时创建）该用户在该环境下的 ACME 账户。
 ///
@@ -486,7 +486,7 @@ async fn account_for(row: &AcmeOrderRow) -> Result<Account, String> {
     account_from_json(&json).await
 }
 
-// ── DNS 服务商凭据 ─────────────────────────────────────────
+// DNS 服务商凭据
 
 #[derive(sqlx::FromRow, Debug, Clone, Default)]
 pub struct DnsProviderRow {
@@ -548,7 +548,7 @@ pub async fn dns_in_scope(claims: &jwt::Claims, id: i64) -> Result<DnsProviderRo
     ))
 }
 
-// ── 订单流程 ───────────────────────────────────────────────
+// 订单流程
 
 /// 创建订单。
 ///

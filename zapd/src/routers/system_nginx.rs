@@ -212,7 +212,7 @@ pub async fn nginx_default_vhost(
     result
 }
 
-// ── 主配置可视化（结构模型 → 全量渲染 nginx.conf）────────────────
+// 主配置可视化（结构模型 → 全量渲染 nginx.conf）
 //
 // 模型不再进数据库，落在 `{ZAP_PATH}/data/conf/nginx/nginx_conf.yaml`；
 // 历史版本在 `data/conf/nginx/revisions/`。nginx.conf 本身是渲染产物、在磁盘。

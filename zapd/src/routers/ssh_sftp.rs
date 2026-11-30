@@ -62,7 +62,7 @@ pub struct UploadPayload {
     pub content: String,
 }
 
-// ── 连接 ────────────────────────────────────────────────────
+// 连接
 
 /// 建立 SSH 连接并打开 sftp 子系统；返回的 handle 用于操作完断开。
 async fn open_sftp(conn_id: i64) -> Result<(ssh_terminal::SshConn, SftpSession), String> {
@@ -114,7 +114,7 @@ macro_rules! need_access {
     };
 }
 
-// ── 接口 ────────────────────────────────────────────────────
+// 接口
 
 /// GET /terminal/sftp/list —— 列出远端目录
 pub async fn list_dir(claims: ValidatedClaims, Query(q): Query<SftpPathQuery>) -> ZapJsonResult {

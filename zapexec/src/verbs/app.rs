@@ -20,7 +20,7 @@ use super::env::uv_bin;
 use super::log_line;
 use super::root_cmd;
 
-// ── 运行时版本探测 ──────────────────────────────────────
+// 运行时版本探测
 
 /// 版本号只允许 `3.11` / `3` / `20` 这种点分数字：它会被拼进命令里
 /// （`python3.11 -m venv`），绝不能带空格或 shell 元字符。
@@ -28,7 +28,7 @@ fn valid_version(v: &str) -> bool {
     !v.is_empty() && v.len() <= 16 && v.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
-// ── Go / Rust 工具链（编译型，单版本，管理员手动安装）─────────────
+// Go / Rust 工具链（编译型，单版本，管理员手动安装）
 
 /// Go / Rust 工具链可执行文件所在目录：管理员装到这些位置之一即可，无需多版本管理。
 /// 编译型语言只在「构建」阶段需要工具链；运行时是 workdir 下的原生二进制，不需要工具链。
@@ -201,7 +201,7 @@ pub async fn runtimes() -> Response {
     .await
 }
 
-// ── 校验 ────────────────────────────────────────────────
+// 校验
 
 /// 应用名：只允许 systemd unit 名安全字符集（也决定 unit 文件名）
 fn valid_name(name: &str) -> bool {
@@ -279,7 +279,7 @@ fn unit_path(site_id: i64, name: &str) -> PathBuf {
     PathBuf::from("/etc/systemd/system").join(unit_name(site_id, name))
 }
 
-// ── 以站点用户身份执行命令 ───────────────────────────────
+// 以站点用户身份执行命令
 
 /// 以 `user` 身份在 `workdir` 下执行一条 shell。root 端只负责切身份，不留 shell 注入面
 /// （命令通过环境变量传递，不做字符串拼接）。
@@ -457,7 +457,7 @@ fn systemctl(args: &[&str]) -> Result<(bool, String), String> {
     Ok((out.status.success(), s.trim().to_string()))
 }
 
-// ── 类型相关：依赖准备 + 默认启动命令 ────────────────────
+// 类型相关：依赖准备 + 默认启动命令
 
 /// 安装依赖（以站点用户身份）。返回人类可读的进度说明。
 /// python 解释器：指定版本时用 `python3.11`，否则用系统默认 `python3`
@@ -898,7 +898,7 @@ fn default_command(
     }
 }
 
-// ── unit 渲染 ───────────────────────────────────────────
+// unit 渲染
 
 struct RenderUnitArgs<'a> {
     site_id: i64,
@@ -975,7 +975,7 @@ where
     }
 }
 
-// ── 对外动词 ────────────────────────────────────────────
+// 对外动词
 
 /// 分支 / 提交 / 子目录：只允许字母数字与 `/ - _ .`，杜绝 git 参数注入
 fn git_token_ok(s: &str) -> bool {

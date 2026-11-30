@@ -32,7 +32,7 @@ use std::net::SocketAddr;
 use super::system_file;
 use crate::zap::{ZapError, ZapJsonResult, audit, cloud, jwt::Claims};
 
-// ── request types ──────────────────────────────────────────
+// request types
 
 #[derive(Deserialize)]
 pub struct CloudQuery {
@@ -82,7 +82,7 @@ pub struct LocalUploadPayload {
     pub files: Vec<String>,
 }
 
-// ── 存储配置 ────────────────────────────────────────────────
+// 存储配置
 
 /// GET /system/cloud/stores —— 当前用户的云存储列表 + 表单预设
 pub async fn store_list(claims: Claims) -> ZapJsonResult {
@@ -163,7 +163,7 @@ pub async fn store_test(claims: Claims, Query(query): Query<StoreIdPayload>) -> 
     })))
 }
 
-// ── 对象操作 ────────────────────────────────────────────────
+// 对象操作
 
 /// GET /system/cloud/list?id=&path=&hidden= —— 列目录（单层）
 pub async fn file_list(claims: Claims, Query(query): Query<CloudQuery>) -> ZapJsonResult {
@@ -443,7 +443,7 @@ pub async fn file_rename(
     })))
 }
 
-// ── helpers ────────────────────────────────────────────────
+// helpers
 
 /// 只取文件名部分（浏览器的 `filename` 可能带路径，来自某些老客户端）。
 fn safe_file_name(raw: &str) -> Result<String, ZapError> {

@@ -29,7 +29,7 @@ pub const MAX_JOBS: usize = 100;
 /// 立即运行 / 调度触发的最小间隔（秒），用于同一分钟内防重。
 const DEDUP_WINDOW: i64 = 50;
 
-// ── 数据结构 ────────────────────────────────────────────────
+// 数据结构
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CronJob {
@@ -99,7 +99,7 @@ fn default_version() -> i64 {
     1
 }
 
-// ── 路径 ────────────────────────────────────────────────────
+// 路径
 
 /// `{data}` 目录（与 zap.db 同级）。
 ///
@@ -170,7 +170,7 @@ pub fn job_key(username: &str, job_id: &str) -> String {
     format!("crontab:{username}:{job_id}")
 }
 
-// ── 读写 ────────────────────────────────────────────────────
+// 读写
 
 pub fn load_sync(username: &str) -> Result<Crontab, ZapError> {
     safe_username(username)?;
@@ -228,7 +228,7 @@ pub async fn save(username: &str, ct: &Crontab) -> Result<(), ZapError> {
         .unwrap_or_else(|e| Err(ZapError::New(-1, format!("保存失败: {e}"))))
 }
 
-// ── 校验与身份 ──────────────────────────────────────────────
+// 校验与身份
 
 /// 解析「执行用户」：
 /// - admin：允许指定（须为面板中已存在的 `linux_user`）
@@ -368,7 +368,7 @@ fn new_job_id() -> String {
     format!("{millis:x}{rand_part:08x}")
 }
 
-// ── CRUD ────────────────────────────────────────────────────
+// CRUD
 
 /// 列出任务，并计算（不落盘）下次运行时间。
 pub async fn list(username: &str) -> Result<Vec<CronJob>, ZapError> {
@@ -505,7 +505,7 @@ pub async fn get(username: &str, id: &str) -> Result<Option<CronJob>, ZapError> 
     Ok(load(username).await?.jobs.into_iter().find(|j| j.id == id))
 }
 
-// ── 执行 ────────────────────────────────────────────────────
+// 执行
 
 /// 记录一次运行（last_run_at / run_id / status=running）。
 async fn mark_running(username: &str, id: &str, run_id: &str) -> Result<(), ZapError> {
@@ -666,7 +666,7 @@ async fn read_done_marker(log_path: &str) -> Option<i64> {
     done_code(&content)
 }
 
-// ── 调度器 ──────────────────────────────────────────────────
+// 调度器
 
 /// 启动用户计划任务调度器（后台，按分钟对齐评估一次）。
 pub fn start() {
@@ -751,7 +751,7 @@ async fn tick_once(now: &chrono::DateTime<chrono::Local>) {
     }
 }
 
-// ── 运行历史 ────────────────────────────────────────────────
+// 运行历史
 
 /// 列出某任务最近的运行历史（新的在前）。
 pub async fn list_runs(username: &str, job_id: &str) -> Result<Vec<ast::AppstoreRun>, sqlx::Error> {

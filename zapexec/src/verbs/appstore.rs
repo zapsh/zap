@@ -24,13 +24,13 @@ use super::{bash_bin, root_cmd};
 use std::os::unix::process::CommandExt;
 use zap_proto::Response;
 
-// ── 内置源（跟随 zap 发行包发布）────────────────────────────
+// 内置源（跟随 zap 发行包发布）
 
 pub const BUILTIN_REPO_ID: &str = "appstore";
 pub const BUILTIN_REPO_NAME: &str = "Zap AppStore";
 pub const BUILTIN_REPO_URL: &str = "https://github.com/zapsh/appstore.git";
 
-// ── 目录定位 ───────────────────────────────────────────────
+// 目录定位
 
 fn zap_path() -> PathBuf {
     std::env::var("ZAP_PATH")
@@ -79,7 +79,7 @@ fn data_dir() -> PathBuf {
     zap_path().join("data")
 }
 
-// ── 实例槽位 ───────────────────────────────────────────────
+// 实例槽位
 //
 // 一个包的每个安装实例独占一个目录，路径规则由 `zap_proto::appstore` 唯一决定
 // （zapd 用同一份，避免「装在一处、卸载找另一处」）：
@@ -296,7 +296,7 @@ fn repos_yaml_path() -> PathBuf {
     appstore_dir().join("repos.yaml")
 }
 
-// ── 运行快照：可编辑脚本副本 ────────────────────────────────
+// 运行快照：可编辑脚本副本
 // 每次 install/upgrade/uninstall 启动前，把 pkg 目录整体复制到
 // runs/<run_id>/pkg/ 作为“本次运行使用的脚本”快照并执行该副本：
 // - 失败后保留快照，用户可在 web 端读取/编辑快照内的脚本，
@@ -413,7 +413,7 @@ fn cleanup_retry_chain(run_id: &str) {
     }
 }
 
-// ── 安装/升级选项（app.yaml options）─────────────────────────
+// 安装/升级选项（app.yaml options）
 // 选项值全为标量字符串（前端已归一：多选按 separator 拼接）。
 // 落盘 options.env（shell 可 source，便于查看/重跑前修改）与 options.json（结构化备份），
 // 同时注入子进程 env —— 脚本可直接以 `$NAME` 使用，无需额外 source。
@@ -559,7 +559,7 @@ fn run_safe_path(run_id: &str, rel: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-// ── 路径安全 ───────────────────────────────────────────────
+// 路径安全
 
 fn safe_rel(requested: &str) -> Result<PathBuf, String> {
     let p = Path::new(requested);
@@ -676,7 +676,7 @@ fn script_file(pkg_dir: &Path, key: &str, default: &str) -> Result<(PathBuf, Int
     Ok((p, interp))
 }
 
-// ── repos.yaml / meta.yaml ─────────────────────────────────
+// repos.yaml / meta.yaml
 
 /// 单个 Git 源配置项。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -831,7 +831,7 @@ fn now_ts() -> i64 {
         .unwrap_or(0)
 }
 
-// ── 命令执行 ───────────────────────────────────────────────
+// 命令执行
 
 fn run_capture(program: &str, args: &[&str]) -> Result<String, String> {
     run_capture_env(program, args, &[])
@@ -1071,7 +1071,7 @@ struct ScriptStep {
     interpreter: Interpreter,
 }
 
-// ── 任务执行队列：安装/卸载/升级等脚本任务一次只跑一个 ──────
+// 任务执行队列：安装/卸载/升级等脚本任务一次只跑一个
 // appstore 脚本任务会改动系统级目录与软件，串行执行避免互相干扰。
 // 后来的任务在线程内先写日志提示排队，随后阻塞等待前序任务完成。
 
@@ -1490,7 +1490,7 @@ fn push_actor_env(env: &mut Vec<(String, String)>, user: Option<&str>, run_mode:
     }
 }
 
-// ── 动词实现 ───────────────────────────────────────────────
+// 动词实现
 
 /// 校验 Git 源 URL：只允许 http(s) 或 git@ 形式，禁止命令注入。
 fn validate_repo_url(url: &str) -> Result<(), String> {

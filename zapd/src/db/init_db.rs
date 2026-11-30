@@ -24,7 +24,7 @@ const APP_SCHEMA_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// - 当检测到数据库版本高于代码版本（降级 / 跨大版本回滚）时，不崩溃，但告警——旧代码可能
 ///   不认识新 schema（如回收站列、异地备份表），此时应还原升级前自动备份而非继续跑向前迁移。
 pub async fn init_schema() {
-    // ── 迁移框架：版本记录 + 回滚检测 ─────────────
+    // 迁移框架：版本记录 + 回滚检测
     ensure_schema_migrations_table().await;
     let current = APP_SCHEMA_VERSION;
     match get_applied_version().await {
@@ -215,7 +215,7 @@ async fn init_backup_paths_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── user ───────────────────────────────────────────────────
+// user
 
 async fn init_system_user_table_schema() {
     if table_exists("user").await {
@@ -351,7 +351,7 @@ pub async fn ensure_initial_admin() -> bool {
     true
 }
 
-// ── packages（套餐）────────────────────────────────────────
+// packages（套餐）
 
 /// 套餐（Packages）：创建客户时选用的资源套餐（对齐 cPanel/WHM 的 Packages）。
 /// - owner_id = 0：全局套餐（admin 维护，所有人可用）
@@ -447,7 +447,7 @@ async fn init_packages_table() {
     ensure_column("packages", "allow_terminal", "INTEGER NOT NULL DEFAULT 0").await;
 }
 
-// ── nginx_stream（四层转发）────────────────────────────────
+// nginx_stream（四层转发）
 
 /// 四层转发规则（Nginx `stream { }`）：监听端口 → 后端地址。
 ///
@@ -530,7 +530,7 @@ async fn init_nginx_stream_global_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── monitor ────────────────────────────────────────────────
+// monitor
 
 async fn init_system_monitor_table_schema() {
     if table_exists("system_stats").await {
@@ -593,7 +593,7 @@ async fn init_system_monitor_networks_table_schema() {
     let _ = get_db_pool().await.execute(sql_script).await;
 }
 
-// ── multi-node ─────────────────────────────────────────────
+// multi-node
 
 /// 受管节点注册表 + 节点指标时序表。
 ///
@@ -740,7 +740,7 @@ async fn init_node_tables() {
         .await;
 }
 
-// ── roles ──────────────────────────────────────────────────
+// roles
 
 async fn init_roles_table() {
     if table_exists("roles").await {
@@ -768,7 +768,7 @@ async fn init_roles_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── menus ──────────────────────────────────────────────────
+// menus
 
 /// 建表 + 播种菜单（仅新建库）。
 ///
@@ -860,7 +860,7 @@ async fn tag_cluster_menu_feature() {
     }
 }
 
-// ── role_menus ─────────────────────────────────────────────
+// role_menus
 
 /// 角色 → 菜单授权（仅新建库）。
 ///
@@ -884,7 +884,7 @@ async fn init_role_menus_table(menu_ids: &HashMap<String, i64>) {
     menu_seed::seed_role_menus(pool, menu_ids).await;
 }
 
-// ── user_menus（用户级菜单例外）────────────────────────────
+// user_menus（用户级菜单例外）
 
 /// 单用户的菜单例外：在「角色 → role_menus」之外，单独给某个人放行的侧边栏入口。
 ///
@@ -913,7 +913,7 @@ async fn init_user_menus_table() {
         .await;
 }
 
-// ── role_permissions（动作级权限点）────────────────────────
+// role_permissions（动作级权限点）
 
 /// 角色 → 权限点（`{ns}:view` / `{ns}:edit`）。
 ///
@@ -968,7 +968,7 @@ async fn sync_builtin_role_permissions() {
     }
 }
 
-// ── audit logs ─────────────────────────────────────────────
+// audit logs
 
 async fn init_audit_table() {
     if !table_exists("audit_logs").await {
@@ -993,7 +993,7 @@ async fn init_audit_table() {
     }
 }
 
-// ── login attempt lockout ──────────────────────────────────
+// login attempt lockout
 
 async fn init_login_attempts_table() {
     if table_exists("login_attempts").await {
@@ -1013,7 +1013,7 @@ async fn init_login_attempts_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── login history ──────────────────────────────────────────
+// login history
 
 async fn init_login_history_table() {
     if table_exists("login_history").await {
@@ -1037,7 +1037,7 @@ async fn init_login_history_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── hourly aggregated monitoring stats ─────────────────────
+// hourly aggregated monitoring stats
 
 async fn init_hourly_stats_tables() {
     if !table_exists("system_stats_hourly").await {
@@ -1073,11 +1073,11 @@ async fn init_hourly_stats_tables() {
     }
 }
 
-// ── appstore ────────────────────────────────────────────────
+// appstore
 
-// ── cron（脚本/自动化：计划任务）已改为 data/users/<user>/cron-jobs.yaml ──
+// cron（脚本/自动化：计划任务）已改为 data/users/<user>/cron-jobs.yaml
 
-// ── appstore ────────────────────────────────────────────────
+// appstore
 
 /// 通用任务队列表 `task_queue`。
 ///
@@ -1134,7 +1134,7 @@ async fn init_task_queue_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── ip_pool（IP 池管理）─────────────────────────────────────
+// ip_pool（IP 池管理）
 
 async fn init_ip_pool_table() {
     if !table_exists("ip_pool").await {
@@ -1156,7 +1156,7 @@ async fn init_ip_pool_table() {
     }
 }
 
-// ── site（用户站点管理）─────────────────────────────────────
+// site（用户站点管理）
 
 async fn init_site_table() {
     // 仅当 site 表不存在时才建表（已存在的库跳过，避免破坏存量数据）
@@ -1249,7 +1249,7 @@ async fn init_site_table() {
     .await;
 }
 
-// ── site_profile（站点扩展档案，1:1 site.id）────────────────────
+// site_profile（站点扩展档案，1:1 site.id）
 
 /// 站点安全配置（site_sec）：WAF 开关 + 请求限速 + 并发连接限制。
 ///
@@ -1370,7 +1370,7 @@ async fn init_site_profile_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── api_token（API Token 管理）──────────────────────────────
+// api_token（API Token 管理）
 
 async fn init_api_token_table() {
     let sql = r#"
@@ -1397,7 +1397,7 @@ async fn init_api_token_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── ssl_cert（SSL/TLS 证书管理）────────────────────────────
+// ssl_cert（SSL/TLS 证书管理）
 
 async fn init_ssl_cert_table() {
     let sql = r#"
@@ -1441,7 +1441,7 @@ async fn init_ssl_cert_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── SSL/TLS：ACME（Let's Encrypt）配套表 ──────────────────────
+// SSL/TLS：ACME（Let's Encrypt）配套表
 //
 // 三张表围绕「异步订单」设计：
 //   account     —— 复用 ACME 账户，避免每次申请都注册新账户（LE 有 rate limit）
@@ -1532,7 +1532,7 @@ async fn init_ssl_acme_dns_provider_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── 备份中心（目录 / 数据库备份与定时任务）──────────────────────
+// 备份中心（目录 / 数据库备份与定时任务）
 
 async fn init_backup_tables() {
     if !table_exists("backup_jobs").await {
@@ -1599,7 +1599,7 @@ async fn init_backup_tables() {
     .await;
 }
 
-// ── fpm_spec（PHP-FPM 规格模板库，仅 admin 维护）────────────────
+// fpm_spec（PHP-FPM 规格模板库，仅 admin 维护）
 
 async fn init_fpm_spec_table() {
     let sql = r#"
@@ -1616,7 +1616,7 @@ async fn init_fpm_spec_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── notice_message（站内信 / 通知中心）────────────────────────
+// notice_message（站内信 / 通知中心）
 
 async fn init_notice_message_table() {
     let sql = r#"
@@ -1674,7 +1674,7 @@ async fn init_mail_templates_table() {
     let _ = get_db_pool().await.execute(sql).await;
 }
 
-// ── helper ─────────────────────────────────────────────────
+// helper
 
 async fn table_exists(table_name: &str) -> bool {
     let pool = get_db_pool().await;

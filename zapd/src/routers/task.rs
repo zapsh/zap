@@ -139,7 +139,7 @@ pub async fn log(
     })))
 }
 
-// ── 控制：取消 / 暂停 / 继续 ───────────────────────────────
+// 控制：取消 / 暂停 / 继续
 
 #[derive(Debug, Deserialize)]
 pub struct ControlPayload {
@@ -256,7 +256,7 @@ async fn set_control(
     Ok(Json(json!({ "code": 0, "message": "已下发控制指令" })))
 }
 
-// ── WebSocket 实时日志 ────────────────────────────────────
+// WebSocket 实时日志
 
 /// 任务日志实时流（浏览器不能带自定义头，token 走 query）。
 ///
