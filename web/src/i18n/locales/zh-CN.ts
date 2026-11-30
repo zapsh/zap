@@ -3636,6 +3636,7 @@ export default {
     attention: '需要处理',
     attentionOk: '一切正常，暂无待办',
     attentionUnknown: '部分数据未取到，暂时判断不了',
+    sslNone: '还没有证书',
     sslExpired: '{n} 张证书已过期',
     sslExpiring: '{n} 张证书即将到期',
     sslOk: '证书均在有效期内',

@@ -371,6 +371,8 @@ const statCards = computed(() => {
   const c = counts.value
   const ok = ready.value.counts
   const stopped = c.sites - c.sites_running
+  // 过期与即将到期任一存在就把卡片转红，和站长首页同一套判断
+  const certBad = c.certs_expired > 0 || c.certs_expiring > 0
   return [
     {
       key: 'customers',
@@ -389,7 +391,7 @@ const statCards = computed(() => {
       icon: 'material-symbols:group',
       color: 'var(--el-color-primary)',
       bg: 'var(--el-color-primary-light-9)',
-      span: 8,
+      span: 6,
     },
     {
       key: 'sites',
@@ -412,7 +414,27 @@ const statCards = computed(() => {
       icon: 'material-symbols:public',
       color: 'var(--el-color-success)',
       bg: 'var(--el-color-success-light-9)',
-      span: 8,
+      span: 6,
+    },
+    {
+      key: 'certs',
+      title: t('dashboardCpanel.statSsl'),
+      value: numOrDash(ok, c.certs),
+      // 名下客户的证书过期，经销商往往是最后一个知道的：这里直接给结论，不用去翻列表
+      sub: !ok
+        ? t('dashboardCpanel.loading')
+        : !c.certs
+          ? t('dashboardCpanel.sslNone')
+          : c.certs_expired > 0
+            ? t('dashboardCpanel.sslExpired', { n: c.certs_expired })
+            : c.certs_expiring > 0
+              ? t('dashboardCpanel.sslExpiring', { n: c.certs_expiring })
+              : t('dashboardCpanel.sslOk'),
+      subColor: certBad ? 'var(--el-color-danger)' : 'var(--el-text-color-secondary)',
+      icon: 'material-symbols:lock',
+      color: certBad ? 'var(--el-color-danger)' : 'var(--el-color-success)',
+      bg: certBad ? 'var(--el-color-danger-light-9)' : 'var(--el-color-success-light-9)',
+      span: 6,
     },
     {
       key: 'databases',
@@ -423,7 +445,7 @@ const statCards = computed(() => {
       icon: 'material-symbols:database',
       color: 'var(--el-color-warning)',
       bg: 'var(--el-color-warning-light-9)',
-      span: 8,
+      span: 6,
     },
   ]
 })

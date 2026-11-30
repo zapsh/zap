@@ -3726,6 +3726,7 @@ const enUS: Messages = {
     attention: 'Needs attention',
     attentionOk: 'All clear, nothing to do',
     attentionUnknown: 'Some data failed to load, cannot tell yet',
+    sslNone: 'No certs yet',
     sslExpired: '{n} cert(s) expired',
     sslExpiring: '{n} cert(s) expiring soon',
     sslOk: 'All certs are valid',

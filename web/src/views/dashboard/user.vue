@@ -421,11 +421,13 @@ const statCards = computed(() => {
   const risk = certRisk.value
   const sslSub = !ok
     ? t('dashboardCpanel.loading')
-    : risk.expired
-      ? t('dashboardCpanel.sslExpired', { n: risk.expired })
-      : risk.expiring
-        ? t('dashboardCpanel.sslExpiring', { n: risk.expiring })
-        : t('dashboardCpanel.sslOk')
+    : !c.certs
+      ? t('dashboardCpanel.sslNone')
+      : risk.expired
+        ? t('dashboardCpanel.sslExpired', { n: risk.expired })
+        : risk.expiring
+          ? t('dashboardCpanel.sslExpiring', { n: risk.expiring })
+          : t('dashboardCpanel.sslOk')
   const sslBad = risk.expired > 0 || risk.expiring > 0
   const allStopped = ok && c.sites > 0 && c.sites_running === 0
   const noSite = ok && c.sites === 0
