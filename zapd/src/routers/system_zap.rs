@@ -145,6 +145,12 @@ async fn inspect_ssl(cert_file: &str, key_file: &str) -> serde_json::Value {
     info
 }
 
+/// GET /system/config/zap —— Zap 设置面板的数据。
+///
+/// **只回路径，不回配置文件内容**：zap.yaml 里有 `jwt.jwt_secure`（签发管理员
+/// JWT 的密钥），拿到它就能自行签一张永久有效的管理员 token，改密码、踢会话都
+/// 挡不住。这个界面是只读展示，把文件摊开没有任何功能价值，却把密钥送进浏览器
+/// （截图、投屏、HAR 导出、剪贴板都是泄露面）。要看完整内容请 SSH 直接读文件。
 pub async fn zap_get(claims: ValidatedClaims) -> ZapJsonResult {
     if !is_admin(&claims) {
         return Err(ZapError::New(-1, "仅管理员可查看 Zap 设置".to_string()));
@@ -152,7 +158,6 @@ pub async fn zap_get(claims: ValidatedClaims) -> ZapJsonResult {
     let (address, port, url_prefix, cert_file, key_file) =
         server_snapshot().map_err(|e| ZapError::New(-1, e))?;
     let path = crate::config::config_path();
-    let content = tokio::fs::read_to_string(&path).await.unwrap_or_default();
 
     let source = conf_get(K_SSL_SOURCE);
     let source = if source.is_empty() {
@@ -168,7 +173,6 @@ pub async fn zap_get(claims: ValidatedClaims) -> ZapJsonResult {
         "data": {
             "config_path": path.display().to_string(),
             "config_exists": path.exists(),
-            "config_content": content,
             "server": {
                 "address": address,
                 "port": port,

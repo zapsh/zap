@@ -1075,11 +1075,10 @@ export default {
     savePrefix: '保存访问前缀',
 
     fileHint:
-      '这里展示 zapd 实际加载的配置文件，用于排查「改了配置没生效」。如需手工调整，请直接编辑该文件后重启 Zap 服务。',
+      '这里只显示 zapd 实际加载的配置文件路径与状态，用于排查「改了配置没生效」。文件里含 JWT 签名密钥，出于安全不在界面上回显内容；如需手工调整，请直接编辑该文件后重启 Zap 服务。',
+    fileViewHint: '查看完整内容请在服务器上执行：',
     loaded: '已加载',
     notExist: '不存在（使用内置默认值）',
-    copyContent: '复制内容',
-    configEmptyPlaceholder: '（配置文件为空或不可读）',
 
     tipTitle: '提示',
     tipAddressPort: '监听地址 / 端口',
@@ -1108,8 +1107,6 @@ export default {
     prefixUpdatedTitle: '访问前缀已更新',
     prefixUpdatedMsg: '重启后请使用新地址访问：{url}',
     gotIt: '知道了',
-    configCopied: '配置内容已复制',
-    copyFailedManual: '复制失败，请手动选择复制',
 
     cacheTitle: '缓存清理',
     cacheSubtitle: '释放应用商店遗留的安装日志、编译产物与临时上传文件',

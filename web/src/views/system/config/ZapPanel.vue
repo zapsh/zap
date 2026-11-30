@@ -249,16 +249,15 @@
               </el-tag>
             </el-descriptions-item>
           </el-descriptions>
-          <el-input
-            v-model="configContent"
-            class="config-view"
-            type="textarea"
-            :rows="18"
-            readonly
-            :placeholder="t('zapCfg.configEmptyPlaceholder')"
-          />
+          <!--
+            只给路径，不回显内容，也不提供复制：zap.yaml 里的 jwt.jwt_secure 是签发
+            管理员凭据的密钥，界面上摊开它没有任何用途（这一栏本来就只读），
+            却多出一整面泄露渠道。要看完整内容，按下面的命令直接读文件。
+          -->
+          <p v-if="configPath" class="file-note">
+            {{ t('zapCfg.fileViewHint') }} <code>cat {{ configPath }}</code>
+          </p>
           <div style="margin-top: 12px">
-            <el-button size="small" @click="copyConfig">{{ t('zapCfg.copyContent') }}</el-button>
             <el-button size="small" @click="load">{{ t('common.refresh') }}</el-button>
           </div>
         </el-tab-pane>
@@ -320,7 +319,6 @@ const current = ref<ZapSslCurrent>({ ...emptyCurrent })
 const certs = ref<ZapCertOption[]>([])
 const configPath = ref('')
 const configExists = ref(false)
-const configContent = ref('')
 
 const addressOptions = computed(() => [
   { value: '0.0.0.0', label: t('zapCfg.bindAll') },
@@ -363,7 +361,6 @@ async function load() {
     certs.value = d.certs ?? []
     configPath.value = d.config_path ?? ''
     configExists.value = !!d.config_exists
-    configContent.value = d.config_content ?? ''
   } catch {
     /* handled */
   } finally {
@@ -530,15 +527,6 @@ async function savePrefix() {
   }
 }
 
-async function copyConfig() {
-  try {
-    await navigator.clipboard.writeText(configContent.value)
-    ElMessage.success(t('zapCfg.configCopied'))
-  } catch {
-    ElMessage.warning(t('zapCfg.copyFailedManual'))
-  }
-}
-
 onMounted(load)
 </script>
 
@@ -580,9 +568,16 @@ export default { name: 'ZapConfigPanel' }
   font-family: var(--el-font-family-monospace, monospace);
   color: var(--el-color-primary);
 }
-.config-view :deep(textarea) {
-  font-family: var(--el-font-family-monospace, monospace);
+.file-note {
+  margin: 12px 0 0;
   font-size: 12px;
-  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+.file-note code {
+  padding: 2px 6px;
+  font-size: 12px;
+  background: var(--el-fill-color-light);
+  border-radius: 3px;
 }
 </style>

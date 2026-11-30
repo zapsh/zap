@@ -40,7 +40,7 @@ export interface ZapCertOption {
 export interface ZapSettingsData {
   config_path: string
   config_exists: boolean
-  config_content: string
+  // 注意：后端刻意不下发配置文件内容——zap.yaml 含 jwt.jwt_secure（签发管理员凭据的密钥）
   server: ZapServerPane & { url_prefix_path: string }
   ssl: {
     source: ZapSslSource

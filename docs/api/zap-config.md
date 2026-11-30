@@ -8,7 +8,7 @@ title: Zap 设置（面板自身配置）
 
 ## GET `/system/config/zap`
 
-读取 Zap 设置：server 配置、当前面板证书信息（CN / 域名 / 有效期 / 是否与私钥匹配）、证书库可选证书、zap.yaml 路径与内容
+读取 Zap 设置：server 配置、当前面板证书信息（CN / 域名 / 有效期 / 是否与私钥匹配）、证书库可选证书、zap.yaml 路径与加载状态
 
 ```bash
 curl -X GET "https://<host>/api/system/config/zap" \
