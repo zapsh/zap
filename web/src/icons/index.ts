@@ -100,11 +100,16 @@ import IconHelpOutline from '~icons/material-symbols/help-outline'
 import IconUpgrade from '~icons/material-symbols/upgrade'
 import IconArrowBack from '~icons/material-symbols/arrow-back'
 import IconPlayArrow from '~icons/material-symbols/play-arrow'
-import IconElectricBoltOutline from '~icons/material-symbols/electric-bolt-outline' 
+import IconElectricBoltOutline from '~icons/material-symbols/electric-bolt-outline'
 import IconRocketLaunch from '~icons/material-symbols/rocket-launch'
 import IconSave from '~icons/material-symbols/save'
 import IconNetworkNode from '~icons/material-symbols/network-node'
 import IconDashboard from '~icons/material-symbols/dashboard'
+import IconGroup from '~icons/material-symbols/group'
+import IconStorage from '~icons/material-symbols/storage'
+import IconTerminal from '~icons/material-symbols/terminal'
+import IconChevronRightRounded from '~icons/material-symbols/chevron-right-rounded'
+import IconErrorOutline from '~icons/material-symbols/error-outline'
 
 /** 路由 / 数据库菜单里图标名的集合前缀 */
 export const ICON_PREFIX = 'material-symbols:'
@@ -124,6 +129,7 @@ export const ICON_MAP: Record<string, Component> = {
   check: IconCheck,
   'check-circle': IconCheckCircle,
   'chevron-right': IconChevronRight,
+  'chevron-right-rounded': IconChevronRightRounded,
   close: IconClose,
   cloud: IconCloud,
   'cloud-done': IconCloudDone,
@@ -144,9 +150,11 @@ export const ICON_MAP: Record<string, Component> = {
   download: IconDownload,
   'drive-file-move': IconDriveFileMove,
   edit: IconEdit,
+  'error-outline': IconErrorOutline,
   folder: IconFolder,
   'folder-open': IconFolderOpen,
   'grid-view': IconGridView,
+  group: IconGroup,
   'hard-drive': IconHardDrive,
   home: IconHome,
   inventory_2: IconInventory2,
@@ -182,6 +190,8 @@ export const ICON_MAP: Record<string, Component> = {
   sort: IconSort,
   speed: IconSpeed,
   storefront: IconStorefront,
+  storage: IconStorage,
+  terminal: IconTerminal,
   timer: IconTimer,
   translate: IconTranslate,
   tune: IconTune,
@@ -276,7 +286,6 @@ export const Help = IconHelp
 export const HelpOutline = IconHelpOutline
 export const Upgrade = IconUpgrade
 export const ArrowBack = IconArrowBack
-
 
 // Logo Icon
 export const ElectricBoltOutline = IconElectricBoltOutline

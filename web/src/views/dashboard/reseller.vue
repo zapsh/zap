@@ -12,14 +12,29 @@
             {{ greeting }}，{{ account.nickname || account.username || t('dashboardCpanel.guest') }}
           </div>
           <div class="welcome-sub">
-            <el-tag size="small" type="warning" effect="light">{{ t('dashboardReseller.roleTag') }}</el-tag>
-            <el-tag v-if="pkg.name" size="small" type="primary" effect="light">{{ pkg.name }}</el-tag>
+            <el-tag size="small" type="warning" effect="light">{{
+              t('dashboardReseller.roleTag')
+            }}</el-tag>
+            <el-tag v-if="pkg.name" size="small" type="primary" effect="light">{{
+              pkg.name
+            }}</el-tag>
             <span class="muted">{{ todayText }}</span>
+            <span class="muted updated-text">{{ updatedText }}</span>
           </div>
         </div>
-        <el-button type="primary" :icon="Plus" @click="goCustomers">
-          {{ t('dashboardReseller.manageCustomers') }}
-        </el-button>
+        <div class="welcome-actions">
+          <el-button
+            text
+            bg
+            :icon="Refresh"
+            :loading="refreshing"
+            :title="t('dashboardCpanel.refresh')"
+            @click="refresh()"
+          />
+          <el-button type="primary" :icon="Plus" @click="goCustomers">
+            {{ t('dashboardReseller.manageCustomers') }}
+          </el-button>
+        </div>
       </div>
     </el-card>
 
@@ -43,7 +58,9 @@
     <!-- 客户数上限提示 -->
     <div v-if="account.max_users > 0" class="cap-hint">
       <el-icon><Icon icon="material-symbols:group" /></el-icon>
-      <span>{{ t('dashboardReseller.customerCap', { used: counts.users, max: account.max_users }) }}</span>
+      <span>{{
+        t('dashboardReseller.customerCap', { used: counts.users, max: account.max_users })
+      }}</span>
     </div>
 
     <!-- 常规信息 + 使用情况 -->
@@ -131,9 +148,7 @@
               <span class="u-label">{{ t('dashboardCpanel.bandwidth') }}</span>
               <span class="u-value">
                 {{
-                  account.bandwidth_used_bytes
-                    ? formatBytes(account.bandwidth_used_bytes)
-                    : '0 B'
+                  account.bandwidth_used_bytes ? formatBytes(account.bandwidth_used_bytes) : '0 B'
                 }}
                 <span class="muted"> / {{ fmtMb(pkg.max_bandwidth_mb) }}</span>
               </span>
@@ -237,11 +252,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { Icon, Plus, ArrowRight } from '@/icons'
+import { Icon, Plus, ArrowRight, Refresh } from '@/icons'
 import { formatBytes } from '@/utils/fmt'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useUserStore } from '@/stores/user'
 import { useUserStatus } from '@/utils/userStatus'
 import { getSystemInfo, getDashboardCounts } from '@/api/dashboard'
@@ -402,14 +418,41 @@ async function loadCounts() {
   }
 }
 
-onMounted(async () => {
-  await Promise.all([loadAccount(), loadServer(), loadCounts(), loadCustomers()])
-})
+// 客户数 / 配额是动态数据：60s 自动补一轮，切走标签页时由 composable 停表
+const refreshing = ref(false)
+
+async function refreshAll() {
+  refreshing.value = true
+  try {
+    await Promise.all([loadAccount(), loadServer(), loadCounts(), loadCustomers()])
+  } finally {
+    refreshing.value = false
+  }
+}
+
+const { lastUpdated, refresh } = useAutoRefresh(refreshAll, 60)
+
+const updatedText = computed(() =>
+  lastUpdated.value
+    ? t('dashboardCpanel.lastUpdated', { time: new Date(lastUpdated.value).toLocaleTimeString() })
+    : t('dashboardCpanel.loading'),
+)
 </script>
 
 <style scoped>
+/* 外层 .app-main 已有 20px 内边距，这里只留底部呼吸位 */
 .cpanel-home {
-  padding: 20px;
+  padding-bottom: 8px;
+}
+
+.welcome-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.updated-text {
+  font-size: 12px;
 }
 
 /* 欢迎横幅 */

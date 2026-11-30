@@ -1,40 +1,63 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <template>
   <div class="admin-dashboard">
-    <!-- 快捷入口 -->
-    <el-row :gutter="16" class="shortcut-row">
-      <el-col
-        v-for="item in shortcuts"
-        :key="item.path"
-        :xs="12"
-        :sm="8"
-        :md="6"
-        :lg="4"
-        :xl="3"
-        class="shortcut-col"
-      >
-        <el-card shadow="hover" class="shortcut-card" @click="go(item.path)">
-          <div class="shortcut-body">
-            <el-icon :size="28" class="shortcut-icon" :style="{ color: item.color }">
-              <Icon :icon="item.icon" />
-            </el-icon>
-            <span class="shortcut-title">{{ item.title }}</span>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
-
-    <!-- 服务器状态 -->
-    <div class="section-title-row">
-      <span class="section-title">{{ t('dashboardAdmin.serverStatus') }}</span>
-      <el-link type="primary" underline="never" @click="go('/server-status/index?tab=monitor')">
-        {{ t('dashboardAdmin.viewDetails') }}
-      </el-link>
+    <!-- 工具栏：指标是轮询来的，得让用户知道数据新不新、能不能停 -->
+    <div class="toolbar">
+      <span v-if="liveFailed" class="refresh-failed">
+        <el-icon><Icon icon="material-symbols:error-outline" /></el-icon>
+        {{ t('dashboardAdmin.refreshFailed') }}
+      </span>
+      <span v-else class="refresh-hint">{{ updatedText }}</span>
+      <el-switch
+        v-model="autoRefresh"
+        size="small"
+        :active-text="t('dashboardAdmin.autoRefresh')"
+      />
+      <el-button size="small" :icon="Refresh" :loading="liveLoading" @click="refreshAll">
+        {{ t('dashboardAdmin.refresh') }}
+      </el-button>
     </div>
-    <el-row :gutter="16" class="section-row">
-      <el-col v-for="item in statusCards" :key="item.id" :xs="24" :sm="12" :lg="6" class="metric-col">
-        <el-card shadow="hover" class="metric-card">
-          <div class="metric-body">
+
+    <!--
+      Bento 栅格：12 列，按信息权重分大小格。
+      业务概览占窄格，服务器状态占主格，入口导航 / 信息类占侧格，不再是一排等大的卡片。
+    -->
+    <section class="bento">
+      <!-- 业务概览：点卡片直达对应管理页 -->
+      <el-card
+        v-for="c in overviewCards"
+        :key="c.key"
+        shadow="hover"
+        class="tile tile--kpi stat-card"
+        @click="go(c.path)"
+      >
+        <div class="stat-body">
+          <el-icon class="stat-icon" :style="{ color: c.color, background: c.bg }">
+            <Icon :icon="c.icon" />
+          </el-icon>
+          <div class="stat-meta">
+            <div class="stat-value">{{ c.value }}</div>
+            <div class="stat-title">{{ c.title }}</div>
+          </div>
+        </div>
+      </el-card>
+
+      <!-- 服务器状态：主格，内部切 2×2，比四张孤立小卡更好读 -->
+      <el-card shadow="never" class="tile tile--main" v-loading="liveLoading && !liveReady">
+        <template #header>
+          <div class="card-header">
+            <span class="tile-title">{{ t('dashboardAdmin.serverStatus') }}</span>
+            <el-link
+              type="primary"
+              underline="never"
+              @click="go('/server-status/index?tab=monitor')"
+            >
+              {{ t('dashboardAdmin.viewDetails') }}
+            </el-link>
+          </div>
+        </template>
+        <div class="metric-grid">
+          <div v-for="item in statusCards" :key="item.id" class="metric-cell">
             <div class="metric-left">
               <div class="metric-header">
                 <el-icon :size="22" class="metric-icon" :style="{ color: item.color }">
@@ -57,210 +80,413 @@
                 :stroke-width="8"
                 :width="82"
               />
+              <!-- 近 5 分钟走势：复用同一批采样，不额外打接口 -->
+              <svg
+                v-if="item.spark.length > 1"
+                class="metric-spark"
+                viewBox="0 0 100 26"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <polyline
+                  :points="sparkPoints(item.spark)"
+                  fill="none"
+                  :stroke="item.color"
+                  stroke-width="1.6"
+                  stroke-linejoin="round"
+                />
+              </svg>
             </div>
           </div>
-        </el-card>
-      </el-col>
-    </el-row>
+        </div>
+      </el-card>
 
-    <!-- 服务器信息 / About Zap -->
-    <el-row :gutter="16" class="section-row">
-      <el-col :xs="24" :md="12" :lg="12">
-        <el-card shadow="hover" class="info-card" v-loading="loading">
-          <template #header>
-            <div class="card-header">
-              <span>{{ t('dashboardAdmin.serverInfo') }}</span>
-              <el-link type="primary" underline="never" @click="go('/server-status/index')">
-                {{ t('dashboardAdmin.viewDetails') }}
-              </el-link>
-            </div>
-          </template>
-          <el-descriptions :column="1" size="small" border>
-            <el-descriptions-item :label="t('dashboardAdmin.hostname')">
-              {{ overview.host_name || sysinfo.host_name || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.os')">
-              {{ overview.os_version || sysinfo.os_name_version || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.arch')">
-              {{ overview.arch || sysinfo.arch || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.cpu')">
-              {{ cpuModel }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.systemLoad')">
-              {{ loadAvgText }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.kernel')">
-              {{ kernelText }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.publicIp')">
-              {{ sysinfo.public_ip || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.uptime')">
-              {{ overview.uptime || sysinfo.uptime || '-' }}
-            </el-descriptions-item>
-          </el-descriptions>
-        </el-card>
-      </el-col>
+      <!--
+        快捷入口：侧边栏菜单本来就有这些页面，首页只留一组按职责分行的入口，
+        不再摆 8 张等大的卡片占一整行。
+      -->
+      <el-card shadow="never" class="tile tile--side">
+        <template #header>
+          <div class="card-header">
+            <span class="tile-title">{{ t('dashboardAdmin.shortcuts') }}</span>
+          </div>
+        </template>
+        <nav class="nav-groups">
+          <div v-for="group in navGroups" :key="group.title" class="nav-group">
+            <div class="nav-group-title">{{ group.title }}</div>
+            <RouterLink
+              v-for="entry in group.entries"
+              :key="entry.path"
+              :to="entry.path"
+              class="nav-entry"
+            >
+              <el-icon class="nav-entry-icon" :style="{ color: entry.color }">
+                <Icon :icon="entry.icon" />
+              </el-icon>
+              <span class="nav-entry-title">{{ entry.title }}</span>
+              <el-icon class="nav-entry-arrow">
+                <Icon icon="material-symbols:chevron-right-rounded" />
+              </el-icon>
+            </RouterLink>
+          </div>
+        </nav>
+      </el-card>
 
-<el-col :xs="24" :md="12" :lg="12">
-        <el-card shadow="hover" class="info-card" v-loading="loading">
-          <template #header>
-            <div class="card-header">
-              <span>{{ t('dashboardAdmin.aboutZap') }}</span>
-            </div>
-          </template>
-          <el-descriptions :column="1" size="small" border>
-            <el-descriptions-item :label="t('dashboardAdmin.version')">
-              {{ about.version || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.buildDate')">
-              {{ buildDateText }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.commit')">
-              {{ commitText }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.branch')">
-              {{ about.git_branch || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.rust')">
-              {{ rustText }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.target')">
-              {{ targetText }}
-            </el-descriptions-item>
-            <el-descriptions-item :label="t('dashboardAdmin.license')">
-              {{ about.license || '-' }}
-            </el-descriptions-item>
-          </el-descriptions>
-          <div class="about-actions">
-            <el-link type="primary" underline="never" @click="go('/system/about')">
-              {{ t('dashboardAdmin.docs') }}
-            </el-link>
-            <el-link type="primary" underline="never" @click="go('/dev/api-docs')">
-              {{ t('dashboardAdmin.apiDocs') }}
-            </el-link>
-            <el-link type="primary" underline="never" target="_blank" href="https://github.com/zapsh/zap">
-              Github
+      <!-- 磁盘使用 / 网络接口：资源类明细紧跟状态指标 -->
+      <el-card shadow="never" class="tile tile--major" v-loading="slowLoading && !slowReady">
+        <template #header>
+          <div class="card-header">
+            <span class="tile-title">{{ t('dashboardAdmin.diskUsage') }}</span>
+            <el-link type="primary" underline="never" @click="go('/server-status/index?tab=disk')">
+              {{ t('dashboardAdmin.viewDetails') }}
             </el-link>
           </div>
-        </el-card>
-      </el-col>
-    </el-row>
+        </template>
+        <el-table :data="diskUsage" size="small" :empty-text="t('dashboardAdmin.unknown')">
+          <el-table-column prop="mount_point" label="Mount" min-width="100" />
+          <el-table-column label="Usage" min-width="160">
+            <template #default="{ row }">
+              <el-progress :percentage="row.usage_pct" :color="diskColor(row.usage_pct)" />
+            </template>
+          </el-table-column>
+          <el-table-column prop="used" :label="t('dashboardAdmin.used')" min-width="90">
+            <template #default="{ row }">{{ formatBytes(row.used) }}</template>
+          </el-table-column>
+          <el-table-column prop="available" :label="t('dashboardAdmin.available')" min-width="90">
+            <template #default="{ row }">{{ formatBytes(row.available) }}</template>
+          </el-table-column>
+        </el-table>
+      </el-card>
 
-    <!-- dashboard.card 槽位：插件可以在这里放一张自己的卡片（没有插件时整块不显示） -->
-    <template v-if="dashPlugins.length">
-      <div class="section-title-row">
-        <span class="section-title">{{ t('dashboardAdmin.plugins') }}</span>
-      </div>
-      <el-row :gutter="16" class="section-row">
-        <el-col :span="24">
-          <el-card shadow="hover">
-            <PluginSlot ref="dashSlotRef" placement-slot="dashboard.card" hide-empty />
-          </el-card>
-        </el-col>
-      </el-row>
-    </template>
+      <el-card shadow="never" class="tile tile--minor" v-loading="slowLoading && !slowReady">
+        <template #header>
+          <div class="card-header">
+            <span class="tile-title">{{ t('dashboardAdmin.network') }}</span>
+            <el-link
+              type="primary"
+              underline="never"
+              @click="go('/server-status/index?tab=network')"
+            >
+              {{ t('dashboardAdmin.viewDetails') }}
+            </el-link>
+          </div>
+        </template>
+        <div class="net-rate">
+          <span>{{ t('dashboardAdmin.netRx') }} {{ rateText(netRate.rx) }}</span>
+          <span>{{ t('dashboardAdmin.netTx') }} {{ rateText(netRate.tx) }}</span>
+        </div>
+        <el-table :data="networks" size="small" :empty-text="t('dashboardAdmin.unknown')">
+          <el-table-column prop="interface_name" label="Interface" min-width="110" />
+          <el-table-column prop="ipaddrs" label="IP" min-width="160">
+            <template #default="{ row }">{{ row.ipaddrs.join(', ') || '-' }}</template>
+          </el-table-column>
+          <el-table-column prop="down" :label="`↓ ${t('dashboardAdmin.total')}`" min-width="110">
+            <template #default="{ row }">{{ formatBytes(row.down) }}</template>
+          </el-table-column>
+          <el-table-column prop="up" :label="`↑ ${t('dashboardAdmin.total')}`" min-width="110">
+            <template #default="{ row }">{{ formatBytes(row.up) }}</template>
+          </el-table-column>
+        </el-table>
+      </el-card>
 
-    <!-- 磁盘使用 / 网络接口：拆成两张独立卡片并排展示 -->
-    <el-row :gutter="16" class="section-row resource-row">
-      <el-col :xs="24" :md="12" :lg="12">
-        <el-card shadow="hover" class="info-card" v-loading="loading">
-          <template #header>
-            <div class="card-header">
-              <span>{{ t('dashboardAdmin.diskUsage') }}</span>
-              <el-link type="primary" underline="never" @click="go('/server-status/index?tab=disk')">
-                {{ t('dashboardAdmin.viewDetails') }}
-              </el-link>
-            </div>
-          </template>
-          <el-table :data="diskUsage" size="small" :empty-text="t('dashboardAdmin.unknown')">
-            <el-table-column prop="mount_point" label="Mount" min-width="100" />
-            <el-table-column label="Usage" min-width="160">
-              <template #default="{ row }">
-                <el-progress :percentage="row.usage_pct" :color="diskColor(row.usage_pct)" />
-              </template>
-            </el-table-column>
-            <el-table-column prop="used" :label="t('dashboardAdmin.used')" min-width="90">
-              <template #default="{ row }">{{ formatBytes(row.used) }}</template>
-            </el-table-column>
-            <el-table-column prop="available" :label="t('dashboardAdmin.available')" min-width="90">
-              <template #default="{ row }">{{ formatBytes(row.available) }}</template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-col>
-      <el-col :xs="24" :md="12" :lg="12">
-        <el-card shadow="hover" class="info-card" v-loading="loading">
-          <template #header>
-            <div class="card-header">
-              <span>{{ t('dashboardAdmin.network') }}</span>
-              <el-link type="primary" underline="never" @click="go('/server-status/index?tab=network')">
-                {{ t('dashboardAdmin.viewDetails') }}
-              </el-link>
-            </div>
-          </template>
-          <el-table :data="networks" size="small" :empty-text="t('dashboardAdmin.unknown')">
-            <el-table-column prop="interface_name" label="Interface" min-width="110" />
-            <el-table-column prop="ipaddrs" label="IP" min-width="160">
-              <template #default="{ row }">{{ row.ipaddrs.join(', ') || '-' }}</template>
-            </el-table-column>
-            <el-table-column prop="down" :label="`↓ ${t('dashboardAdmin.total')}`" min-width="110">
-              <template #default="{ row }">{{ formatBytes(row.down) }}</template>
-            </el-table-column>
-            <el-table-column prop="up" :label="`↑ ${t('dashboardAdmin.total')}`" min-width="110">
-              <template #default="{ row }">{{ formatBytes(row.up) }}</template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-col>
-    </el-row>
+      <!-- 服务器信息 / About Zap -->
+      <el-card shadow="never" class="tile tile--major" v-loading="staticLoading && !staticReady">
+        <template #header>
+          <div class="card-header">
+            <span class="tile-title">{{ t('dashboardAdmin.serverInfo') }}</span>
+            <el-link type="primary" underline="never" @click="go('/server-status/index')">
+              {{ t('dashboardAdmin.viewDetails') }}
+            </el-link>
+          </div>
+        </template>
+        <el-descriptions :column="1" size="small" border>
+          <el-descriptions-item :label="t('dashboardAdmin.hostname')">
+            {{ overview.host_name || sysinfo.host_name || '-' }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.os')">
+            {{ overview.os_version || sysinfo.os_name_version || '-' }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.arch')">
+            {{ overview.arch || sysinfo.arch || '-' }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.cpu')">
+            {{ cpuModel }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.systemLoad')">
+            {{ loadAvgText }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.kernel')">
+            {{ kernelText }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.publicIp')">
+            {{ sysinfo.public_ip || '-' }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.uptime')">
+            {{ live.uptime || overview.uptime || sysinfo.uptime || '-' }}
+          </el-descriptions-item>
+        </el-descriptions>
+      </el-card>
+
+      <el-card shadow="never" class="tile tile--minor" v-loading="staticLoading && !staticReady">
+        <template #header>
+          <div class="card-header">
+            <span class="tile-title">{{ t('dashboardAdmin.aboutZap') }}</span>
+          </div>
+        </template>
+        <el-descriptions :column="1" size="small" border>
+          <el-descriptions-item :label="t('dashboardAdmin.version')">
+            {{ about.version || '-' }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.buildDate')">
+            {{ buildDateText }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.commit')">
+            {{ commitText }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.branch')">
+            {{ about.git_branch || '-' }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.rust')">
+            {{ rustText }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.target')">
+            {{ targetText }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('dashboardAdmin.license')">
+            {{ about.license || '-' }}
+          </el-descriptions-item>
+        </el-descriptions>
+        <div class="about-actions">
+          <el-link type="primary" underline="never" @click="go('/system/about')">
+            {{ t('dashboardAdmin.docs') }}
+          </el-link>
+          <el-link type="primary" underline="never" @click="go('/dev/api-docs')">
+            {{ t('dashboardAdmin.apiDocs') }}
+          </el-link>
+          <el-link
+            type="primary"
+            underline="never"
+            target="_blank"
+            href="https://github.com/zapsh/zap"
+          >
+            Github
+          </el-link>
+        </div>
+      </el-card>
+      <!-- dashboard.card 槽位：插件可以在这里放一张自己的卡片（没有插件时整块不显示） -->
+      <el-card v-if="dashPlugins.length" shadow="never" class="tile tile--full">
+        <template #header>
+          <div class="card-header">
+            <span class="tile-title">{{ t('dashboardAdmin.plugins') }}</span>
+          </div>
+        </template>
+        <PluginSlot ref="dashSlotRef" placement-slot="dashboard.card" hide-empty />
+      </el-card>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Icon } from '@/icons'
+import { Icon, Refresh } from '@/icons'
 import PluginSlot from '@/components/PluginSlot.vue'
 import type { PluginInfo } from '@/api/plugin'
+import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
 // dashboard.card 槽位：拿插件清单决定要不要显示这一块
 const dashSlotRef = ref<InstanceType<typeof PluginSlot> | null>(null)
 const dashPlugins = computed<PluginInfo[]>(() => {
-  const list = (dashSlotRef.value as any)?.plugins
+  const list = (dashSlotRef.value as unknown as { plugins?: PluginInfo[] } | null)?.plugins
   return Array.isArray(list) ? list : []
 })
 import { formatBytes } from '@/utils/fmt'
 import { isArray } from '@/utils/validate'
-import { getSystemAbout, getSystemInfo, getSystemOverview } from '@/api/dashboard.ts'
+import {
+  getDashboardCounts,
+  getRTStatus,
+  getSystemAbout,
+  getSystemInfo,
+  getSystemOverview,
+} from '@/api/dashboard'
+import { getNodesOverview, type NodeSummary } from '@/api/node'
+
+interface DiskRow {
+  mount_point: string
+  total: number
+  used: number
+  available: number
+  usage_pct: number
+}
+
+interface NetRow {
+  interface_name: string
+  ipaddrs: string[]
+  down: number
+  up: number
+}
+
+interface StatPoint {
+  created_at: number
+  cpu_usage: number | null
+  memory_usage: number | null
+  loadavg_one: number | null
+}
+
+interface NetStatPoint {
+  name: string
+  created_at: number
+  received: number
+  transmitted: number
+}
 
 const { t } = useI18n()
 const router = useRouter()
 
-const loading = ref(true)
-const sysinfo: Record<string, any> = ref({})
-const overview: Record<string, any> = ref({})
-const about: Record<string, any> = ref({})
-const shortcuts = computed(() => [
-  { title: t('dashboardAdmin.sites'), path: '/site/index', icon: 'material-symbols:public', color: '#409eff' },
-  { title: t('dashboardAdmin.databases'), path: '/database/index', icon: 'material-symbols:database', color: '#67c23a' },
-  { title: t('dashboardAdmin.files'), path: '/files/index', icon: 'material-symbols:folder', color: '#e6a23c' },
-  // 用户管理与角色管理已合并为一页（/system/access 页内 nav pill 切换）：
-  // 旧路径 /system/users 已随菜单合并下架，点进去没有任何路由匹配，页面打不开。
+/** 硬件 / 版本等慢变量：进页面拉一次即可 */
+const sysinfo = ref<Record<string, any>>({})
+const about = ref<Record<string, any>>({})
+/** 磁盘、网络累计量、集群节点汇总：60s 一轮 */
+const overview = ref<Record<string, any>>({})
+const nodeSummary = ref<NodeSummary | null>(null)
+const counts = ref({ users: 0, sites: 0, databases: 0 })
+/** 首轮计数没回来前显示 '-'，避免把「还没取到」读成「真的是 0」 */
+const countsReady = ref(false)
+/** CPU / 内存 / 负载 / 网络速率 + 近 5 分钟采样：5s 一轮 */
+const live = ref<Record<string, any>>({})
+
+const staticLoading = ref(true)
+const slowLoading = ref(true)
+const liveLoading = ref(true)
+const liveFailed = ref(false)
+
+// 首轮到位后不再盖 loading：5s / 60s 轮询时整块转圈比数字跳动更干扰阅读
+const staticReady = ref(false)
+const slowReady = ref(false)
+const liveReady = ref(false)
+
+/**
+ * 快捷入口按职责分三组。左侧菜单本来就有这些页面，首页不再摆一排等大的卡片，
+ * 而是收进一张侧格卡片里，靠分组标题建立层级，视线一扫就能定位。
+ */
+const navGroups = computed(() => [
   {
-    title: t('dashboardAdmin.users'),
-    path: '/system/access?tab=users',
-    icon: 'material-symbols:person',
-    color: '#9254de',
+    title: t('dashboardAdmin.groupContent'),
+    entries: [
+      {
+        title: t('dashboardAdmin.sites'),
+        path: '/site/index',
+        icon: 'material-symbols:public',
+        color: '#409eff',
+      },
+      {
+        title: t('dashboardAdmin.databases'),
+        path: '/database/index',
+        icon: 'material-symbols:database',
+        color: '#67c23a',
+      },
+      {
+        title: t('dashboardAdmin.files'),
+        path: '/files/index',
+        icon: 'material-symbols:folder',
+        color: '#e6a23c',
+      },
+    ],
   },
-  { title: t('dashboardAdmin.settings'), path: '/system/zap-config', icon: 'material-symbols:settings', color: '#606266' },
-  { title: t('dashboardAdmin.serverStatusPage'), path: '/server-status/index', icon: 'material-symbols:monitoring', color: '#f56c6c' },
-  { title: t('dashboardAdmin.terminal'), path: '/terminal/index', icon: 'material-symbols:monitor', color: '#13c2c2' },
-  { title: 'SSL/TLS', path: '/ssl-tls/certs', icon: 'material-symbols:lock', color: '#eb2f96' },
+  {
+    title: t('dashboardAdmin.groupSecurity'),
+    entries: [
+      // 用户管理与角色管理已合并为一页（/system/access 页内 nav pill 切换）：
+      // 旧路径 /system/users 已随菜单合并下架，点进去没有任何路由匹配，页面打不开。
+      {
+        title: t('dashboardAdmin.users'),
+        path: '/system/access?tab=users',
+        icon: 'material-symbols:person',
+        color: '#9254de',
+      },
+      {
+        title: 'SSL/TLS',
+        path: '/ssl-tls/certs',
+        icon: 'material-symbols:lock',
+        color: '#eb2f96',
+      },
+      {
+        title: t('dashboardAdmin.terminal'),
+        path: '/terminal/index',
+        icon: 'material-symbols:terminal',
+        color: '#13c2c2',
+      },
+    ],
+  },
+  {
+    title: t('dashboardAdmin.groupOps'),
+    entries: [
+      {
+        title: t('dashboardAdmin.settings'),
+        path: '/system/zap-config',
+        icon: 'material-symbols:settings',
+        color: '#606266',
+      },
+      {
+        title: t('dashboardAdmin.serverStatusPage'),
+        path: '/server-status/index',
+        icon: 'material-symbols:monitoring',
+        color: '#f56c6c',
+      },
+      {
+        title: t('dashboardAdmin.clusterMonitor'),
+        path: '/cluster/monitor',
+        icon: 'material-symbols:dns',
+        color: '#2f54eb',
+      },
+    ],
+  },
 ])
+
+const overviewCards = computed(() => {
+  const nodes = nodeSummary.value
+  const num = (v: number) => (countsReady.value ? String(v) : '-')
+  return [
+    {
+      key: 'users',
+      title: t('dashboardAdmin.users'),
+      value: num(counts.value.users),
+      icon: 'material-symbols:group',
+      color: '#9254de',
+      bg: '#f9f0ff',
+      path: '/system/access?tab=users',
+    },
+    {
+      key: 'sites',
+      title: t('dashboardAdmin.sites'),
+      value: num(counts.value.sites),
+      icon: 'material-symbols:public',
+      color: '#409eff',
+      bg: '#ecf5ff',
+      path: '/site/index',
+    },
+    {
+      key: 'databases',
+      title: t('dashboardAdmin.databases'),
+      value: num(counts.value.databases),
+      icon: 'material-symbols:database',
+      color: '#67c23a',
+      bg: '#f0f9eb',
+      path: '/database/index',
+    },
+    {
+      key: 'nodes',
+      // 没纳管节点时显示 '-'，点进去就是集群大屏
+      title: t('dashboardAdmin.clusterNodes'),
+      value: nodes && nodes.total ? `${nodes.online}/${nodes.total}` : '-',
+      icon: 'material-symbols:dns',
+      color: '#e6a23c',
+      bg: '#fdf6ec',
+      path: '/cluster/monitor',
+    },
+  ]
+})
 
 /** 构建信息缺失时 vergen 会返回 unknown，统一不展示内部占位串 */
 function meta(value: any) {
@@ -303,56 +529,130 @@ const cpuModel = computed(() => {
   return cores ? `${model} (${cores} ${t('dashboardAdmin.cores')})` : model
 })
 
+const cpuCores = computed(() =>
+  Number(live.value.cpu_num ?? sysinfo.value.cpu_num ?? overview.value.cpu?.logical_cores ?? 1),
+)
+
+/** 负载三个值：实时接口优先，退回系统信息 / 概览 */
+function loadValues() {
+  const pick = (key: string) =>
+    Number(live.value[key] ?? sysinfo.value[key] ?? overview.value.cpu?.[key] ?? 0)
+  return { one: pick('loadavg_one'), five: pick('loadavg_five'), fifteen: pick('loadavg_fifteen') }
+}
+
+/** 负载百分比按核数归一：4 核跑到 4.0 才算 100% */
 const loadAvgPct = computed(() => {
-  const one = Number(sysinfo.value.loadavg_one ?? overview.value.cpu?.loadavg_one ?? 0)
-  const cores = Number(sysinfo.value.cpu_num ?? overview.value.cpu?.logical_cores ?? 1)
-  return cores ? parseFloat(((one / cores) * 100).toFixed(2)) : 0
+  const one = loadValues().one
+  return cpuCores.value ? parseFloat(((one / cpuCores.value) * 100).toFixed(2)) : 0
 })
 
 const loadAvgText = computed(() => {
-  const cpu = overview.value.cpu || {}
-  const one = Number(sysinfo.value.loadavg_one ?? cpu.loadavg_one ?? 0)
-  const five = Number(sysinfo.value.loadavg_five ?? cpu.loadavg_five ?? 0)
-  const fifteen = Number(sysinfo.value.loadavg_fifteen ?? cpu.loadavg_fifteen ?? 0)
+  const { one, five, fifteen } = loadValues()
   if (!one && !five && !fifteen) return '-'
   return `${one.toFixed(2)} / ${five.toFixed(2)} / ${fifteen.toFixed(2)}`
 })
 
-const kernelText = computed(() => overview.value.kernel_version || sysinfo.value.kernel_version || '-')
+const kernelText = computed(
+  () => overview.value.kernel_version || sysinfo.value.kernel_version || '-',
+)
 
-const cpuUsage = computed(() => parseFloat((sysinfo.value.cpu_usage ?? overview.value.cpu?.usage ?? 0).toFixed(2)))
+const cpuUsage = computed(() => {
+  const raw = live.value.cpu_usage ?? sysinfo.value.cpu_usage ?? overview.value.cpu?.usage ?? 0
+  return Number(Number(raw).toFixed(2))
+})
+
+const memoryTotal = computed(() =>
+  Number(
+    live.value.memory_total_b ??
+      sysinfo.value.memory_total_b ??
+      overview.value.memory_usage?.total ??
+      0,
+  ),
+)
+
+const memoryAvailable = computed(() =>
+  Number(
+    live.value.available_memory_b ??
+      sysinfo.value.available_memory_b ??
+      overview.value.memory_usage?.available ??
+      0,
+  ),
+)
 
 const memoryPct = computed(() => {
-  const total = Number(sysinfo.value.memory_total_b ?? overview.value.memory_usage?.total ?? 0)
-  const available = Number(sysinfo.value.available_memory_b ?? overview.value.memory_usage?.available ?? 0)
-  if (!total) return 0
-  return parseFloat((((total - available) / total) * 100).toFixed(2))
+  if (!memoryTotal.value) return 0
+  return parseFloat(
+    (((memoryTotal.value - memoryAvailable.value) / memoryTotal.value) * 100).toFixed(2),
+  )
 })
 
-const diskRootPct = computed(() => {
-  const root = diskUsage.value.find((d: any) => d.mount_point === '/')
-  return root ? root.usage_pct : 0
+const diskUsage = computed<DiskRow[]>(() => {
+  const list = overview.value.disk_usage || sysinfo.value.disk_info || []
+  return isArray(list) ? (list as DiskRow[]) : []
 })
 
-const usedMemoryText = computed(() => {
-  const total = Number(sysinfo.value.memory_total_b ?? overview.value.memory_usage?.total ?? 0)
-  const available = Number(sysinfo.value.available_memory_b ?? overview.value.memory_usage?.available ?? 0)
-  return total ? `${formatBytes(total - available)} / ${formatBytes(total)}` : '-'
+/** 根分区只查一次，三处展示共用 */
+const rootDisk = computed(() => diskUsage.value.find((d) => d.mount_point === '/'))
+
+const diskRootPct = computed(() => rootDisk.value?.usage_pct ?? 0)
+
+const systemStats = computed<StatPoint[]>(() => {
+  const list = live.value.system_stats
+  return isArray(list) ? (list as StatPoint[]) : []
 })
 
-const diskRootText = computed(() => {
-  const root = diskUsage.value.find((d: any) => d.mount_point === '/')
-  return root ? `${formatBytes(root.used)} / ${formatBytes(root.total)}` : '-'
+const netStats = computed<NetStatPoint[]>(() => {
+  const list = live.value.network_stats
+  return isArray(list) ? (list as NetStatPoint[]) : []
 })
 
-const rootAvailable = computed(() => {
-  const root = diskUsage.value.find((d: any) => d.mount_point === '/')
-  return root ? root.available : 0
+/**
+ * 实时网络速率：节点侧每 10s 记一次各网卡增量，取最后一个时间桶求和折算成 B/s。
+ */
+const netRate = computed(() => {
+  const points = netStats.value
+  if (!points.length) return { rx: 0, tx: 0 }
+  const lastTs = points.reduce((m, p) => (p.created_at > m ? p.created_at : m), 0)
+  const seen = new Set<string>()
+  let rx = 0
+  let tx = 0
+  for (let i = points.length - 1; i >= 0; i--) {
+    const p = points[i]
+    if (p.created_at !== lastTs || seen.has(p.name)) continue
+    seen.add(p.name)
+    rx += Number(p.received) || 0
+    tx += Number(p.transmitted) || 0
+  }
+  return { rx: rx / 10, tx: tx / 10 }
 })
+
+function rateText(v: number): string {
+  if (!v || v < 1) return '0 B/s'
+  if (v < 1024) return `${v.toFixed(0)} B/s`
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB/s`
+  return `${(v / 1024 / 1024).toFixed(1)} MB/s`
+}
+
+/** 折线点：把任意量纲的序列归一到 100×26 视图框，只表达趋势不标刻度 */
+function sparkPoints(series: number[]): string {
+  const max = Math.max(...series)
+  const min = Math.min(...series)
+  const step = series.length > 1 ? 100 / (series.length - 1) : 100
+  // 全程无波动时贴中线画平线，否则压在最底边看着像「归零」
+  if (max === min) {
+    return series.map((_, i) => `${(i * step).toFixed(1)},13`).join(' ')
+  }
+  return series
+    .map((v, i) => `${(i * step).toFixed(1)},${(24 - ((v - min) / (max - min)) * 22).toFixed(1)}`)
+    .join(' ')
+}
+
+function sparkOf(pick: (p: StatPoint) => number | null): number[] {
+  return systemStats.value.map((p) => Number(pick(p) ?? 0))
+}
 
 const statusCards = computed(() => {
-  const cores = Number(sysinfo.value.cpu_num ?? overview.value.cpu?.logical_cores ?? 0)
-  const load1m = Number(sysinfo.value.loadavg_one ?? overview.value.cpu?.loadavg_one ?? 0).toFixed(2)
+  const load1m = loadValues().one.toFixed(2)
   return [
     {
       id: 'load',
@@ -360,8 +660,9 @@ const statusCards = computed(() => {
       title: t('dashboardAdmin.systemLoad'),
       value: loadAvgPct.value,
       color: '#e6a23c',
+      spark: sparkOf((p) => p.loadavg_one),
       desc: [
-        { label: t('dashboardAdmin.cores'), value: cores ? String(cores) : '-' },
+        { label: t('dashboardAdmin.cores'), value: cpuCores.value ? String(cpuCores.value) : '-' },
         { label: t('systemMonitor.load1m'), value: load1m },
       ],
     },
@@ -371,8 +672,9 @@ const statusCards = computed(() => {
       title: 'CPU',
       value: cpuUsage.value,
       color: '#409eff',
+      spark: sparkOf((p) => p.cpu_usage),
       desc: [
-        { label: t('dashboardAdmin.cores'), value: cores ? String(cores) : '-' },
+        { label: t('dashboardAdmin.cores'), value: cpuCores.value ? String(cpuCores.value) : '-' },
         { label: t('dashboardAdmin.usage'), value: `${cpuUsage.value}%` },
       ],
     },
@@ -382,9 +684,15 @@ const statusCards = computed(() => {
       title: t('dashboardAdmin.memory'),
       value: memoryPct.value,
       color: '#67c23a',
+      spark: sparkOf((p) => p.memory_usage),
       desc: [
-        { label: t('dashboardAdmin.used'), value: usedMemoryText.value },
-        { label: t('dashboardAdmin.available'), value: formatBytes(sysinfo.value.available_memory_b ?? overview.value.memory_usage?.available ?? 0) },
+        {
+          label: t('dashboardAdmin.used'),
+          value: memoryTotal.value
+            ? `${formatBytes(memoryTotal.value - memoryAvailable.value)} / ${formatBytes(memoryTotal.value)}`
+            : '-',
+        },
+        { label: t('dashboardAdmin.available'), value: formatBytes(memoryAvailable.value) },
       ],
     },
     {
@@ -393,22 +701,27 @@ const statusCards = computed(() => {
       title: t('dashboardAdmin.diskRoot'),
       value: diskRootPct.value,
       color: '#f56c6c',
+      // 磁盘没有历史采样表，留空不画折线
+      spark: [] as number[],
       desc: [
-        { label: t('dashboardAdmin.used'), value: diskRootText.value },
-        { label: t('dashboardAdmin.available'), value: formatBytes(rootAvailable.value) },
+        {
+          label: t('dashboardAdmin.used'),
+          value: rootDisk.value
+            ? `${formatBytes(rootDisk.value.used)} / ${formatBytes(rootDisk.value.total)}`
+            : '-',
+        },
+        {
+          label: t('dashboardAdmin.available'),
+          value: formatBytes(rootDisk.value?.available ?? 0),
+        },
       ],
     },
   ]
 })
 
-const diskUsage = computed(() => {
-  const list = overview.value.disk_usage || sysinfo.value.disk_info || []
-  return isArray(list) ? list : []
-})
-
-const networks = computed(() => {
+const networks = computed<NetRow[]>(() => {
   const list = overview.value.networks || []
-  return isArray(list) ? list : []
+  return isArray(list) ? (list as NetRow[]) : []
 })
 
 function go(path: string) {
@@ -421,23 +734,62 @@ function diskColor(pct: number) {
   return '#67c23a'
 }
 
-async function loadStaticData() {
+/** 实时指标：5s 一轮，只读主控已有的采样表 */
+async function loadLive() {
+  liveLoading.value = true
   try {
-    const [infoResp, overviewResp, aboutResp] = await Promise.all([
-      getSystemInfo(),
-      getSystemOverview(),
-      getSystemAbout(),
-    ])
-    if (infoResp.code === 0) sysinfo.value = infoResp.data || {}
-    if (overviewResp.code === 0) overview.value = overviewResp.data || {}
-    if (aboutResp.code === 0) about.value = aboutResp.data || {}
+    const [status, cnt] = await Promise.all([getRTStatus({ range: 'live' }), getDashboardCounts()])
+    if (status.code === 0) live.value = status.data || {}
+    if (cnt.code === 0 && cnt.data) {
+      counts.value = cnt.data
+      countsReady.value = true
+    }
+    liveFailed.value = status.code !== 0
+  } catch {
+    // 保留上一轮数据，只把「刷新失败」标出来，别把整屏指标清零
+    liveFailed.value = true
   } finally {
-    loading.value = false
+    liveLoading.value = false
+    liveReady.value = true
   }
 }
 
+/** 慢变量：磁盘 / 网络累计 / 集群节点汇总，60s 一轮 */
+async function loadSlow() {
+  slowLoading.value = true
+  const [overviewResp, nodesResp] = await Promise.allSettled([
+    getSystemOverview(),
+    getNodesOverview(),
+  ])
+  if (overviewResp.status === 'fulfilled' && overviewResp.value.code === 0)
+    overview.value = overviewResp.value.data || {}
+  if (nodesResp.status === 'fulfilled' && nodesResp.value.code === 0)
+    nodeSummary.value = nodesResp.value.data?.summary ?? null
+  slowLoading.value = false
+  slowReady.value = true
+}
+
+async function refreshAll() {
+  await Promise.all([loadLive(), loadSlow()])
+}
+
+const { enabled: autoRefresh, lastUpdated } = useAutoRefresh(loadLive, 5)
+useAutoRefresh(loadSlow, 60)
+
+const updatedText = computed(() =>
+  lastUpdated.value
+    ? t('dashboardAdmin.lastUpdated', { time: new Date(lastUpdated.value).toLocaleTimeString() })
+    : t('dashboardAdmin.loading'),
+)
+
 onMounted(async () => {
-  await loadStaticData()
+  const [infoResp, aboutResp] = await Promise.allSettled([getSystemInfo(), getSystemAbout()])
+  if (infoResp.status === 'fulfilled' && infoResp.value.code === 0)
+    sysinfo.value = infoResp.value.data || {}
+  if (aboutResp.status === 'fulfilled' && aboutResp.value.code === 0)
+    about.value = aboutResp.value.data || {}
+  staticLoading.value = false
+  staticReady.value = true
 })
 </script>
 
@@ -446,45 +798,180 @@ onMounted(async () => {
   padding-bottom: 24px;
 }
 
-.shortcut-row {
-  margin-bottom: 16px;
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-bottom: 12px;
 }
 
-.shortcut-col {
-  margin-bottom: 16px;
+.refresh-hint {
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--el-text-color-secondary);
 }
 
-.shortcut-card {
+.refresh-failed {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--el-color-danger);
+}
+
+/* 12 列 bento：窄屏单列，宽屏按信息权重分格 */
+.bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.tile {
+  grid-column: span 12;
+  border-radius: 10px;
+}
+
+.tile--kpi {
+  grid-column: span 6;
+}
+
+@media (min-width: 992px) {
+  .tile--kpi {
+    grid-column: span 3;
+  }
+
+  /* 状态指标吃主格，入口导航吃侧格 */
+  .tile--main {
+    grid-column: span 8;
+  }
+
+  .tile--side {
+    grid-column: span 4;
+  }
+}
+
+@media (min-width: 1200px) {
+  /* 明细类按 7:5 错落，避免满屏等大方块 */
+  .tile--major {
+    grid-column: span 7;
+  }
+
+  .tile--minor {
+    grid-column: span 5;
+  }
+}
+
+.tile--full {
+  grid-column: span 12;
+}
+
+.tile :deep(.el-card__body) {
+  padding: 14px 16px;
+}
+
+.tile-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.stat-card {
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06) !important;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.shortcut-card:hover {
+.stat-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
-.shortcut-body {
+.stat-card :deep(.el-card__body) {
+  padding: 12px 16px;
+}
+
+.stat-body {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 4px 0;
-  /* 允许文本侧收缩，标题过长时省略而不是把卡片撑折行 */
-  min-width: 0;
 }
 
-.shortcut-icon {
+.stat-icon {
+  font-size: 22px;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.stat-value {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-title {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+/* 入口分组：窄屏一组一行，宽屏自动并排，行内只留图标 + 名称 + 箭头 */
+.nav-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 16px;
+}
+
+.nav-group + .nav-group {
+  border-top: 1px solid var(--el-border-color-lighter);
+  padding-top: 12px;
+}
+
+@media (min-width: 992px) {
+  .nav-group + .nav-group {
+    border-top: none;
+    padding-top: 0;
+  }
+}
+
+.nav-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 6px;
+}
+
+.nav-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  /* 入口是路由跳转，用链接语义保留中键新开 / 键盘可达 */
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.nav-entry:hover {
+  background: var(--el-fill-color-light);
+}
+
+.nav-entry-icon {
   flex: none;
+  font-size: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.shortcut-title {
+.nav-entry-title {
   flex: 1;
   min-width: 0;
   font-size: 14px;
-  font-weight: 500;
   color: var(--el-text-color-primary);
   /* 标题永不折行：放不下省略号收尾，避免「服务器状/态」式难看换行 */
   white-space: nowrap;
@@ -492,8 +979,16 @@ onMounted(async () => {
   text-overflow: ellipsis;
 }
 
-.section-row {
-  margin-bottom: 16px;
+.nav-entry-arrow {
+  flex: none;
+  font-size: 16px;
+  color: var(--el-text-color-placeholder);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.nav-entry:hover .nav-entry-arrow {
+  opacity: 1;
 }
 
 .card-header {
@@ -509,10 +1004,6 @@ onMounted(async () => {
   color: var(--el-text-color-secondary);
 }
 
-.info-card :deep(.el-card__body) {
-  padding: 12px;
-}
-
 .about-actions {
   display: flex;
   gap: 16px;
@@ -521,48 +1012,28 @@ onMounted(async () => {
   border-top: 1px solid var(--el-border-color-lighter);
 }
 
-.resource-row {
-  display: flex;
-  flex-wrap: wrap;
+/* 主格内部固定 2×2：比一排四张小卡更好读，窄屏退回单列 */
+.metric-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
 }
 
-.resource-row > .el-col {
-  display: flex;
+@media (min-width: 576px) {
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.resource-row .info-card {
-  flex: 1;
-  width: 100%;
-}
-
-.section-title-row {
+.metric-cell {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin: 0 2px 12px;
-}
-
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.metric-col {
-  margin-bottom: 16px;
-}
-
-.metric-card {
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--el-border-color-lighter);
   border-radius: 10px;
-  transition: box-shadow 0.2s ease;
-}
-
-.metric-card:hover {
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
-}
-
-.metric-card :deep(.el-card__body) {
-  padding: 14px 16px;
+  background: var(--el-fill-color-lighter);
 }
 
 .metric-body {
@@ -624,5 +1095,25 @@ onMounted(async () => {
 
 .metric-right {
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 迷你走势线：贴在仪表盘下方，只表趋势不表刻度 */
+.metric-spark {
+  width: 76px;
+  height: 20px;
+  opacity: 0.75;
+}
+
+.net-rate {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  font-variant-numeric: tabular-nums;
 }
 </style>
