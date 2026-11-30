@@ -11,6 +11,7 @@
 //!
 //! GET /api/dashboard/traffic?days=30 —— 归属范围内各站点按天流量合并，供首页走势图。
 //! GET /api/dashboard/sites?limit=6 —— 首页「我的站点」轻量列表（名字 / 状态 / 主域名 / 用量）。
+//! GET /api/dashboard/customers?limit=6 —— 经销商首页「客户概览」轻量列表。
 //!
 //! 所有计数「取不到就按 0」：首页是聚合视图，任一子统计失败都不该让整页报错。
 
@@ -377,6 +378,71 @@ pub async fn traffic(claims: ValidatedClaims, Query(q): Query<TrafficQuery>) -> 
     })))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CustomersQuery {
+    /// 返回条数，默认 6，上限 50
+    #[serde(default = "default_customer_limit")]
+    pub limit: i64,
+}
+
+fn default_customer_limit() -> i64 {
+    6
+}
+
+/// 客户摘要行：id / 用户名 / 昵称 / status / 套餐名 / 磁盘 / 最后登录 / 创建时间
+type CustomerRow = (i64, String, String, i64, String, i64, i64, i64);
+
+/// 经销商首页「客户概览」的轻量查询。
+///
+/// 不复用 `/system/user/list`：那个接口没有分页，`SELECT *` 每行还要带上权限数组、
+/// 套餐映射和该客户名下全部站点，首页只要 6 行的 5 个字段。
+/// 归属口径与 `/dashboard/counts` 的客户数、客户管理页完全一致：都只按 `owner_id`
+/// 收敛（成员账号同样算在内），所以卡片数字和这张表对得上。
+async fn customer_rows(pool: &sqlx::SqlitePool, owner: i64, limit: i64) -> Vec<CustomerRow> {
+    sqlx::query_as::<_, CustomerRow>(
+        "SELECT u.id, u.username, COALESCE(u.nickname, ''), COALESCE(u.status, 0), \
+         COALESCE(p.name, ''), COALESCE(u.disk_used_bytes, 0), \
+         COALESCE(u.last_login_time, 0), COALESCE(u.created_at, 0) \
+         FROM user u LEFT JOIN packages p ON p.id = u.package_id \
+         WHERE u.owner_id = ? ORDER BY u.id DESC LIMIT ?",
+    )
+    .bind(owner)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
+
+/// 名下客户摘要（默认前 6 条，按创建顺序倒序）
+pub async fn customers(claims: ValidatedClaims, Query(q): Query<CustomersQuery>) -> ZapJsonResult {
+    let limit = q.limit.clamp(1, 50);
+    let pool = get_db_pool().await;
+    let rows = customer_rows(pool, claims.id as i64, limit).await;
+
+    let items: Vec<_> = rows
+        .iter()
+        .map(
+            |(id, username, nickname, status, package, disk, last_login, created)| {
+                json!({
+                    "id": id,
+                    "username": username,
+                    "nickname": nickname,
+                    "status": status,
+                    "package_name": package,
+                    "disk_used_bytes": disk,
+                    "last_login_time": last_login,
+                    "created_at": created,
+                })
+            },
+        )
+        .collect();
+    Ok(Json(json!({
+        "code": 0,
+        "message": "OK",
+        "data": { "items": items }
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,7 +460,11 @@ mod tests {
             .await
             .unwrap();
         for ddl in [
-            "CREATE TABLE user (id INTEGER PRIMARY KEY, owner_id INTEGER DEFAULT 0, user_kind INTEGER DEFAULT 0)",
+            "CREATE TABLE user (id INTEGER PRIMARY KEY, owner_id INTEGER DEFAULT 0, \
+             user_kind INTEGER DEFAULT 0, username TEXT, nickname TEXT, status INTEGER DEFAULT 1, \
+             package_id INTEGER DEFAULT 0, disk_used_bytes INTEGER DEFAULT 0, \
+             last_login_time INTEGER DEFAULT 0, created_at INTEGER DEFAULT 0)",
+            "CREATE TABLE packages (id INTEGER PRIMARY KEY, name TEXT)",
             "CREATE TABLE site (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, status INTEGER, \
              deleted INTEGER DEFAULT 0, run_state TEXT, traffic_month_bytes INTEGER DEFAULT 0, \
              disk_used_bytes INTEGER DEFAULT 0, created_at INTEGER DEFAULT 0)",
@@ -412,8 +482,16 @@ mod tests {
         let valid = NOW + 365 * DAY;
         let unparsed = 0;
         let rows: Vec<String> = vec![
-            "INSERT INTO user (id, owner_id, user_kind) VALUES (10, 0, 0), (11, 10, 1), (99, 0, 0)"
+            // 10 站长本人 / 11 其成员 / 12·13 其客户 / 99 越权（不挂任何人名下）
+            "INSERT INTO user (id, owner_id, user_kind, username, nickname, status, package_id, \
+             disk_used_bytes, last_login_time, created_at) VALUES \
+             (10, 0, 0, 'owner', '站长', 1, 1, 10, 10, 8), \
+             (11, 10, 1, 'member', '成员', 1, 1, 100, 1000, 6), \
+             (12, 10, 0, 'cust-b', '客户B', 1, 2, 200, 2000, 7), \
+             (13, 10, 0, 'cust-c', NULL, -1, 0, NULL, NULL, 9), \
+             (99, 0, 0, 'other', '路人', 1, 0, 0, 0, 1)"
                 .to_string(),
+            "INSERT INTO packages (id, name) VALUES (1, '基础版'), (2, '进阶版')".to_string(),
             "INSERT INTO site (id, user_id, name, status, deleted, run_state, traffic_month_bytes, disk_used_bytes, created_at) \
              VALUES (1, 10, 'a.com', 1, 0, 'running', 100, 1000, 5), \
                     (2, 11, 'b.com', 0, 0, 'stopped', 50, 500, 4), \
@@ -509,5 +587,32 @@ mod tests {
         assert_eq!(rows[0].4, "b.com");
         // 主域名取最早绑定的一条，不是第二个 www.
         assert_eq!(rows[1].4, "a.com");
+    }
+
+    #[tokio::test]
+    async fn customer_rows_scope_by_owner_and_normalize_nulls() {
+        let pool = fixture_pool().await;
+        let rows = customer_rows(&pool, 10, 6).await;
+        // 与 /dashboard/counts 的客户数同口径：成员同样算名下，按 id 倒序
+        let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(ids, vec![13, 12, 11]);
+        // NULL 昵称 / 未绑套餐 / 未采集磁盘与登录时间都归一成空值，前端不必再判 null
+        assert_eq!(
+            rows[0],
+            (
+                13,
+                "cust-c".to_string(),
+                String::new(),
+                -1,
+                String::new(),
+                0,
+                0,
+                9
+            )
+        );
+        assert_eq!(rows[1].4, "进阶版");
+        // limit 生效，且别人的客户不会串进来
+        assert_eq!(customer_rows(&pool, 10, 2).await.len(), 2);
+        assert!(customer_rows(&pool, 99, 6).await.is_empty());
     }
 }

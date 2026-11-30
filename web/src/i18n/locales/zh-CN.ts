@@ -3603,6 +3603,7 @@ export default {
     refreshFailed: '部分数据刷新失败',
     attention: '需要处理',
     attentionOk: '一切正常，暂无待办',
+    attentionUnknown: '部分数据未取到，暂时判断不了',
     sslExpired: '{n} 张证书已过期',
     sslExpiring: '{n} 张证书即将到期',
     sslOk: '证书均在有效期内',
@@ -3663,6 +3664,12 @@ export default {
     itemAllocation: '资源分配',
     manageCustomers: '客户管理',
     customerCap: '名下客户 {used} / 上限 {max}（达上限后将无法继续创建）',
+    customerCapReached: '已达上限，需要先在套餐里调整',
+    customerFailed: '客户列表加载失败，点右上角刷新重试',
+    capLeft: '还能再建 {n} 个',
+    sitesAllRunning: '{n} 个全部在运行',
+    sitesStopped: '{n} 个站点已停止',
+    dbsIncludeCustomers: '含名下客户',
   },
 
   /** 开发者 - API Token */

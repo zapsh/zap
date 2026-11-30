@@ -276,9 +276,7 @@
         </div>
         <div v-else class="all-good">
           <el-icon class="all-good-icon"><Icon icon="material-symbols:check-circle" /></el-icon>
-          <span>{{
-            dataReady ? t('dashboardCpanel.attentionOk') : t('dashboardCpanel.loading')
-          }}</span>
+          <span>{{ alertFooter }}</span>
         </div>
       </el-card>
 
@@ -854,6 +852,16 @@ const dataLoading = ref(false)
 const dataReady = ref(false)
 const refreshing = ref(false)
 
+/**
+ * 风险清单为空时的落款。计数或配额没取到时不能说「一切正常」——
+ * 那等于把接口故障翻译成好消息。
+ */
+const alertFooter = computed(() => {
+  if (!dataReady.value) return t('dashboardCpanel.loading')
+  if (failed.value.counts || failed.value.account) return t('dashboardCpanel.attentionUnknown')
+  return t('dashboardCpanel.attentionOk')
+})
+
 async function loadData() {
   dataLoading.value = true
   const tasks: Array<[SourceKey, () => Promise<unknown>]> = [
@@ -1342,7 +1350,9 @@ const updatedText = computed(() =>
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.nav-entry:hover .nav-entry-arrow {
+.nav-entry:hover .nav-entry-arrow,
+/* 风险条目用的也是这个箭头，漏写选择器会一直 opacity:0 看不见 */
+.alert-entry:hover .nav-entry-arrow {
   opacity: 1;
 }
 

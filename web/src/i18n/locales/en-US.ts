@@ -3687,6 +3687,7 @@ const enUS: Messages = {
     refreshFailed: 'Some data failed to refresh',
     attention: 'Needs attention',
     attentionOk: 'All clear, nothing to do',
+    attentionUnknown: 'Some data failed to load, cannot tell yet',
     sslExpired: '{n} cert(s) expired',
     sslExpiring: '{n} cert(s) expiring soon',
     sslOk: 'All certs are valid',
@@ -3747,6 +3748,12 @@ const enUS: Messages = {
     itemAllocation: 'Allocation',
     manageCustomers: 'Manage Customers',
     customerCap: 'Customers {used} / limit {max} (creation blocked at limit)',
+    customerCapReached: 'Limit reached — raise it on the package first',
+    customerFailed: 'Failed to load customers, refresh to retry',
+    capLeft: '{n} more can be created',
+    sitesAllRunning: 'All {n} running',
+    sitesStopped: '{n} site(s) stopped',
+    dbsIncludeCustomers: 'incl. customers',
   },
 
   /** Developer - API tokens */

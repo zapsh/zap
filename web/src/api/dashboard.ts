@@ -102,6 +102,31 @@ export function getDashboardSites(limit = 6) {
   })
 }
 
+/**
+ * 经销商首页「客户概览」行。
+ *
+ * 同样刻意不复用 `/system/user/list`：那个接口没有分页，每行还带权限数组和该客户
+ * 名下全部站点，首页只要 6 行。归属口径与 `/dashboard/counts` 的客户数一致。
+ */
+export interface DashboardCustomer {
+  id: number
+  username: string
+  nickname: string
+  status: number
+  /** 未绑定套餐时为空串 */
+  package_name: string
+  disk_used_bytes: number
+  last_login_time: number
+  created_at: number
+}
+
+/** 名下客户摘要（默认前 6 条，按创建顺序倒序） */
+export function getDashboardCustomers(limit = 6) {
+  return http.get<ApiResponse<{ items: DashboardCustomer[] }>>('/dashboard/customers', {
+    params: { limit },
+  })
+}
+
 /** 流量走势单个采样点（day 为 YYYYMMDD） */
 export interface TrafficPoint {
   day: string

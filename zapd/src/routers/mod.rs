@@ -304,6 +304,8 @@ fn api_routers() -> Router {
         .route("/dashboard/traffic", get(dashboard::traffic))
         // 仪表盘「我的站点」轻量列表
         .route("/dashboard/sites", get(dashboard::sites))
+        // 仪表盘「客户概览」轻量列表（经销商）
+        .route("/dashboard/customers", get(dashboard::customers))
         // 集群（受管节点注册 + 跨节点监控）
         .route("/node/list", get(node::list))
         .route("/node/add", post(node::add))

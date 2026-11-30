@@ -633,7 +633,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Plus } from '@/icons'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -687,7 +687,10 @@ const isRootLocked = (row: UserListItem) =>
 const isReseller = computed(() => userStore.roles.includes('reseller'))
 
 // ── 搜索 ───────────────────────────────────────────────────
-const searchForm = reactive({ username: '' })
+const route = useRoute()
+// 首页「客户概览」点进来时带上 ?username=，直接定位到那一个客户（关键字是本地过滤）
+const presetUsername = route.query.username
+const searchForm = reactive({ username: typeof presetUsername === 'string' ? presetUsername : '' })
 
 // ── 表格 ───────────────────────────────────────────────────
 const loading = ref(false)

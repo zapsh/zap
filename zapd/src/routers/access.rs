@@ -106,6 +106,8 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
     ("/dashboard/counts", Required::User, None),
     ("/dashboard/traffic", Required::User, None),
     ("/dashboard/sites", Required::User, None),
+    // 客户概览只有经销商用得上，与 /system/user/list 同级
+    ("/dashboard/customers", Required::Reseller, None),
     // ── 文档（CHANGELOG / 用户手册 / FAQ / 升级指南）：所有已登录用户 ──
     ("/docs", Required::User, None),
     // ── 站点：view / create / update / delete / state / sync ──
