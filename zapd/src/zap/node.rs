@@ -965,6 +965,129 @@ pub async fn reset_node_state(node_id: i64) {
     VERSION_AT.write().await.remove(&node_id);
 }
 
+/// 每分钟巡检一次受管节点：离线 / CPU / 内存 / 磁盘超阈值时写事件 + 站内信，
+/// 可选发管理员邮件。同一节点同一类告警在冷却期内只发一次（由事件表去重）。
+pub async fn check_alerts() {
+    let Some(pool) = crate::db::get_db_pool_opt().await else {
+        return;
+    };
+    let num = |key: &str, default: i64| {
+        crate::zap::server_env::conf_get(key)
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(default)
+    };
+    let cpu_limit = num("node_alert_cpu", 85);
+    let mem_limit = num("node_alert_mem", 90);
+    let disk_limit = num("node_alert_disk", 90);
+    let offline_secs = num("node_alert_offline_secs", 300);
+    let cooldown = num("node_alert_cooldown_secs", 1800).max(60);
+    let email_on = num("node_alert_email", 0) == 1;
+    if cpu_limit == 0 && mem_limit == 0 && disk_limit == 0 && offline_secs == 0 {
+        return;
+    }
+    let now = chrono::Local::now().timestamp();
+    let nodes: Vec<(i64, String, i64, i64, i64)> =
+        sqlx::query_as("SELECT id, name, online, last_seen, owner_id FROM nodes WHERE status = 1")
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+
+    for (node_id, name, online, last_seen, owner_id) in nodes {
+        let mut fired: Vec<(&str, String)> = Vec::new();
+        if offline_secs > 0 && online == 0 && last_seen > 0 && now - last_seen >= offline_secs {
+            fired.push((
+                "offline",
+                format!(
+                    "节点「{name}」已离线超过 {} 秒，请检查面板连通性或 Token 是否有效",
+                    offline_secs
+                ),
+            ));
+        }
+        if cpu_limit > 0 || mem_limit > 0 || disk_limit > 0 {
+            let latest: Option<(Option<f64>, Option<f64>, Option<f64>)> = sqlx::query_as(
+                "SELECT cpu_usage, memory_usage, disk_usage FROM node_stats \
+                 WHERE node_id = ? ORDER BY id DESC LIMIT 1",
+            )
+            .bind(node_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+            if let Some((cpu, mem, disk)) = latest {
+                for (limit, value, label, kind) in [
+                    (cpu_limit, cpu, "CPU", "cpu"),
+                    (mem_limit, mem, "内存", "memory"),
+                    (disk_limit, disk, "磁盘", "disk"),
+                ] {
+                    if limit > 0 && value.is_some_and(|v| v >= limit as f64) {
+                        fired.push((
+                            kind,
+                            format!(
+                                "节点「{name}」{label}使用率达到 {:.1}%（阈值 {limit}%）",
+                                value.unwrap_or(0.0)
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+        for (kind, message) in fired {
+            let last: Option<i64> = sqlx::query_scalar(
+                "SELECT created_at FROM node_alert_events WHERE node_id = ? AND kind = ? \
+                 ORDER BY id DESC LIMIT 1",
+            )
+            .bind(node_id)
+            .bind(kind)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+            if last.is_some_and(|t| now - t < cooldown) {
+                continue;
+            }
+            let _ = sqlx::query(
+                "INSERT INTO node_alert_events (node_id, node_name, kind, message, created_at) \
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(node_id)
+            .bind(&name)
+            .bind(kind)
+            .bind(&message)
+            .bind(now)
+            .execute(pool)
+            .await;
+            let title = format!("【ZAP 集群告警】{kind}");
+            let mut targets = vec![owner_id];
+            let admins: Vec<i64> =
+                sqlx::query_scalar("SELECT id FROM user WHERE roles LIKE '%admin%'")
+                    .fetch_all(pool)
+                    .await
+                    .unwrap_or_default();
+            targets.extend(admins);
+            targets.sort_unstable();
+            targets.dedup();
+            for uid in targets {
+                if uid > 0 {
+                    crate::zap::notify::push(uid, "node_alert", &title, &message).await;
+                }
+            }
+            if email_on {
+                let emails: Vec<String> = sqlx::query_scalar(
+                    "SELECT email FROM user WHERE roles LIKE '%admin%' AND email <> ''",
+                )
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default();
+                for address in emails {
+                    let _ =
+                        crate::zap::mail::send(&address, &title, &message, false, None, None, None)
+                            .await;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1181,128 +1304,5 @@ mod tests {
         }));
         assert_eq!(snap.disk_total_b, 100);
         assert_eq!(snap.disk_usage, 0.0);
-    }
-}
-
-/// 每分钟巡检一次受管节点：离线 / CPU / 内存 / 磁盘超阈值时写事件 + 站内信，
-/// 可选发管理员邮件。同一节点同一类告警在冷却期内只发一次（由事件表去重）。
-pub async fn check_alerts() {
-    let Some(pool) = crate::db::get_db_pool_opt().await else {
-        return;
-    };
-    let num = |key: &str, default: i64| {
-        crate::zap::server_env::conf_get(key)
-            .and_then(|v| v.parse::<i64>().ok())
-            .unwrap_or(default)
-    };
-    let cpu_limit = num("node_alert_cpu", 85);
-    let mem_limit = num("node_alert_mem", 90);
-    let disk_limit = num("node_alert_disk", 90);
-    let offline_secs = num("node_alert_offline_secs", 300);
-    let cooldown = num("node_alert_cooldown_secs", 1800).max(60);
-    let email_on = num("node_alert_email", 0) == 1;
-    if cpu_limit == 0 && mem_limit == 0 && disk_limit == 0 && offline_secs == 0 {
-        return;
-    }
-    let now = chrono::Local::now().timestamp();
-    let nodes: Vec<(i64, String, i64, i64, i64)> =
-        sqlx::query_as("SELECT id, name, online, last_seen, owner_id FROM nodes WHERE status = 1")
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
-
-    for (node_id, name, online, last_seen, owner_id) in nodes {
-        let mut fired: Vec<(&str, String)> = Vec::new();
-        if offline_secs > 0 && online == 0 && last_seen > 0 && now - last_seen >= offline_secs {
-            fired.push((
-                "offline",
-                format!(
-                    "节点「{name}」已离线超过 {} 秒，请检查面板连通性或 Token 是否有效",
-                    offline_secs
-                ),
-            ));
-        }
-        if cpu_limit > 0 || mem_limit > 0 || disk_limit > 0 {
-            let latest: Option<(Option<f64>, Option<f64>, Option<f64>)> = sqlx::query_as(
-                "SELECT cpu_usage, memory_usage, disk_usage FROM node_stats \
-                 WHERE node_id = ? ORDER BY id DESC LIMIT 1",
-            )
-            .bind(node_id)
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten();
-            if let Some((cpu, mem, disk)) = latest {
-                for (limit, value, label, kind) in [
-                    (cpu_limit, cpu, "CPU", "cpu"),
-                    (mem_limit, mem, "内存", "memory"),
-                    (disk_limit, disk, "磁盘", "disk"),
-                ] {
-                    if limit > 0 && value.is_some_and(|v| v >= limit as f64) {
-                        fired.push((
-                            kind,
-                            format!(
-                                "节点「{name}」{label}使用率达到 {:.1}%（阈值 {limit}%）",
-                                value.unwrap_or(0.0)
-                            ),
-                        ));
-                    }
-                }
-            }
-        }
-        for (kind, message) in fired {
-            let last: Option<i64> = sqlx::query_scalar(
-                "SELECT created_at FROM node_alert_events WHERE node_id = ? AND kind = ? \
-                 ORDER BY id DESC LIMIT 1",
-            )
-            .bind(node_id)
-            .bind(kind)
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten();
-            if last.is_some_and(|t| now - t < cooldown) {
-                continue;
-            }
-            let _ = sqlx::query(
-                "INSERT INTO node_alert_events (node_id, node_name, kind, message, created_at) \
-                 VALUES (?, ?, ?, ?, ?)",
-            )
-            .bind(node_id)
-            .bind(&name)
-            .bind(kind)
-            .bind(&message)
-            .bind(now)
-            .execute(pool)
-            .await;
-            let title = format!("【ZAP 集群告警】{kind}");
-            let mut targets = vec![owner_id];
-            let admins: Vec<i64> =
-                sqlx::query_scalar("SELECT id FROM user WHERE roles LIKE '%admin%'")
-                    .fetch_all(pool)
-                    .await
-                    .unwrap_or_default();
-            targets.extend(admins);
-            targets.sort_unstable();
-            targets.dedup();
-            for uid in targets {
-                if uid > 0 {
-                    crate::zap::notify::push(uid, "node_alert", &title, &message).await;
-                }
-            }
-            if email_on {
-                let emails: Vec<String> = sqlx::query_scalar(
-                    "SELECT email FROM user WHERE roles LIKE '%admin%' AND email <> ''",
-                )
-                .fetch_all(pool)
-                .await
-                .unwrap_or_default();
-                for address in emails {
-                    let _ =
-                        crate::zap::mail::send(&address, &title, &message, false, None, None, None)
-                            .await;
-                }
-            }
-        }
     }
 }
