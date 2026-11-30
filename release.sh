@@ -3,14 +3,19 @@
 #
 # Examples:
 #   ./release.sh 1.5.0 // bump on a new branch (default, open PR to merge)
+#   ./release.sh --bump        // 不手写版本号：读 Cargo.toml 自动 +patch（1.7.10 -> 1.7.11）
+#   ./release.sh --bump minor  // 自动 +minor -> 1.8.0；--bump major -> 2.0.0；--bump=patch 同 --bump
 #   ./release.sh 1.5.0 --no-branch // bump on current branch (no new branch, no tag)
 #   ./release.sh 1.5.0 --tag    // 打 tag 后再跑 --sync
 #   ./release.sh 1.5.0 --sync  // mirror GitHub Release assets to COS + Cloudflare, publish latest.txt + install scripts
 #   ./release.sh 1.5.0 --sync-tag     // sync latest.txt only, no re-upload of assets
 #
 # Usage:
-#   ./release.sh <version> [--no-branch] [--tag] [--no-latest] [--sync] [--sync-tag]
+#   ./release.sh <version|--bump [major|minor|patch]> [--no-branch] [--tag] [--no-latest] [--sync] [--sync-tag]
 #   <version>   semver, e.g. 1.5.1  (no leading v; the pushed tag is v<version>)
+#
+#   --bump[=level]  自动递增 [workspace.package].version，level 默认 patch。
+#     版本号不用手抄，也不会漏改；与显式 <version> 二选一，且不适用于 --sync/--sync-tag。
 #
 #   Default (contributor PR flow):
 #     bump version -> create branch bump-version-v<ver> -> commit -> push branch
@@ -47,12 +52,46 @@ ok()   { printf "${GREEN}[✓]${NC} %s\n" "$*"; }
 warn() { printf "${YELLOW}[!]${NC} %s\n" "$*"; }
 die()  { printf "${RED}[✗]${NC} %s\n" "$*" >&2; exit 1; }
 
+# ── version helpers ────────────────────────────────────────
+# 版本唯一来源是根 Cargo.toml 的 [workspace.package].version，各成员都是
+# version.workspace = true，所以只读/只写这一处。
+get_cargo_version() {
+    [ -f Cargo.toml ] || return 1
+    awk '
+        /^\[workspace\.package\]/ { in_wp=1; next }
+        in_wp && /^\[/            { in_wp=0 }
+        in_wp && /^version[[:space:]]*=/ {
+            gsub(/^[^"]*"|".*$/, ""); print; exit
+        }
+    ' Cargo.toml
+}
+
+# bump_semver <current X.Y.Z> <major|minor|patch>
+bump_semver() {
+    local cur="$1" level="$2" major minor patch
+    case "$cur" in
+        [0-9]*.[0-9]*.[0-9]*) ;;
+        *) die "Cargo.toml 当前版本不是 X.Y.Z，无法自动 bump：'$cur'" ;;
+    esac
+    IFS=. read -r major minor patch <<<"$cur"
+    # 尾部可能带 pre-release 后缀（1.8.0-rc1），自动 bump 不支持，避免算出无意义版本
+    case "$patch" in
+        *[!0-9]*) die "当前版本 '$cur' 含后缀，自动 bump 只支持纯 X.Y.Z，请显式传版本号" ;;
+    esac
+    case "$level" in
+        major) echo "$((major + 1)).0.0" ;;
+        minor) echo "$major.$((minor + 1)).0" ;;
+        *)     echo "$major.$minor.$((patch + 1))" ;;
+    esac
+}
+
 RELEASE_BRANCH="${RELEASE_BRANCH:-main}"
 NO_BRANCH=0
 WITH_TAG=0
 NO_LATEST=0
 SYNC=0
 SYNC_TAG=0
+BUMP_LEVEL=""
 VERSION=""
 
 while [[ $# -gt 0 ]]; do
@@ -62,6 +101,18 @@ while [[ $# -gt 0 ]]; do
         --no-latest) NO_LATEST=1; shift ;;
         --sync)      SYNC=1; shift ;;
         --sync-tag)  SYNC_TAG=1; shift ;;
+        --bump)
+            # 允许 --bump（默认 patch）/ --bump minor / --bump major
+            case "${2:-}" in
+                major|minor|patch) BUMP_LEVEL="$2"; shift 2 ;;
+                *)                 BUMP_LEVEL="patch"; shift ;;
+            esac ;;
+        --bump=*)
+            BUMP_LEVEL="${1#--bump=}"
+            case "$BUMP_LEVEL" in
+                major|minor|patch) shift ;;
+                *) die "--bump 只接受 major|minor|patch（收到 '${BUMP_LEVEL}'）" ;;
+            esac ;;
         -h|--help)
             sed -n '/^# Usage:/,/^# __END_USAGE__/p' "$0" | sed 's/^#* *//' | sed '/^__END_USAGE__/d'
             exit 0 ;;
@@ -72,7 +123,27 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[ -n "$VERSION" ] || die "version required, e.g. ./release.sh 1.5.0"
+# 常见误用：./release.sh minor --bump（level 被当成了版本号）
+case "$VERSION" in
+    major|minor|patch)
+        die "看起来想用 --bump：正确写法是 ./release.sh --bump $VERSION" ;;
+esac
+
+# --bump：版本号从 Cargo.toml 当前值自动递增，不用手抄也不会抄错
+if [ -n "$BUMP_LEVEL" ]; then
+    [ -z "$VERSION" ] || die "--bump 与显式版本号二选一（已给 $VERSION）"
+    if [ "$SYNC" -eq 1 ] || [ "$SYNC_TAG" -eq 1 ]; then
+        die "--bump 是打版本，不能与 --sync/--sync-tag（镜像同步）同用"
+    fi
+    CURRENT=$(get_cargo_version) \
+        || die "读不到 Cargo.toml，请在仓库根目录运行"
+    [ -n "$CURRENT" ] \
+        || die "读不到 [workspace.package].version（检查根 Cargo.toml）"
+    VERSION=$(bump_semver "$CURRENT" "$BUMP_LEVEL")
+    info "自动 bump（$BUMP_LEVEL）：$CURRENT -> $VERSION"
+fi
+
+[ -n "$VERSION" ] || die "version required, e.g. ./release.sh 1.5.0  或  ./release.sh --bump [major|minor|patch]"
 
 # --sync is standalone: it only mirrors GitHub Release assets, no bump/tag/commit
 if [ "$SYNC" -eq 1 ] && [ "$WITH_TAG" -eq 1 ]; then
@@ -234,9 +305,24 @@ info "Cargo.toml [workspace.package].version -> $VERSION"
 grep -q "^version = \"$VERSION\"\$" Cargo.toml \
     || die "failed to set Cargo.toml version (check [workspace.package])"
 
+# Cargo.lock 里逐个记着成员的 version，漏了同步会让 release.yml 的
+# `cross build --locked` 直接失败（历史上就这么翻过一次），所以一并刷新。
+BUMP_FILES=(Cargo.toml)
+if [ -f Cargo.lock ]; then
+    if command -v cargo >/dev/null 2>&1; then
+        cargo update --workspace --offline -q 2>/dev/null \
+            || cargo update --workspace -q \
+            || die "同步 Cargo.lock 失败（cargo update --workspace）"
+        info "Cargo.lock 已同步到 $VERSION"
+    else
+        warn "没找到 cargo，跳过 Cargo.lock 同步；发布前请手动跑 cargo update --workspace --offline"
+    fi
+    BUMP_FILES+=(Cargo.lock)
+fi
+
 # ── 2. commit + push (branch / no-branch) ──────────────────
-if git diff --quiet Cargo.toml; then
-    info "Cargo.toml already at $VERSION (no commit needed)"
+if git diff --quiet -- "${BUMP_FILES[@]}"; then
+    info "版本号已是 $VERSION，无需提交"
 else
     if [ "$NO_BRANCH" -ne 1 ]; then
         # default contributor PR flow: bump on a dedicated branch
@@ -244,7 +330,7 @@ else
         info "creating version-bump branch: $BUMP_BRANCH_NAME"
         git checkout -b "$BUMP_BRANCH_NAME"
     fi
-    git add Cargo.toml
+    git add -- "${BUMP_FILES[@]}"
     git commit -q -m "chore(release): v$VERSION"
     git push origin "$(git rev-parse --abbrev-ref HEAD)" >/dev/null
     if [ "$NO_BRANCH" -ne 1 ]; then
@@ -271,7 +357,11 @@ echo
 printf "${GREEN}========================================${NC}\n"
 printf "${GREEN}   ZAP release v${VERSION} prepared${NC}\n"
 printf "${GREEN}========================================${NC}\n"
-echo "  Version:   $VERSION"
+if [ -n "$BUMP_LEVEL" ]; then
+    echo "  Version:   $VERSION  (--bump $BUMP_LEVEL，原 $CURRENT)"
+else
+    echo "  Version:   $VERSION"
+fi
 if [ "$WITH_TAG" -eq 1 ]; then
     echo "  Tag:       v$VERSION (pushed)"
     echo "  next:      GitHub Release 发布后，单独跑 ./release.sh $VERSION --sync 做镜像"
