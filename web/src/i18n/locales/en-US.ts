@@ -3625,6 +3625,12 @@ const enUS: Messages = {
     files: 'File Manager',
     appstore: 'App Store',
     users: 'User Management',
+    certs: 'SSL Certs',
+    // Cert card subtitle: admins need to know whether anything needs action, a bare total says nothing
+    sslNone: 'No certs yet',
+    sslExpired: '{n} expired',
+    sslExpiring: '{n} expiring soon',
+    sslOk: 'All valid',
     settings: 'Settings',
     serverStatusPage: 'Server Status',
     terminal: 'Terminal',

@@ -22,25 +22,34 @@
       Bento 栅格：12 列，按信息权重分大小格。
       业务概览占窄格，服务器状态占主格，入口导航 / 信息类占侧格，不再是一排等大的卡片。
     -->
-    <section class="bento" :style="{ '--kpi-span-wide': String(kpiSpanWide) }">
-      <!-- 业务概览：点卡片直达对应管理页 -->
-      <el-card
-        v-for="c in overviewCards"
-        :key="c.key"
-        shadow="hover"
-        class="tile tile--kpi stat-card"
-        @click="go(c.path)"
-      >
-        <div class="stat-body">
-          <el-icon class="stat-icon" :style="{ color: c.color, background: c.bg }">
-            <Icon :icon="c.icon" />
-          </el-icon>
-          <div class="stat-meta">
-            <div class="stat-value">{{ c.value }}</div>
-            <div class="stat-title">{{ c.title }}</div>
+    <section class="bento" :style="{ '--kpi-count': String(kpiCount) }">
+      <!--
+        业务概览：点卡片直达对应管理页。
+        卡片自成一层网格，而不是各占 bento 的若干列：张数会随集群开关变，
+        12 列除不尽时（5 张各占 2 列 = 10）右边会空出一块，按张数均分则永远摊满整行。
+      -->
+      <div class="kpis">
+        <el-card
+          v-for="c in overviewCards"
+          :key="c.key"
+          shadow="hover"
+          class="stat-card"
+          @click="go(c.path)"
+        >
+          <div class="stat-body">
+            <el-icon class="stat-icon" :style="{ color: c.color, background: c.bg }">
+              <Icon :icon="c.icon" />
+            </el-icon>
+            <div class="stat-meta">
+              <div class="stat-value">{{ c.value }}</div>
+              <div class="stat-title">{{ c.title }}</div>
+              <div v-if="c.sub" class="stat-sub" :style="{ color: c.subColor }">
+                {{ c.sub }}
+              </div>
+            </div>
           </div>
-        </div>
-      </el-card>
+        </el-card>
+      </div>
 
       <!-- 服务器状态：主格，内部切 2×2，比四张孤立小卡更好读 -->
       <el-card shadow="never" class="tile tile--main" v-loading="liveLoading && !liveReady">
@@ -304,11 +313,13 @@ const dashPlugins = computed<PluginInfo[]>(() => {
 import { formatBytes } from '@/utils/fmt'
 import { isArray } from '@/utils/validate'
 import {
+  emptyDashboardCounts,
   getDashboardCounts,
   getRTStatus,
   getSystemAbout,
   getSystemInfo,
   getSystemOverview,
+  type DashboardCounts,
 } from '@/api/dashboard'
 import { getNodesOverview, type NodeSummary } from '@/api/node'
 import { useFeatureStore } from '@/stores/feature'
@@ -360,7 +371,7 @@ const about = ref<Record<string, any>>({})
 /** 磁盘、网络累计量、集群节点汇总：60s 一轮 */
 const overview = ref<Record<string, any>>({})
 const nodeSummary = ref<NodeSummary | null>(null)
-const counts = ref({ users: 0, sites: 0, databases: 0 })
+const counts = ref<DashboardCounts>(emptyDashboardCounts())
 /** 首轮计数没回来前显示 '-'，避免把「还没取到」读成「真的是 0」 */
 const countsReady = ref(false)
 /** CPU / 内存 / 负载 / 网络速率 + 近 5 分钟采样：5s 一轮 */
@@ -465,14 +476,39 @@ const navGroups = computed(() => {
     .filter((g) => g.entries.length > 0)
 })
 
-const overviewCards = computed(() => {
+/** 概览卡：sub 是可选的一句结论，只有证书卡带（总数本身不说明有没有风险） */
+interface OverviewCard {
+  key: string
+  title: string
+  value: string
+  sub?: string
+  subColor?: string
+  icon: string
+  color: string
+  bg: string
+  path: string
+}
+
+const overviewCards = computed<OverviewCard[]>(() => {
   const nodes = nodeSummary.value
+  const c = counts.value
   const num = (v: number) => (countsReady.value ? String(v) : '-')
+  // 过期优先于即将到期：已经失效的证书比快要失效的更需要立刻看到
+  const certBad = c.certs_expired > 0 || c.certs_expiring > 0
+  const certSub = !countsReady.value
+    ? '-'
+    : c.certs === 0
+      ? t('dashboardAdmin.sslNone')
+      : c.certs_expired > 0
+        ? t('dashboardAdmin.sslExpired', { n: c.certs_expired })
+        : c.certs_expiring > 0
+          ? t('dashboardAdmin.sslExpiring', { n: c.certs_expiring })
+          : t('dashboardAdmin.sslOk')
   return [
     {
       key: 'users',
       title: t('dashboardAdmin.users'),
-      value: num(counts.value.users),
+      value: num(c.users),
       icon: 'material-symbols:group',
       color: '#9254de',
       bg: '#f9f0ff',
@@ -481,23 +517,34 @@ const overviewCards = computed(() => {
     {
       key: 'sites',
       title: t('dashboardAdmin.sites'),
-      value: num(counts.value.sites),
+      value: num(c.sites),
       icon: 'material-symbols:public',
       color: '#409eff',
       bg: '#ecf5ff',
       path: '/site/index',
     },
     {
+      key: 'certs',
+      title: t('dashboardAdmin.certs'),
+      value: num(c.certs),
+      sub: certSub,
+      subColor: certBad ? '#f56c6c' : 'var(--el-text-color-secondary)',
+      icon: 'material-symbols:lock',
+      color: certBad ? '#f56c6c' : '#13c2c2',
+      bg: certBad ? '#fef0f0' : '#e6fffb',
+      path: '/ssl-tls/certs',
+    },
+    {
       key: 'databases',
       title: t('dashboardAdmin.databases'),
-      value: num(counts.value.databases),
+      value: num(c.databases),
       icon: 'material-symbols:database',
       color: '#67c23a',
       bg: '#f0f9eb',
       path: '/database/index',
     },
     // 集群关闭时这张卡直接不出现：它的数据来源 /node/overview 已被服务端拒绝，
-    // 留一张永远显示 '-' 的卡比没有更让人困惑。少一张卡由 --kpi-span-wide 摊满 12 列。
+    // 留一张永远显示 '-' 的卡比没有更让人困惑。少一张卡由 --kpi-count 摊满整行。
     ...(clusterOn.value
       ? [
           {
@@ -515,8 +562,8 @@ const overviewCards = computed(() => {
   ]
 })
 
-/** 宽屏每张 KPI 卡占几列；取整保证 `span` 永远是合法整数，卡片数变了也不会算出小数 */
-const kpiSpanWide = computed(() => Math.floor(12 / overviewCards.value.length))
+/** KPI 卡张数（受集群开关影响）：交给 .kpis 网格按张数均分，多一张少一张都摊满整行 */
+const kpiCount = computed(() => overviewCards.value.length)
 
 /** 构建信息缺失时 vergen 会返回 unknown，统一不展示内部占位串 */
 function meta(value: any) {
@@ -864,17 +911,20 @@ onMounted(async () => {
 }
 
 /*
- * 宽屏下 KPI 卡按张数均分：4 张各占 3 列，集群关闭后剩 3 张各占 4 列。
- * 写死 span 3 的话，少一张卡右下角就会空出一块——看着像布局坏了，而不是功能关了。
+ * KPI 卡自成一层网格，宽屏按张数均分：4 张各占 1/4，集群关闭后 3 张各占 1/3。
+ * 写死列数的话，少一张卡右下角就会空出一块——看着像布局坏了，而不是功能关了。
  * 窄屏保持一行两张不动：那里 4 列宽的卡片放不下数字。
  */
-.tile--kpi {
-  grid-column: span 6;
+.kpis {
+  grid-column: span 12;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 @media (min-width: 992px) {
-  .tile--kpi {
-    grid-column: span var(--kpi-span-wide, 3);
+  .kpis {
+    grid-template-columns: repeat(var(--kpi-count, 4), minmax(0, 1fr));
   }
 
   /* 状态指标吃主格，入口导航吃侧格 */
@@ -951,6 +1001,16 @@ onMounted(async () => {
 .stat-title {
   font-size: 13px;
   color: var(--el-text-color-secondary);
+}
+
+/* 卡片副标题：目前只有证书卡带一句风险结论，窄列下省略号收尾，不撑破卡片 */
+.stat-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 入口分组：窄屏一组一行，宽屏自动并排，行内只留图标 + 名称 + 箭头 */

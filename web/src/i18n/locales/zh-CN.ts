@@ -3535,6 +3535,12 @@ export default {
     files: '文件管理',
     appstore: '应用商店',
     users: '用户管理',
+    certs: 'SSL 证书',
+    // 证书卡副标题：管理员要的是「有没有要操心的证书」，光看总数没判断依据
+    sslNone: '还没有证书',
+    sslExpired: '{n} 张已过期',
+    sslExpiring: '{n} 张即将到期',
+    sslOk: '均在有效期内',
     settings: '系统设置',
     serverStatusPage: '服务器状态',
     terminal: '终端',
