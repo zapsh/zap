@@ -260,7 +260,7 @@ import { formatBytes } from '@/utils/fmt'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useUserStore } from '@/stores/user'
 import { useUserStatus } from '@/utils/userStatus'
-import { getSystemInfo, getDashboardCounts } from '@/api/dashboard'
+import { getSystemInfo, getDashboardCounts, emptyDashboardCounts } from '@/api/dashboard'
 import type { DashboardCounts } from '@/api/dashboard'
 import { getUserInfo, getUserList } from '@/api/user'
 import type { UserListItem } from '@/api/user'
@@ -271,7 +271,7 @@ const router = useRouter()
 const userStore = useUserStore()
 
 // ── 统计卡片（经销商：名下客户 / 站点总数 / 数据库总数） ──
-const counts = ref<DashboardCounts>({ users: 0, sites: 0, databases: 0 })
+const counts = ref<DashboardCounts>(emptyDashboardCounts())
 
 const statCards = computed(() => [
   {

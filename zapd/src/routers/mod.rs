@@ -300,6 +300,8 @@ fn api_routers() -> Router {
         .route("/system/user/backup-home", post(user::backup_home))
         // 仪表盘统计卡片（按角色可见范围统计用户 / 站点 / 数据库数量）
         .route("/dashboard/counts", get(dashboard::counts))
+        // 仪表盘流量走势（归属范围内各站点按天合并）
+        .route("/dashboard/traffic", get(dashboard::traffic))
         // 集群（受管节点注册 + 跨节点监控）
         .route("/node/list", get(node::list))
         .route("/node/add", post(node::add))

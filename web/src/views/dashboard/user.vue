@@ -155,7 +155,7 @@
           </span>
           <span class="spec-item">
             <el-icon class="spec-icon"><Icon icon="material-symbols:apps" /></el-icon>
-            {{ t('dashboardCpanel.statApps') }}：{{ numOrDash(ready.apps, stats.apps) }}
+            {{ t('dashboardCpanel.statApps') }}：{{ numOrDash(ready.counts, counts.apps) }}
           </span>
           <span class="spec-item">
             <el-icon class="spec-icon"><Icon icon="material-symbols:terminal" /></el-icon>
@@ -167,6 +167,30 @@
               pkg.allow_proxy ? t('dashboardCpanel.allow') : t('dashboardCpanel.deny')
             }}
           </span>
+        </div>
+
+        <!-- 近 30 天流量：只表趋势。日志未解析过会是空的，给一句话而不是画一张空图 -->
+        <div class="trend">
+          <div class="trend-head">
+            <span class="trend-title">{{
+              t('dashboardCpanel.trafficTrend', { d: TRAFFIC_DAYS })
+            }}</span>
+            <span class="trend-total">{{
+              ready.traffic ? formatBytes(trafficTotal) : t('dashboardCpanel.loading')
+            }}</span>
+          </div>
+          <div v-if="trafficBars.length" class="trend-bars">
+            <div
+              v-for="b in trafficBars"
+              :key="b.day"
+              class="trend-bar"
+              :style="{ height: b.height + '%' }"
+              :title="`${b.label} · ${formatBytes(b.bytes)} · ${b.requests}`"
+            />
+          </div>
+          <div v-else-if="ready.traffic" class="trend-empty muted">
+            {{ t('dashboardCpanel.trafficEmpty') }}
+          </div>
         </div>
       </el-card>
 
@@ -266,15 +290,17 @@ import { Icon, Plus, Refresh } from '@/icons'
 import { formatBytes } from '@/utils/fmt'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useUserStore } from '@/stores/user'
-import { getSystemInfo, getDashboardCounts } from '@/api/dashboard'
+import {
+  getSystemInfo,
+  getDashboardCounts,
+  getDashboardTraffic,
+  emptyDashboardCounts,
+} from '@/api/dashboard'
+import type { TrafficPoint } from '@/api/dashboard'
 import { getUserInfo, getMyLoginHistory } from '@/api/user'
 import type { LoginRecordItem } from '@/api/user'
-import { getNotices, getUnreadCount } from '@/api/notice'
+import { getNotices } from '@/api/notice'
 import type { NoticeMessage } from '@/api/notice'
-import { getCertList } from '@/api/ssl'
-import type { SslCertItem } from '@/api/ssl'
-import { listAllApps } from '@/api/site'
-import { http } from '@/utils/request'
 
 interface ActivityItem {
   time: number
@@ -285,36 +311,32 @@ interface ActivityItem {
 }
 
 /** 取数来源：某个接口失败只影响它自己那几张卡，不整页报错 */
-type SourceKey = 'account' | 'site' | 'cert' | 'counts' | 'apps' | 'notice' | 'activity'
+type SourceKey = 'account' | 'counts' | 'traffic' | 'activity'
 
-/** 证书「即将到期」阈值，与 Let's Encrypt 的续期窗口一致 */
-const EXPIRING_DAYS = 30
+/** 走势回看天数 */
+const TRAFFIC_DAYS = 30
+/** 超过这个天数没有成功备份就提醒 */
+const BACKUP_STALE_DAYS = 7
 const DAY_SEC = 86400
 
 const { t } = useI18n()
 const router = useRouter()
 const userStore = useUserStore()
 
-const stats = ref({ total: 0, running: 0, domains: 0, ssl: 0, apps: 0, databases: 0 })
-const certs = ref<SslCertItem[]>([])
-const unread = ref(0)
+// 站点 / 域名 / 证书 / 应用 / 数据库 / 未读 / 备份全部来自一个聚合接口
+const counts = ref(emptyDashboardCounts())
+const traffic = ref<TrafficPoint[]>([])
 
 const ready = ref<Record<SourceKey, boolean>>({
   account: false,
-  site: false,
-  cert: false,
   counts: false,
-  apps: false,
-  notice: false,
+  traffic: false,
   activity: false,
 })
 const failed = ref<Record<SourceKey, boolean>>({
   account: false,
-  site: false,
-  cert: false,
   counts: false,
-  apps: false,
-  notice: false,
+  traffic: false,
   activity: false,
 })
 const hasFailed = computed(() => Object.values(failed.value).some(Boolean))
@@ -324,23 +346,18 @@ function numOrDash(isReady: boolean, value: number) {
   return isReady ? value : '—'
 }
 
-// ── 统计卡（站点 / 域名 / 证书 / 数据库，各带一句结论） ────────
-const certRisk = computed(() => {
-  const now = Date.now() / 1000
-  let expired = 0
-  let expiring = 0
-  for (const c of certs.value) {
-    const na = Number(c.not_after) || 0
-    if (!na) continue
-    if (na < now) expired += 1
-    else if (na - now < EXPIRING_DAYS * DAY_SEC) expiring += 1
-  }
-  return { expired, expiring }
-})
+/** 后端已按 not_after > 0 过滤，这里直接取计数 */
+const certRisk = computed(() => ({
+  expired: counts.value.certs_expired,
+  expiring: counts.value.certs_expiring,
+}))
 
+// ── 统计卡（站点 / 域名 / 证书 / 数据库，各带一句结论） ────────
 const statCards = computed(() => {
+  const c = counts.value
+  const ok = ready.value.counts
   const risk = certRisk.value
-  const sslSub = !ready.value.cert
+  const sslSub = !ok
     ? t('dashboardCpanel.loading')
     : risk.expired
       ? t('dashboardCpanel.sslExpired', { n: risk.expired })
@@ -348,18 +365,19 @@ const statCards = computed(() => {
         ? t('dashboardCpanel.sslExpiring', { n: risk.expiring })
         : t('dashboardCpanel.sslOk')
   const sslBad = risk.expired > 0 || risk.expiring > 0
-  const allStopped = ready.value.site && stats.value.total > 0 && stats.value.running === 0
+  const allStopped = ok && c.sites > 0 && c.sites_running === 0
+  const noSite = ok && c.sites === 0
 
   return [
     {
       key: 'sites',
       title: t('dashboardCpanel.statSites'),
-      value: numOrDash(ready.value.site, stats.value.total),
-      sub: ready.value.site
-        ? allStopped
+      value: numOrDash(ok, c.sites),
+      sub: !ok
+        ? t('dashboardCpanel.loading')
+        : allStopped
           ? t('dashboardCpanel.allStopped')
-          : t('dashboardCpanel.runningOf', { n: stats.value.running })
-        : t('dashboardCpanel.loading'),
+          : t('dashboardCpanel.runningOf', { n: c.sites_running }),
       subColor: allStopped ? 'var(--el-color-danger)' : 'var(--el-text-color-secondary)',
       icon: 'material-symbols:public',
       color: 'var(--el-color-primary)',
@@ -369,10 +387,12 @@ const statCards = computed(() => {
     {
       key: 'domains',
       title: t('dashboardCpanel.statDomains'),
-      value: numOrDash(ready.value.site, stats.value.domains),
-      sub: pkg.value.max_domains
-        ? t('dashboardCpanel.domainLimit', { n: pkg.value.max_domains })
-        : t('dashboardCpanel.noLimit'),
+      value: numOrDash(ok, c.domains),
+      sub: noSite
+        ? t('dashboardCpanel.domainHintNone')
+        : pkg.value.max_domains
+          ? t('dashboardCpanel.domainLimit', { n: pkg.value.max_domains })
+          : t('dashboardCpanel.noLimit'),
       subColor: 'var(--el-text-color-secondary)',
       icon: 'material-symbols:language',
       color: 'var(--el-color-warning)',
@@ -382,7 +402,7 @@ const statCards = computed(() => {
     {
       key: 'ssl',
       title: t('dashboardCpanel.statSsl'),
-      value: numOrDash(ready.value.cert, certs.value.length),
+      value: numOrDash(ok, c.certs),
       sub: sslSub,
       subColor: sslBad ? 'var(--el-color-danger)' : 'var(--el-text-color-secondary)',
       icon: 'material-symbols:lock',
@@ -393,7 +413,7 @@ const statCards = computed(() => {
     {
       key: 'databases',
       title: t('dashboardCpanel.statDatabases'),
-      value: numOrDash(ready.value.counts, stats.value.databases),
+      value: numOrDash(ok, c.databases),
       sub: t('dashboardCpanel.databaseSub'),
       subColor: 'var(--el-text-color-secondary)',
       icon: 'material-symbols:database',
@@ -497,16 +517,31 @@ const quotas = computed(() => {
   return [
     byteRow(t('dashboardCpanel.diskQuota'), diskUsed.value, diskQuota.value),
     byteRow(t('dashboardCpanel.bandwidth'), bwUsed.value, bwQuota.value),
-    countRow(t('dashboardCpanel.siteCount'), stats.value.total, pkg.value.max_sites),
-    countRow(t('dashboardCpanel.domainCount'), stats.value.domains, pkg.value.max_domains),
+    countRow(t('dashboardCpanel.siteCount'), counts.value.sites, pkg.value.max_sites),
+    countRow(t('dashboardCpanel.domainCount'), counts.value.domains, pkg.value.max_domains),
   ]
+})
+
+// ── 近 30 天流量走势：柱状，只表趋势不标刻度 ──────────────────
+const trafficTotal = computed(() => traffic.value.reduce((s, p) => s + (p.bytes || 0), 0))
+const trafficBars = computed(() => {
+  const max = Math.max(...traffic.value.map((p) => p.bytes || 0), 0)
+  return traffic.value.map((p) => ({
+    day: p.day,
+    label: `${p.day.slice(4, 6)}/${p.day.slice(6, 8)}`,
+    // 有量但远小于峰值时至少给 4% 高度，否则看着像 0
+    height: max > 0 ? Math.max(4, Math.round(((p.bytes || 0) / max) * 100)) : 0,
+    bytes: p.bytes,
+    requests: p.requests,
+  }))
 })
 
 // ── 需要处理：把风险汇成可点进去的行动清单 ────────────────────
 const alerts = computed(() => {
   const list: Array<{ text: string; path: string; icon: string; color: string }> = []
+  const c = counts.value
   const risk = certRisk.value
-  if (ready.value.cert && (risk.expired || risk.expiring)) {
+  if (ready.value.counts && (risk.expired || risk.expiring)) {
     list.push({
       text: risk.expired
         ? t('dashboardCpanel.sslExpired', { n: risk.expired })
@@ -516,13 +551,41 @@ const alerts = computed(() => {
       color: risk.expired ? 'var(--el-color-danger)' : 'var(--el-color-warning)',
     })
   }
-  if (ready.value.site && stats.value.total > 0 && stats.value.running === 0) {
+  if (ready.value.counts && c.sites > 0 && c.sites_running === 0) {
     list.push({
       text: t('dashboardCpanel.allStopped'),
       path: '/site/index',
       icon: 'material-symbols:public',
       color: 'var(--el-color-danger)',
     })
+  }
+  // 备份：从未备份 / 最近一次失败 / 超过 7 天没成功备份
+  if (ready.value.counts) {
+    if (c.backup_last_status === -1) {
+      list.push({
+        text: t('dashboardCpanel.backupFailed'),
+        path: '/backup/index',
+        icon: 'material-symbols:cloud-off',
+        color: 'var(--el-color-danger)',
+      })
+    } else if (!c.backup_last_at) {
+      list.push({
+        text: t('dashboardCpanel.backupNone'),
+        path: '/backup/index',
+        icon: 'material-symbols:cloud-upload',
+        color: 'var(--el-color-warning)',
+      })
+    } else if (
+      c.backup_last_status === 1 &&
+      Date.now() / 1000 - c.backup_last_at > BACKUP_STALE_DAYS * DAY_SEC
+    ) {
+      list.push({
+        text: t('dashboardCpanel.backupStale', { d: BACKUP_STALE_DAYS }),
+        path: '/backup/index',
+        icon: 'material-symbols:cloud-upload',
+        color: 'var(--el-color-warning)',
+      })
+    }
   }
   if (ready.value.account && diskQuota.value > 0 && diskPct.value >= 75) {
     list.push({
@@ -540,9 +603,9 @@ const alerts = computed(() => {
       color: usageColor(bwPct.value),
     })
   }
-  if (ready.value.notice && unread.value > 0) {
+  if (ready.value.counts && c.notices_unread > 0) {
     list.push({
-      text: t('dashboardCpanel.unreadNotices', { n: unread.value }),
+      text: t('dashboardCpanel.unreadNotices', { n: c.notices_unread }),
       path: '/messages',
       icon: 'material-symbols:notifications',
       color: 'var(--el-color-primary)',
@@ -609,48 +672,23 @@ async function loadAccount() {
   return true
 }
 
-/** 站点列表接口没有分页，这里只为拿 total / running / 域名总数 */
-async function loadSites() {
-  const res = await http.get<{ code: number; data: any }>('/site/list')
-  const d = res?.data as any
-  if (res?.code !== 0 || !d) return false
-  let domains = 0
-  if (Array.isArray(d.rows)) {
-    for (const s of d.rows) domains += (s.domains || []).length
-  }
-  stats.value = { ...stats.value, total: d.total || 0, running: d.running || 0, domains }
-  return true
-}
-
-async function loadCerts() {
-  const res = await getCertList()
-  if (res?.code !== 0) return false
-  certs.value = Array.isArray(res.data) ? (res.data as SslCertItem[]) : []
-  stats.value = { ...stats.value, ssl: certs.value.length }
-  return true
-}
-
-/** 数据库数走聚合接口：后端一条 SQL 按可见范围统计，比拉列表再数便宜 */
+/**
+ * 一次取回首页全部计数（站点 / 域名 / 证书到期 / 应用 / 数据库 / 未读 / 备份）。
+ *
+ * 此前这里要串行打 /site/list（无分页、整表拉回再在前端数域名）、
+ * /ssl/cert/list、/site/app/list_all、/user/notices/unread 四个接口。
+ */
 async function loadCounts() {
   const res = await getDashboardCounts()
   if (res?.code !== 0 || !res.data) return false
-  stats.value = { ...stats.value, databases: res.data.databases || 0 }
+  counts.value = { ...emptyDashboardCounts(), ...res.data }
   return true
 }
 
-async function loadApps() {
-  const payload = (await listAllApps()) as any
-  if (payload?.code !== 0) return false
-  const d = payload?.data
-  const n = Array.isArray(d) ? d.length : Array.isArray(d?.rows) ? d.rows.length : d?.total
-  stats.value = { ...stats.value, apps: typeof n === 'number' ? n : 0 }
-  return true
-}
-
-async function loadUnread() {
-  const res = await getUnreadCount()
+async function loadTraffic() {
+  const res = await getDashboardTraffic(TRAFFIC_DAYS)
   if (res?.code !== 0 || !res.data) return false
-  unread.value = res.data.unread || 0
+  traffic.value = Array.isArray(res.data.points) ? res.data.points : []
   return true
 }
 
@@ -669,7 +707,7 @@ async function loadActivity() {
       items.push({
         time: r.created_at,
         icon: ok ? 'material-symbols:login' : 'material-symbols:gpp-maybe',
-        color: ok ? '#67c23a' : '#f56c6c',
+        color: ok ? 'var(--el-color-success)' : 'var(--el-color-danger)',
         title:
           r.status === 'success'
             ? t('dashboardCpanel.recentLoginSuccess')
@@ -685,7 +723,7 @@ async function loadActivity() {
       items.push({
         time: n.created_at,
         icon: 'material-symbols:notifications',
-        color: n.is_read ? '#909399' : '#409eff',
+        color: n.is_read ? 'var(--el-text-color-secondary)' : 'var(--el-color-primary)',
         title: n.title,
         sub: n.body,
       })
@@ -705,11 +743,8 @@ async function loadData() {
   dataLoading.value = true
   const tasks: Array<[SourceKey, () => Promise<unknown>]> = [
     ['account', loadAccount],
-    ['site', loadSites],
-    ['cert', loadCerts],
     ['counts', loadCounts],
-    ['apps', loadApps],
-    ['notice', loadUnread],
+    ['traffic', loadTraffic],
     ['activity', loadActivity],
   ]
   await Promise.all(
@@ -989,6 +1024,49 @@ const updatedText = computed(() =>
 .spec-icon {
   font-size: 15px;
   color: var(--el-color-primary);
+}
+
+/* 流量走势：一行柱状，高度按峰值归一 */
+.trend {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+}
+.trend-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.trend-title {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.trend-total {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-primary);
+}
+.trend-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 46px;
+}
+.trend-bar {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--el-color-primary-light-5);
+  transition: background-color 0.15s ease;
+}
+.trend-bar:hover {
+  background: var(--el-color-primary);
+}
+.trend-empty {
+  padding: 10px 0 2px;
+  font-size: 12px;
 }
 
 /* 需要处理：风险条目可直接点进对应页面 */
