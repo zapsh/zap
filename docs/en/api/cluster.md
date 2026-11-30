@@ -4,7 +4,7 @@ title: Cluster Management
 
 # Cluster Management
 
-> Register other ZAP panels under the master. Credentials are stored encrypted; metrics are sampled by the master. The node view proxies /nodes/{id}/** so reads, writes and terminal sessions happen on the managed node
+> Register other ZAP panels under the master. Credentials are stored encrypted; metrics are sampled by the master. The node view proxies /nodes/{id}/** so reads, writes and terminal sessions happen on the managed node; the whole group is gated by the cluster feature switch under System settings / Zap settings / Features, and returns 403 when it is off
 
 ## GET `/node/list`
 

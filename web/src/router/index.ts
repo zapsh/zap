@@ -510,6 +510,18 @@ async function ensureMenusFresh(roles: string[]): Promise<boolean> {
   return true
 }
 
+/**
+ * 立刻重算侧栏，跳过 `ensureMenusFresh` 的节流。
+ *
+ * 给「功能开关」这类设置页用：它改的就是「哪些菜单该出现」，等下一次导航再比对
+ * 指纹虽然最终也会对上，但用户刚拨完开关、侧栏却纹丝不动，只会怀疑没保存成功，
+ * 于是又点一次、再去刷新浏览器。这里主动走一遍与守卫完全相同的重建路径。
+ */
+export async function refreshMenusNow(): Promise<void> {
+  lastMenuRevisionCheckAt = 0
+  await ensureMenusFresh(useUserStore().roles)
+}
+
 router.beforeEach(async (to, from, next) => {
   BProgress.start()
 

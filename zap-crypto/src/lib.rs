@@ -106,7 +106,7 @@ fn chgrp_panel(path: &Path) {
             let _ = std::os::unix::fs::chown(path, None, Some(gid));
         }
         // 组不存在时 chgrp 必然失败，但绝不能静默跳过：凭据会留在 root:root，
-        // zapd 读不到，症状（如数据库菜单的环境门禁）离根因很远，极难排查。
+        // zapd 读不到，症状（如数据库菜单的能力门禁）离根因很远，极难排查。
         None => eprintln!(
             "[zap-crypto] warning: panel group '{}' not found; {} left root-owned \
              and the panel process may be unable to read it \

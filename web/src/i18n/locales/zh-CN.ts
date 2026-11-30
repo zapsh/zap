@@ -617,13 +617,17 @@ export default {
     rolesPlaceholder: '逗号分隔，如 admin,user',
     options: '选项',
     hidden: '隐藏',
-    /** 环境能力门禁：宿主机没装对应组件时，入口自动不出现在侧栏 */
-    feature: '环境门禁',
-    featurePlaceholder: '选择依赖的组件（默认常显）',
+    /**
+     * 能力门禁：宿主机没装对应组件（docker / mysql），或管理员关掉了整组功能
+     * （cluster），入口都自动不出现在侧栏。措辞刻意不说「安装」，
+     * 否则集群这一项会被显示成「cluster 未安装」——它不是装没装的问题。
+     */
+    feature: '能力门禁',
+    featurePlaceholder: '选择依赖的能力（默认常显）',
     featureAlways: '常显（不限制）',
-    featureReady: '已安装',
-    featureMissing: '未安装',
-    featureBlockedHint: '依赖 {feature}，当前环境未安装，侧栏不会显示该菜单',
+    featureReady: '已就绪',
+    featureMissing: '未就绪',
+    featureBlockedHint: '依赖 {feature}，当前未就绪，侧栏不会显示该菜单',
     keepAlive: '缓存',
     affix: '固定',
     deleteConfirm: '确认删除菜单「{name}」及其子菜单？',
@@ -971,6 +975,34 @@ export default {
     tplDeleted: '模板已删除',
     tplNameRequired: '请填写模板名称',
     tplNoContent: '暂无可用的群发通知模板，点击「管理模板」创建',
+  },
+
+  /** 系统管理 · Zap 设置 · 功能开关 */
+  featureCfg: {
+    title: '功能开关',
+    subtitle: '用不上的整组功能可以关掉，侧栏入口与后台任务一起停用',
+    intro:
+      '这里控制的是「整套功能是否出现在面板里」，不是某个页面的权限。关掉不会删除任何数据，重新打开即恢复原样。',
+    auto: '自动',
+    autoHint: '未手动设置过，当前按「是否已纳管节点」自动判定；拨动一次开关即固定为该档位。',
+    whatItCovers: '关闭后具体影响什么',
+    scopeMenus: '侧栏不再出现相关菜单，动态路由也不注册——直接敲地址会落到 404，而不是一个空白页。',
+    scopeHome: '首页去掉对应的统计卡与快捷入口，不再为它们发请求。',
+    scopeJobs: '相关后台任务停止轮转，不再产生没人看的事件和站内信。',
+    scopeApi: '服务端同时拒绝对应接口，避免残留的会话（如节点视图上下文）绕过界面继续操作。',
+    scopeNote: '开关只改可见性与运行，配置、历史数据、授权关系都原样保留。',
+    cluster: '集群（纳管其它 ZAP 实例）',
+    clusterDesc:
+      '供一台面板集中查看 / 管理多台 ZAP：侧栏「集群」下的监控大屏与节点管理、首页的集群节点概览、跨节点批量操作。只管理这台服务器就关掉它。',
+    clusterNodes: '当前已纳管 {n} 个节点',
+    clusterTurnOffConfirm:
+      '关闭后将立即停止对这 {n} 个节点的采集与告警巡检，侧栏「集群」入口同时消失。节点配置与历史监控数据都会保留，重新打开即恢复。',
+    clusterTurnOff: '仍然关闭',
+    clusterOn: '集群功能已开启',
+    clusterOff: '集群功能已关闭',
+    loadFailed: '读取功能状态失败，下面的开关已禁用——先修复面板与后端的连接再试。',
+    retry: '重试',
+    saveFailed: '保存失败',
   },
 
   /** 系统管理 · Zap 设置 */

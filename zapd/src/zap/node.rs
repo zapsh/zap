@@ -810,6 +810,11 @@ struct NodeRow {
 /// 由 `job.rs` 的 cron 每 15s 触发。整轮不返回错误——单个节点失败只影响它自己
 /// 的 `online` 与退避窗口，否则一台掉线会让任务在调度器里一直报错。
 pub async fn collect_round() {
+    // 集群功能关闭时整轮跳过：单机实例不该每 15s 空转一次（查节点表 + 逐个抓远端）。
+    // 开关读的是内存里的 conf；未显式设置时才多查一次节点数，代价可以忽略。
+    if !crate::zap::cluster_flag::is_enabled().await {
+        return;
+    }
     let pool = get_db_pool().await;
     let rows: Vec<(i64, String, String, i64, String)> = sqlx::query_as(
         "SELECT id, base_url, api_token, insecure_tls, version FROM nodes WHERE status = 1",
@@ -968,6 +973,10 @@ pub async fn reset_node_state(node_id: i64) {
 /// 每分钟巡检一次受管节点：离线 / CPU / 内存 / 磁盘超阈值时写事件 + 站内信，
 /// 可选发管理员邮件。同一节点同一类告警在冷却期内只发一次（由事件表去重）。
 pub async fn check_alerts() {
+    // 同 collect_round：功能关闭时不再巡检节点告警，免得往事件表里写没人看的通知
+    if !crate::zap::cluster_flag::is_enabled().await {
+        return;
+    }
     let Some(pool) = crate::db::get_db_pool_opt().await else {
         return;
     };

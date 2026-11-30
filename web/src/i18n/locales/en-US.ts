@@ -584,13 +584,15 @@ const enUS: Messages = {
     rolesPlaceholder: 'Comma separated, e.g. admin,user',
     options: 'Options',
     hidden: 'Hidden',
+    // Wording deliberately avoids "installed": a gate can also be a feature the
+    // admin switched off (cluster), which is not an installation question.
     feature: 'Requires',
-    featurePlaceholder: 'Pick the component it depends on (always visible by default)',
+    featurePlaceholder: 'Pick the capability it depends on (always visible by default)',
     featureAlways: 'Always visible',
-    featureReady: 'installed',
-    featureMissing: 'not installed',
+    featureReady: 'ready',
+    featureMissing: 'not ready',
     featureBlockedHint:
-      'Requires {feature}, which is missing on this host — this menu stays out of the sidebar',
+      'Requires {feature}, which is not available right now — this menu stays out of the sidebar',
     keepAlive: 'Keep Alive',
     affix: 'Affix',
     deleteConfirm: 'Delete menu "{name}" and its sub-menus?',
@@ -949,6 +951,42 @@ const enUS: Messages = {
     tplDeleted: 'Template deleted',
     tplNameRequired: 'Please enter a template name',
     tplNoContent: 'No broadcast templates yet; click "Manage templates" to create one',
+  },
+
+  /** System · Zap settings · Feature switches */
+  featureCfg: {
+    title: 'Features',
+    subtitle:
+      'Turn off whole feature groups you do not use; menu entries and background jobs stop too',
+    intro:
+      'These switches control whether a feature shows up in the panel at all — they are not page permissions. Turning a feature off deletes no data; switch it back on and everything is as it was.',
+    auto: 'Auto',
+    autoHint:
+      'Not set manually, so it is derived from whether any node is managed. Flipping the switch once pins it to that value.',
+    whatItCovers: 'What turning it off actually does',
+    scopeMenus:
+      'The related menus disappear from the sidebar and their dynamic routes are not registered — typing the URL lands on 404 instead of a blank page.',
+    scopeHome:
+      'The matching statistic card and shortcut on the dashboard are removed and no longer requested.',
+    scopeJobs:
+      'Related background jobs stop rotating, so no unreadable events or notifications are produced.',
+    scopeApi:
+      'The server rejects the matching APIs too, so a leftover session (e.g. a node view context) cannot keep operating past the UI.',
+    scopeNote:
+      'The switch only affects visibility and runtime; configuration, history and grants are kept untouched.',
+    cluster: 'Cluster (manage other ZAP instances)',
+    clusterDesc:
+      'Lets one panel watch and operate several ZAP instances: the Cluster menus (dashboard and nodes), the node overview card on the home page, and cross-node batch operations. Turn it off if this server is all you manage.',
+    clusterNodes: '{n} node(s) currently managed',
+    clusterTurnOffConfirm:
+      'Closing it stops metric collection and alert checks for these {n} node(s) at once, and the Cluster menus disappear. Node configuration and historical metrics are kept; switching it back on restores everything.',
+    clusterTurnOff: 'Turn off anyway',
+    clusterOn: 'Cluster feature enabled',
+    clusterOff: 'Cluster feature disabled',
+    loadFailed:
+      'Could not read feature status. The switches below are disabled rather than showing a guessed position — fix connectivity first.',
+    retry: 'Retry',
+    saveFailed: 'Failed to save',
   },
 
   zapCfg: {

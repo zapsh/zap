@@ -22,7 +22,7 @@
       Bento 栅格：12 列，按信息权重分大小格。
       业务概览占窄格，服务器状态占主格，入口导航 / 信息类占侧格，不再是一排等大的卡片。
     -->
-    <section class="bento">
+    <section class="bento" :style="{ '--kpi-span-wide': String(kpiSpanWide) }">
       <!-- 业务概览：点卡片直达对应管理页 -->
       <el-card
         v-for="c in overviewCards"
@@ -311,6 +311,7 @@ import {
   getSystemOverview,
 } from '@/api/dashboard'
 import { getNodesOverview, type NodeSummary } from '@/api/node'
+import { useFeatureStore } from '@/stores/feature'
 
 interface DiskRow {
   mount_point: string
@@ -343,6 +344,15 @@ interface NetStatPoint {
 
 const { t } = useI18n()
 const router = useRouter()
+const featureStore = useFeatureStore()
+
+/**
+ * 集群功能是否还在。
+ *
+ * 判成「没读到也照常显示」（`!== false`）：读开关是个本地接口，失败说明面板本身
+ * 就出问题了，这时候把统计卡悄悄摘掉只会让人以为「集群没了」，比多显示一张卡更难排查。
+ */
+const clusterOn = computed(() => featureStore.clusterEnabled !== false)
 
 /** 硬件 / 版本等慢变量：进页面拉一次即可 */
 const sysinfo = ref<Record<string, any>>({})
@@ -370,7 +380,7 @@ const liveReady = ref(false)
  * 快捷入口按职责分三组。左侧菜单本来就有这些页面，首页不再摆一排等大的卡片，
  * 而是收进一张侧格卡片里，靠分组标题建立层级，视线一扫就能定位。
  */
-const navGroups = computed(() => [
+const allNavGroups = computed(() => [
   {
     title: t('dashboardAdmin.groupContent'),
     entries: [
@@ -444,6 +454,17 @@ const navGroups = computed(() => [
   },
 ])
 
+/**
+ * 集群关闭时把对应快捷入口一起摘掉：侧栏菜单已经没了，首页留一个指向 404 的按钮
+ * 只会让人以为面板坏了。整组空了就连分组标题一起收掉，不留空壳。
+ */
+const navGroups = computed(() => {
+  if (clusterOn.value) return allNavGroups.value
+  return allNavGroups.value
+    .map((g) => ({ ...g, entries: g.entries.filter((e) => !e.path.startsWith('/cluster')) }))
+    .filter((g) => g.entries.length > 0)
+})
+
 const overviewCards = computed(() => {
   const nodes = nodeSummary.value
   const num = (v: number) => (countsReady.value ? String(v) : '-')
@@ -475,18 +496,27 @@ const overviewCards = computed(() => {
       bg: '#f0f9eb',
       path: '/database/index',
     },
-    {
-      key: 'nodes',
-      // 没纳管节点时显示 '-'，点进去就是集群大屏
-      title: t('dashboardAdmin.clusterNodes'),
-      value: nodes && nodes.total ? `${nodes.online}/${nodes.total}` : '-',
-      icon: 'material-symbols:dns',
-      color: '#e6a23c',
-      bg: '#fdf6ec',
-      path: '/cluster/monitor',
-    },
+    // 集群关闭时这张卡直接不出现：它的数据来源 /node/overview 已被服务端拒绝，
+    // 留一张永远显示 '-' 的卡比没有更让人困惑。少一张卡由 --kpi-span-wide 摊满 12 列。
+    ...(clusterOn.value
+      ? [
+          {
+            key: 'nodes',
+            // 没纳管节点时显示 '-'，点进去就是集群大屏
+            title: t('dashboardAdmin.clusterNodes'),
+            value: nodes && nodes.total ? `${nodes.online}/${nodes.total}` : '-',
+            icon: 'material-symbols:dns',
+            color: '#e6a23c',
+            bg: '#fdf6ec',
+            path: '/cluster/monitor',
+          },
+        ]
+      : []),
   ]
 })
+
+/** 宽屏每张 KPI 卡占几列；取整保证 `span` 永远是合法整数，卡片数变了也不会算出小数 */
+const kpiSpanWide = computed(() => Math.floor(12 / overviewCards.value.length))
 
 /** 构建信息缺失时 vergen 会返回 unknown，统一不展示内部占位串 */
 function meta(value: any) {
@@ -757,13 +787,14 @@ async function loadLive() {
 /** 慢变量：磁盘 / 网络累计 / 集群节点汇总，60s 一轮 */
 async function loadSlow() {
   slowLoading.value = true
-  const [overviewResp, nodesResp] = await Promise.allSettled([
-    getSystemOverview(),
-    getNodesOverview(),
-  ])
+  // 先确认开关状态再决定发不发节点请求：ensureLoaded 有并发去重，多轮调用只发一次
+  await featureStore.ensureLoaded()
+  // 集群关闭时连请求都不发：服务端会直接 403，每 60s 制造一次失败请求毫无意义
+  const nodesReq = clusterOn.value ? getNodesOverview() : Promise.resolve(null)
+  const [overviewResp, nodesResp] = await Promise.allSettled([getSystemOverview(), nodesReq])
   if (overviewResp.status === 'fulfilled' && overviewResp.value.code === 0)
     overview.value = overviewResp.value.data || {}
-  if (nodesResp.status === 'fulfilled' && nodesResp.value.code === 0)
+  if (nodesResp.status === 'fulfilled' && nodesResp.value?.code === 0)
     nodeSummary.value = nodesResp.value.data?.summary ?? null
   slowLoading.value = false
   slowReady.value = true
@@ -832,13 +863,18 @@ onMounted(async () => {
   border-radius: 10px;
 }
 
+/*
+ * 宽屏下 KPI 卡按张数均分：4 张各占 3 列，集群关闭后剩 3 张各占 4 列。
+ * 写死 span 3 的话，少一张卡右下角就会空出一块——看着像布局坏了，而不是功能关了。
+ * 窄屏保持一行两张不动：那里 4 列宽的卡片放不下数字。
+ */
 .tile--kpi {
   grid-column: span 6;
 }
 
 @media (min-width: 992px) {
   .tile--kpi {
-    grid-column: span 3;
+    grid-column: span var(--kpi-span-wide, 3);
   }
 
   /* 状态指标吃主格，入口导航吃侧格 */

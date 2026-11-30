@@ -17,6 +17,7 @@ pub mod cache_clean;
 pub mod cert_renew;
 pub mod certmgr;
 pub mod cloud;
+pub mod cluster_flag;
 pub mod crypto;
 pub mod docker_build;
 pub mod fastcgi;

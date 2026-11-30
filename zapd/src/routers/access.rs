@@ -1046,6 +1046,14 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::Admin,
         Some(Perm::action("system.config", "firewall")),
     ),
+    // 功能总开关（集群）：读的是「当前这台实例」的状态，因此刻意**不**做成
+    // 主控自有面——节点视图里打开这个面板，看到的就该是被接管那台机器的档位，
+    // 与同页其它 /system/config/* 一致。返回里有节点数量，两类操作都只给管理员。
+    (
+        "/system/config/cluster",
+        Required::Admin,
+        Some(Perm::module("system.config")),
+    ),
     (
         "/system/config",
         Required::Admin,

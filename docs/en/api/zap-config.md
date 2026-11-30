@@ -4,7 +4,7 @@ title: ZAP Settings
 
 # ZAP Settings
 
-> 动态修改 zap.yaml 的 server.*：绑定 IP / 监听端口 / 面板 HTTPS 证书 / URL 前缀；仅 admin，保存后需重启 zapd 生效
+> 动态修改 zap.yaml 的 server.*：绑定 IP / 监听端口 / 面板 HTTPS 证书 / URL 前缀；仅 admin，保存后需重启 zapd 生效；其中「功能开关」是运行期开关，保存即生效，不需要重启面板
 
 ## GET `/system/config/zap`
 
@@ -42,4 +42,30 @@ curl -X POST "https://<host>/api/system/config/zap" \
 curl -X POST "https://<host>/api/system/config/zap/ssl/self-sign" \
   -H "Authorization: Bearer <token>"
 ```
+
+## GET `/system/config/cluster`
+
+Read the cluster feature switch: enabled, manual (false = derived from whether any node is managed), node_count
+
+```bash
+curl -X GET "https://<host>/api/system/config/cluster" \
+  -H "Authorization: Bearer <token>"
+```
+
+## POST `/system/config/cluster`
+
+保存集群功能开关，保存即生效：关闭后侧栏「集群」菜单与动态路由消失、节点采集与告警巡检停止、集群接口返回 403，但节点配置与历史数据原样保留（仅 admin）
+
+```bash
+curl -X POST "https://<host>/api/system/config/cluster" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+     "enabled": "<bool>"
+   }'
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| enabled | bool | Yes | true 开启 / false 关闭；写入即为显式值，此后不再跟随节点数量自动变化 |
 

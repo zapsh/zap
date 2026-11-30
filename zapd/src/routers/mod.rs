@@ -36,6 +36,59 @@ async fn demo_readonly_guard(req: Request, next: Next) -> Result<Response, Respo
     Ok(next.run(req).await)
 }
 
+/// 集群功能守卫：总开关关闭时，整组集群接口（含节点接管代理）一律拒绝。
+///
+/// 为什么要在服务端拦而不是只藏前端入口：节点视图的上下文存在 `sessionStorage`
+/// （`zap_node_context`），关掉开关后残留的会话仍会把所有请求改写成
+/// `/api/nodes/{id}/**`。那等于「功能已经关了，人还在远端机器上执行操作」。
+/// 前端也清上下文，但守卫必须在服务端说得上话。
+#[allow(clippy::result_large_err)] // axum 中间件约定 Result<Response, Response>
+async fn cluster_guard(req: Request, next: Next) -> Result<Response, Response> {
+    if crate::zap::cluster_flag::is_enabled().await {
+        return Ok(next.run(req).await);
+    }
+    Err((
+        StatusCode::FORBIDDEN,
+        Json(json!({
+            "code": -1,
+            "message": "集群功能已关闭，请在「系统设置 → Zap 设置 → 功能开关」中开启"
+        })),
+    )
+        .into_response())
+}
+
+/// 集群接口（受管节点 + 跨节点监控 + 节点接管代理）。
+///
+/// 单独成组只为一处挂 `cluster_guard`：以后新增 `/node*` 接口默认就被开关管住，
+/// 不必每条 handler 记着加判断，也不会漏一条就出现「关了一半」。
+fn node_routers() -> Router {
+    Router::new()
+        .route("/node/list", get(node::list))
+        .route("/node/add", post(node::add))
+        .route("/node/update", post(node::update))
+        .route("/node/delete", post(node::remove))
+        .route("/node/test", post(node::test))
+        .route("/node/refresh", post(node::refresh))
+        .route("/node/overview", get(node::overview))
+        .route("/node/status", get(node::status))
+        // 分组 / 批量 / 归属 / 告警
+        .route("/node/group/list", get(node::group_list))
+        .route("/node/group/add", post(node::group_add))
+        .route("/node/group/update", post(node::group_update))
+        .route("/node/group/delete", post(node::group_delete))
+        .route("/node/batch/update", post(node::batch_update))
+        .route("/node/batch/script", post(node::batch_script))
+        .route("/node/owners", get(node::owners))
+        .route(
+            "/node/alert/config",
+            get(node::alert_config_get).post(node::alert_config_set),
+        )
+        .route("/node/alert/events", get(node::alert_events))
+        // 节点视图：完整接管反向代理（读写 / 终端 / 下载，详见 routers::node::proxy）
+        .route("/nodes/{id}/{*rest}", any(node::proxy))
+        .layer(middleware::from_fn(cluster_guard))
+}
+
 pub mod access;
 pub mod app;
 pub mod appstore;
@@ -61,6 +114,7 @@ pub mod ssl;
 pub mod system_audit;
 pub mod system_backup;
 pub mod system_basic;
+pub mod system_cluster;
 pub mod system_config;
 pub mod system_cron;
 pub mod system_env;
@@ -306,30 +360,11 @@ fn api_routers() -> Router {
         .route("/dashboard/sites", get(dashboard::sites))
         // 仪表盘「客户概览」轻量列表（经销商）
         .route("/dashboard/customers", get(dashboard::customers))
-        // 集群（受管节点注册 + 跨节点监控）
-        .route("/node/list", get(node::list))
-        .route("/node/add", post(node::add))
-        .route("/node/update", post(node::update))
-        .route("/node/delete", post(node::remove))
-        .route("/node/test", post(node::test))
-        .route("/node/refresh", post(node::refresh))
-        .route("/node/overview", get(node::overview))
-        .route("/node/status", get(node::status))
-        // 分组 / 批量 / 归属 / 告警
-        .route("/node/group/list", get(node::group_list))
-        .route("/node/group/add", post(node::group_add))
-        .route("/node/group/update", post(node::group_update))
-        .route("/node/group/delete", post(node::group_delete))
-        .route("/node/batch/update", post(node::batch_update))
-        .route("/node/batch/script", post(node::batch_script))
-        .route("/node/owners", get(node::owners))
-        .route(
-            "/node/alert/config",
-            get(node::alert_config_get).post(node::alert_config_set),
-        )
-        .route("/node/alert/events", get(node::alert_events))
-        // 节点视图：完整接管反向代理（读写 / 终端 / 下载，详见 routers::node::proxy）
-        .route("/nodes/{id}/{*rest}", any(node::proxy))
+        // 集群（受管节点注册 + 跨节点监控 + 节点接管代理）：整组受功能总开关约束
+        .merge(node_routers())
+        // 功能总开关（当前只有集群）：读写都仅管理员，见 routers::access 的声明
+        .route("/system/config/cluster", get(system_cluster::cluster_get))
+        .route("/system/config/cluster", post(system_cluster::cluster_set))
         // 套餐（Packages）：创建客户时选择的资源套餐
         .route("/system/package/list", get(package::package_list))
         .route("/system/package/add", post(package::package_add))
@@ -425,7 +460,7 @@ fn api_routers() -> Router {
         .route("/system/menus/tree", get(system_menu::get_menus_tree))
         // 可见菜单集合指纹：前端据此发现「能力变化」（如装了 Docker）并重拉菜单
         .route("/system/menus/revision", get(system_menu::menus_revision))
-        // 可选环境门禁清单（给菜单管理页下拉），与侧栏判定同源
+        // 可选能力门禁清单（给菜单管理页下拉），与侧栏判定同源
         .route("/system/menus/features", get(system_menu::menus_features))
         .route("/system/menus/list", get(system_menu::menu_list))
         .route("/system/menus/add", post(system_menu::menu_add))

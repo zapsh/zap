@@ -64,6 +64,8 @@ pub async fn init_schema() {
         0 => {}
         n => info!("菜单补种: 新增 {n} 项"),
     }
+    // 存量库里的集群菜单补打功能门禁标记（新库由种子直接带上）
+    tag_cluster_menu_feature().await;
     // 菜单与授权在建表那一步一次性播种完毕（见 menu_seed），加入口只改种子清单。
     // 动作级权限点（请求级鉴权依据；role_menus 仅用于菜单渲染）
     init_role_permissions_table().await;
@@ -836,6 +838,25 @@ async fn rename_cluster_menu() {
             .await
     {
         warn!("菜单更名「多节点」→「集群」失败: {e}");
+    }
+}
+
+/// 给存量库的集群菜单补上 `feature = 'cluster'` 门禁（新库由种子直接带上）。
+///
+/// 条件里带 `feature = ''`：管理员若已给这条菜单设过别的门禁，说明是他自己的安排，
+/// 升级不能悄悄改掉。三个 name 都写上是必要的——`cluster` 是目录、摘掉它整棵子树
+/// 就不显示，但「菜单管理」页会逐条列出门禁状态，子菜单留着空字符串会让人以为
+/// 它们各自不受开关约束（与 docker / mysql 组的既有做法一致）。
+async fn tag_cluster_menu_feature() {
+    let pool = get_db_pool().await;
+    if let Err(e) = sqlx::query(
+        "UPDATE menus SET feature = 'cluster' \
+         WHERE name IN ('cluster', 'cluster-monitor', 'cluster-nodes') AND feature = ''",
+    )
+    .execute(pool)
+    .await
+    {
+        warn!("集群菜单补打功能门禁标记失败: {e}");
     }
 }
 

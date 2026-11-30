@@ -326,7 +326,7 @@ onMounted(() => {
         <el-form-item :label="t('menus.sort')">
           <el-input-number v-model="form.sort_order" :min="0" />
         </el-form-item>
-        <!-- 环境门禁：组件没装就自动不出现在侧栏，装好自动回来 -->
+        <!-- 能力门禁：组件没装、或整组功能被关掉时，入口自动不出现在侧栏 -->
         <el-form-item v-if="form.type !== 'button'" :label="t('menus.feature')">
           <el-select
             v-model="form.feature"

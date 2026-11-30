@@ -155,3 +155,28 @@ export interface ZapSecurityData {
 export function getZapSecurity() {
   return http.get<ApiResponse<ZapSecurityData>>('/system/config/zap/security')
 }
+
+/**
+ * 功能总开关（当前只有「集群」）。
+ *
+ * 单独一对接口而不是塞进 /system/config/zap：那个端点改完必须重启面板，
+ * 这里的开关保存即生效。读写都只给管理员（返回值里带节点数量）。
+ */
+export interface ClusterFeature {
+  /** 当前是否生效 */
+  enabled: boolean
+  /** 管理员是否显式设置过；false 表示按「已纳管节点数」自动判定 */
+  manual: boolean
+  /** 现有节点数，用于提示「关掉后有多少台机器的监控会停」 */
+  node_count: number
+}
+
+/** 读取集群功能开关状态（登录即可读） */
+export function getClusterFeature() {
+  return http.get<ApiResponse<ClusterFeature>>('/system/config/cluster')
+}
+
+/** 保存集群功能开关（仅管理员） */
+export function setClusterFeature(enabled: boolean) {
+  return http.post<ApiResponse<ClusterFeature>>('/system/config/cluster', { enabled })
+}

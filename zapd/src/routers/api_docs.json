@@ -180,8 +180,8 @@
     {
       "name": "集群管理",
       "name_en": "Cluster Management",
-      "description": "主控纳管其它 ZAP 面板：凭据加密存储、监控数据由主控采样落库；节点视图经 /nodes/{id}/** 反向代理，读写与终端都发生在受管节点上",
-      "description_en": "Register other ZAP panels under the master. Credentials are stored encrypted; metrics are sampled by the master. The node view proxies /nodes/{id}/** so reads, writes and terminal sessions happen on the managed node",
+      "description": "主控纳管其它 ZAP 面板：凭据加密存储、监控数据由主控采样落库；节点视图经 /nodes/{id}/** 反向代理，读写与终端都发生在受管节点上；本组接口整体受「系统设置 → Zap 设置 → 功能开关」的集群总开关约束，关闭时一律返回 403",
+      "description_en": "Register other ZAP panels under the master. Credentials are stored encrypted; metrics are sampled by the master. The node view proxies /nodes/{id}/** so reads, writes and terminal sessions happen on the managed node; the whole group is gated by the cluster feature switch under System settings / Zap settings / Features, and returns 403 when it is off",
       "endpoints": [
         { "method": "GET", "path": "/node/list", "summary": "受管节点列表（在线状态 / 分组 / 凭据状态 / 最近错误），按归属隔离", "summary_en": "List managed nodes with online status, group, credential status and last error; scoped by ownership", "params": [
           { "name": "keyword", "type": "string", "required": false, "desc": "按名称 / 地址 / 公网 IP / 备注搜索", "desc_en": "Search name, URL, public IP or remark" },
@@ -580,14 +580,18 @@
     },
     {
       "name": "Zap 设置（面板自身配置）",
-      "description": "动态修改 zap.yaml 的 server.*：绑定 IP / 监听端口 / 面板 HTTPS 证书 / URL 前缀；仅 admin，保存后需重启 zapd 生效",
+      "description": "动态修改 zap.yaml 的 server.*：绑定 IP / 监听端口 / 面板 HTTPS 证书 / URL 前缀；仅 admin，保存后需重启 zapd 生效；其中「功能开关」是运行期开关，保存即生效，不需要重启面板",
       "endpoints": [
         { "method": "GET", "path": "/system/config/zap", "summary": "读取 Zap 设置：server 配置、当前面板证书信息（CN / 域名 / 有效期 / 是否与私钥匹配）、证书库可选证书、zap.yaml 路径与内容" },
         { "method": "POST", "path": "/system/config/zap", "summary": "保存 Zap 设置，按 Tab 部分提交（只传本次修改的部分，未传字段保持不变）", "params": [
           { "name": "server", "type": "object", "required": false, "desc": "服务设置：address（绑定 IP，如 0.0.0.0）、port（1-65535）、url_prefix（留空表示不启用前缀）" },
           { "name": "ssl", "type": "object", "required": false, "desc": "证书设置：source（self-signed / library / manual）、cert_id（library 时必填）、cert_file、key_file、cert_content、key_content（manual 时必填，PEM 且需与证书匹配）" }
         ] },
-        { "method": "POST", "path": "/system/config/zap/ssl/self-sign", "summary": "删除现有证书文件并重新签发自签证书（重启 zapd 后生效）" }
+        { "method": "POST", "path": "/system/config/zap/ssl/self-sign", "summary": "删除现有证书文件并重新签发自签证书（重启 zapd 后生效）" },
+        { "method": "GET", "path": "/system/config/cluster", "summary": "读取集群功能开关：enabled 当前生效值、manual 管理员是否显式设置过（false = 按是否已纳管节点自动判定）、node_count 现有节点数", "summary_en": "Read the cluster feature switch: enabled, manual (false = derived from whether any node is managed), node_count" },
+        { "method": "POST", "path": "/system/config/cluster", "summary": "保存集群功能开关，保存即生效：关闭后侧栏「集群」菜单与动态路由消失、节点采集与告警巡检停止、集群接口返回 403，但节点配置与历史数据原样保留（仅 admin）", "params": [
+          { "name": "enabled", "type": "bool", "required": true, "desc": "true 开启 / false 关闭；写入即为显式值，此后不再跟随节点数量自动变化" }
+        ] }
       ]
     }
   ]

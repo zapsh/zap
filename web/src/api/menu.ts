@@ -25,7 +25,7 @@ export interface MenuItem {
   status: number
 }
 
-/** 可选的环境门禁项（后端 feature::ALL 下发，新增能力不必改前端） */
+/** 可选的能力门禁项（后端 feature::ALL 下发，新增能力不必改前端） */
 export interface FeatureOption {
   key: string
   available: boolean
@@ -70,7 +70,7 @@ export function getMenuList() {
   return http.get<ApiResponse<MenuItem[]>>('/system/menus/list')
 }
 
-/** 可选环境门禁清单 + 当前可用性 */
+/** 可选能力门禁清单 + 当前可用性 */
 export function getFeatureCatalog() {
   return http.get<ApiResponse<FeatureOption[]>>('/system/menus/features')
 }

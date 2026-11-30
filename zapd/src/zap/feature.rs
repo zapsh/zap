@@ -12,8 +12,9 @@
 //!
 //! ## 与 `hidden` 的分工
 //!
-//! - `hidden`：**人工开关**——这个入口在页面里另有去处（如 SSL 的 DNS 服务商改成抽屉）；
-//! - `feature`：**环境开关**——组件没装就根本没有入口。
+//! - `hidden`：**单条菜单的人工开关**——这个入口在页面里另有去处（如 SSL 的 DNS 服务商改成抽屉）；
+//! - `feature`：**整组能力的开关**——宿主机没装（docker / mysql），
+//!   或管理员没启用这一整套功能（cluster），就根本没有入口。
 //!
 //! 两者是 AND 关系，别混用，否则后人只能靠注释猜这条为什么看不见。
 //!
@@ -60,9 +61,18 @@ pub const FEATURE_DOCKER: &str = "docker";
 /// 否则用户点进去满屏报错、还以为面板坏了。
 pub const FEATURE_MYSQL: &str = "mysql";
 
-/// 所有已实现的能力。菜单管理页的「环境门禁」下拉据此出选项，
+/// 集群（`/cluster`）：管理员在「Zap 设置 → 功能开关」里启用才给入口。
+///
+/// 与 docker / mysql 不同，这一项不是探测宿主机装了什么，而是读一个设置值
+/// （见 [`crate::zap::cluster_flag`]）：绝大多数实例只管一台服务器，用不上纳管节点，
+/// 侧栏却常年挂着监控大屏和节点管理。走同一套 feature 机制而不是在前端 `v-if`，
+/// 是为了让**路由注册**也跟着消失——菜单是动态路由的唯一来源，
+/// 只藏侧栏不摘路由的话，手敲 `/cluster/nodes` 还是进得去。
+pub const FEATURE_CLUSTER: &str = "cluster";
+
+/// 所有已实现的能力。菜单管理页的「能力门禁」下拉据此出选项，
 /// 新增能力只要在这里登记，不必再改前端。
-pub const ALL: &[&str] = &[FEATURE_DOCKER, FEATURE_MYSQL];
+pub const ALL: &[&str] = &[FEATURE_DOCKER, FEATURE_MYSQL, FEATURE_CLUSTER];
 
 type FeatureMap = HashMap<String, bool>;
 
@@ -107,7 +117,7 @@ pub async fn available(feature: &str) -> bool {
     snapshot().await.get(feature).copied().unwrap_or(true)
 }
 
-/// 能力清单及其当前可用性：给菜单管理页的「环境门禁」下拉用。
+/// 能力清单及其当前可用性：给菜单管理页的「能力门禁」下拉用。
 ///
 /// 顺带把可用性一并返回，管理员才能在下拉旁看到「当前环境未安装」——
 /// 否则配完一脸困惑：侧栏为什么没有。
@@ -160,6 +170,7 @@ async fn refresh() -> FeatureMap {
         let value = match *key {
             FEATURE_DOCKER => probe_docker().await,
             FEATURE_MYSQL => probe_database().await,
+            FEATURE_CLUSTER => crate::zap::cluster_flag::probe().await,
             // 没实现探测的能力不算「降格」，交给 `available` 的 fail-open 放行
             _ => None,
         };

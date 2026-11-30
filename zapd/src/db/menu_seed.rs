@@ -167,7 +167,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     )
     .icon("material-symbols:database")
     .redirect("/database/index")
-    // 环境门禁：宿主机装了 MySQL/MariaDB 且 zapadm 凭据已配置才显示（见 zap::feature）
+    // 能力门禁：宿主机装了 MySQL/MariaDB 且 zapadm 凭据已配置才显示（见 zap::feature）
     .feature("mysql")
     .affix(),
     MenuSeed::new(
@@ -503,9 +503,14 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .icon("material-symbols:article")
     .affix(),
     // ── 集群（目录）：主控面板查看 / 管理其它 ZAP 节点 ──────────
+    //
+    // 打了 feature="cluster" 门禁：绝大多数实例只管一台服务器，用不上纳管节点，
+    // 侧栏却常年挂着这两个入口。开关在「系统设置 → Zap 设置 → 功能开关」，
+    // 生效规则见 `zap::cluster_flag`（没手动设置过 = 已纳管节点才开）。
     MenuSeed::new("cluster", "集群", "dir", "/cluster", "Layout", R_ADMIN, 1)
         .icon("material-symbols:deployed-code")
         .redirect("/cluster/monitor")
+        .feature("cluster")
         .affix(),
     MenuSeed::new(
         "cluster-monitor",
@@ -518,6 +523,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     )
     .parent("cluster")
     .icon("material-symbols:stacked-bar-chart")
+    .feature("cluster")
     .affix(),
     MenuSeed::new(
         "cluster-nodes",
@@ -530,6 +536,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     )
     .parent("cluster")
     .icon("material-symbols:dns")
+    .feature("cluster")
     .affix(),
     // ── 团队成员：入口已并入「个人中心」，整组隐藏 ──────────────
     MenuSeed::new(

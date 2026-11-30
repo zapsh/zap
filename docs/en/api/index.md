@@ -9,7 +9,7 @@ Some endpoint descriptions have no English text yet and fall back to the Chinese
 Add `summary_en` / `desc_en` fields in `zapd/src/routers/api_docs.json` and re-run `npm run gen:api`.
 :::
 
-> 177 endpoints in total, base path `/api`. The sidebar groups them by feature.
+> 179 endpoints in total, base path `/api`. The sidebar groups them by feature.
 
 ## Authentication
 
@@ -50,4 +50,4 @@ Any `code` other than 0 means failure; `message` carries a human-readable error 
 | [Site Applications](/en/api/site-app) | 9 |
 | [Development (API Tokens)](/en/api/token) | 5 |
 | [SSL/TLS (Certificates)](/en/api/ssl) | 8 |
-| [ZAP Settings](/en/api/zap-config) | 3 |
+| [ZAP Settings](/en/api/zap-config) | 5 |

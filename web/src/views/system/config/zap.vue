@@ -9,6 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { Download, Setting, Bell } from '@/icons'
 import NavPillPanels from '@/components/NavPillPanels.vue'
 import ZapPanel from './ZapPanel.vue'
+import FeaturePanel from './FeaturePanel.vue'
 import MirrorPanel from './MirrorPanel.vue'
 import CachePanel from './CachePanel.vue'
 import SecurityPanel from './SecurityPanel.vue'
@@ -30,6 +31,13 @@ const tabs = computed(() => [
     icon: Setting,
     panel: ZapPanel,
     hint: t('zapCfg.pillHint'),
+  },
+  {
+    key: 'feature',
+    label: t('featureCfg.title'),
+    icon: Setting,
+    panel: FeaturePanel,
+    hint: t('featureCfg.subtitle'),
   },
   {
     key: 'mirror',
