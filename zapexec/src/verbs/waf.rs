@@ -995,7 +995,7 @@ fn downloader() -> String {
 }
 
 /// 包下载源（与 appstore 安装脚本同源）：面板「系统设置 → 下载源」写入
-/// `{data}/mirror.yaml`，没配就退回内置默认源。
+/// `server_env.yaml` 的 conf，没配就退回内置默认源。
 ///
 /// WAF 的三个包（libmodsecurity / 连接器 / CRS）都从 `<源>/modsecurity/` 取，
 /// **不访问 GitHub** —— 与 install.sh 保持一致的取包约定。

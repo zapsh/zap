@@ -12,7 +12,7 @@ export interface MirrorData {
   /** 当前生效的下载源：http(s) 镜像，或 file:// 开头的本地目录 */
   pkgMirror: string
   updatedAt: number
-  /** 配置文件路径（{data}/mirror.yaml），排障时给人看 */
+  /** 配置文件路径（{data}/server_env.yaml），排障时给人看 */
   path: string
   /** true = 本地目录源（离线环境） */
   isLocal: boolean

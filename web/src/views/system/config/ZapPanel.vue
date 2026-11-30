@@ -232,13 +232,6 @@
 
         <!-- ── 配置文件 ─────────────────────────────────── -->
         <el-tab-pane :label="t('zapCfg.tabFile')" name="file">
-          <el-alert
-            type="info"
-            :closable="false"
-            show-icon
-            :title="t('zapCfg.fileHint')"
-            style="margin-bottom: 16px"
-          />
           <el-descriptions :column="1" border size="small" style="max-width: 760px">
             <el-descriptions-item :label="t('zapCfg.filePath')">
               {{ configPath || '-' }}
@@ -249,14 +242,6 @@
               </el-tag>
             </el-descriptions-item>
           </el-descriptions>
-          <!--
-            只给路径，不回显内容，也不提供复制：zap.yaml 里的 jwt.jwt_secure 是签发
-            管理员凭据的密钥，界面上摊开它没有任何用途（这一栏本来就只读），
-            却多出一整面泄露渠道。要看完整内容，按下面的命令直接读文件。
-          -->
-          <p v-if="configPath" class="file-note">
-            {{ t('zapCfg.fileViewHint') }} <code>cat {{ configPath }}</code>
-          </p>
           <div style="margin-top: 12px">
             <el-button size="small" @click="load">{{ t('common.refresh') }}</el-button>
           </div>
@@ -567,17 +552,5 @@ export default { name: 'ZapConfigPanel' }
 .preview {
   font-family: var(--el-font-family-monospace, monospace);
   color: var(--el-color-primary);
-}
-.file-note {
-  margin: 12px 0 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.file-note code {
-  padding: 2px 6px;
-  font-size: 12px;
-  background: var(--el-fill-color-light);
-  border-radius: 3px;
 }
 </style>

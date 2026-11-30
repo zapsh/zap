@@ -458,8 +458,8 @@ pub struct SetMirrorPayload {
 
 /// 设置下载源：`https://…/pkg` 或本地目录（绝对路径 / file:// 开头）。
 ///
-/// 只落 zapd 自己的配置文件，不惊动 zapexec：包脚本每次执行时才读它，
-/// 因此改完立即对**下一次**安装生效，跑着的任务不受影响。
+/// 只改 `server_env.yaml` 的 conf，不惊动正在跑的进程：包脚本每次执行时才读它，
+/// 因此改完立即对**下一次**安装生效。
 pub async fn mirror_set(
     claims: ValidatedClaims,
     Json(payload): Json<SetMirrorPayload>,

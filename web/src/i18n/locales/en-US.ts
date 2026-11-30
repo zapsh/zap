@@ -1062,9 +1062,6 @@ const enUS: Messages = {
     panelUrl: 'Panel URL',
     savePrefix: 'Save URL Prefix',
 
-    fileHint:
-      'Only the path and load status of the configuration file zapd actually loaded are shown here — useful when a change seems to have no effect. The file contains the JWT signing key, so its contents are never rendered in the UI. To edit it manually, modify the file directly and restart the Zap service.',
-    fileViewHint: 'To read the full file, run this on the server:',
     loaded: 'Loaded',
     notExist: 'Not found (built-in defaults in use)',
 

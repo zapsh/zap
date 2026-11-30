@@ -160,7 +160,7 @@ fn runtime() -> Runtime {
 /// 读面板 conf 区的一个键（`{ZAP_PATH}/data/server_env.yaml`）。
 ///
 /// 管理员选的运行时存在这里（与运行环境快照同一份文件），读不到就当 `auto`。
-fn panel_conf(key: &str) -> Option<String> {
+pub(crate) fn panel_conf(key: &str) -> Option<String> {
     let text = std::fs::read_to_string(super::zap_path().join("data/server_env.yaml")).ok()?;
     let doc: serde_yaml::Value = serde_yaml::from_str(&text).ok()?;
     doc.get("conf")?
