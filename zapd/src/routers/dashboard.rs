@@ -10,6 +10,7 @@
 //! - 备份 / 未读站内信：只按本人归属，与团队无关
 //!
 //! GET /api/dashboard/traffic?days=30 —— 归属范围内各站点按天流量合并，供首页走势图。
+//! GET /api/dashboard/sites?limit=6 —— 首页「我的站点」轻量列表（名字 / 状态 / 主域名 / 用量）。
 //!
 //! 所有计数「取不到就按 0」：首页是聚合视图，任一子统计失败都不该让整页报错。
 
@@ -61,13 +62,95 @@ async fn site_scope(claims: &ValidatedClaims) -> Scope {
 }
 
 /// 条件计数。SQL 由服务端拼接、参数全部走绑定，老库缺列等异常按 0 返回
-async fn count_scalar(sql: String, binds: &[i64]) -> i64 {
-    let pool = get_db_pool().await;
+async fn count_scalar(pool: &sqlx::SqlitePool, sql: String, binds: &[i64]) -> i64 {
     let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
     for b in binds {
         query = query.bind(*b);
     }
     query.fetch_one(pool).await.unwrap_or(0)
+}
+
+/// 归属范围内的站点 / 域名 / 应用 / 证书计数
+#[derive(Debug, Default)]
+struct ScopeCounts {
+    sites: i64,
+    sites_running: i64,
+    domains: i64,
+    apps: i64,
+    certs: i64,
+    certs_expired: i64,
+    certs_expiring: i64,
+}
+
+/// 归属范围内的各项计数。
+///
+/// 口径与列表页对齐：站点一律排除软删（`deleted = 0`），域名 / 应用要 JOIN 回站点
+/// 再套同一条件，否则首页数字会比 `/site/list` 多。
+/// 证书 `not_after` 是 unix 秒，0 = 尚未解析出有效期（列表页会自愈回填），一律排除，
+/// 否则老库里一堆 0 值会被算成「1970 年就已过期」。
+async fn scope_counts(pool: &sqlx::SqlitePool, scope: &Scope, now: i64) -> ScopeCounts {
+    let site = scope.cond("s.user_id");
+    let cert = scope.cond("c.user_id");
+    let soon = now + EXPIRING_DAYS * DAY_SECONDS;
+    let b = &scope.binds[..];
+    ScopeCounts {
+        sites: count_scalar(
+            pool,
+            format!("SELECT COUNT(*) FROM site s WHERE s.deleted = 0 AND {site}"),
+            b,
+        )
+        .await,
+        sites_running: count_scalar(
+            pool,
+            format!("SELECT COUNT(*) FROM site s WHERE s.deleted = 0 AND s.status = 1 AND {site}"),
+            b,
+        )
+        .await,
+        domains: count_scalar(
+            pool,
+            format!(
+                "SELECT COUNT(*) FROM site_domain d \
+                 JOIN site s ON s.id = d.site_id \
+                 WHERE s.deleted = 0 AND {site}"
+            ),
+            b,
+        )
+        .await,
+        apps: count_scalar(
+            pool,
+            format!(
+                "SELECT COUNT(*) FROM site_apps a \
+                 JOIN site s ON s.id = a.site_id \
+                 WHERE s.deleted = 0 AND {site}"
+            ),
+            b,
+        )
+        .await,
+        certs: count_scalar(
+            pool,
+            format!("SELECT COUNT(*) FROM ssl_cert c WHERE {cert}"),
+            b,
+        )
+        .await,
+        certs_expired: count_scalar(
+            pool,
+            format!(
+                "SELECT COUNT(*) FROM ssl_cert c \
+                 WHERE c.not_after > 0 AND c.not_after < {now} AND {cert}"
+            ),
+            b,
+        )
+        .await,
+        certs_expiring: count_scalar(
+            pool,
+            format!(
+                "SELECT COUNT(*) FROM ssl_cert c \
+                 WHERE c.not_after > {now} AND c.not_after < {soon} AND {cert}"
+            ),
+            b,
+        )
+        .await,
+    }
 }
 
 pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
@@ -76,8 +159,6 @@ pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
     let admin = is_admin(&claims);
     let reseller = is_reseller(&claims);
     let scope = site_scope(&claims).await;
-    let site_cond = scope.cond("s.user_id");
-    let cert_cond = scope.cond("c.user_id");
 
     // ── 用户数量 ────────────────────────────────────────────
     let users: i64 = if admin {
@@ -97,61 +178,8 @@ pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
         0
     };
 
-    // ── 站点 / 域名 / 应用（软删站点不计，与 /site/list 同口径）──
-    let sites = count_scalar(
-        format!("SELECT COUNT(*) FROM site s WHERE s.deleted = 0 AND {site_cond}"),
-        &scope.binds,
-    )
-    .await;
-    let sites_running = count_scalar(
-        format!("SELECT COUNT(*) FROM site s WHERE s.deleted = 0 AND s.status = 1 AND {site_cond}"),
-        &scope.binds,
-    )
-    .await;
-    let domains = count_scalar(
-        format!(
-            "SELECT COUNT(*) FROM site_domain d \
-             JOIN site s ON s.id = d.site_id \
-             WHERE s.deleted = 0 AND {site_cond}"
-        ),
-        &scope.binds,
-    )
-    .await;
-    let apps = count_scalar(
-        format!(
-            "SELECT COUNT(*) FROM site_apps a \
-             JOIN site s ON s.id = a.site_id \
-             WHERE s.deleted = 0 AND {site_cond}"
-        ),
-        &scope.binds,
-    )
-    .await;
-
-    // ── 证书到期风险 ────────────────────────────────────────
-    // not_after 是 unix 秒；0 = 尚未解析出有效期（列表页会自愈回填），统计时一律排除，
-    // 否则老库里一堆 0 值会被算成「1970 年就已过期」。
     let now = chrono::Utc::now().timestamp();
-    let warn_before = now + EXPIRING_DAYS * DAY_SECONDS;
-    let certs = count_scalar(
-        format!("SELECT COUNT(*) FROM ssl_cert c WHERE {cert_cond}"),
-        &scope.binds,
-    )
-    .await;
-    let certs_expired = count_scalar(
-        format!(
-            "SELECT COUNT(*) FROM ssl_cert c WHERE c.not_after > 0 AND c.not_after < {now} AND {cert_cond}"
-        ),
-        &scope.binds,
-    )
-    .await;
-    let certs_expiring = count_scalar(
-        format!(
-            "SELECT COUNT(*) FROM ssl_cert c \
-             WHERE c.not_after > {now} AND c.not_after < {warn_before} AND {cert_cond}"
-        ),
-        &scope.binds,
-    )
-    .await;
+    let sc = scope_counts(pool, &scope, now).await;
 
     // ── 数据库数量（按「用户名_」前缀归属）────────────────────
     let databases: i64 = if admin {
@@ -185,6 +213,7 @@ pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
 
     // ── 未读站内信：与顶栏铃铛同一口径（只按本人 uid，不套团队）──
     let notices_unread = count_scalar(
+        pool,
         "SELECT COUNT(*) FROM notice_message WHERE user_id = ? AND is_read = 0".to_string(),
         &[me],
     )
@@ -214,13 +243,13 @@ pub async fn counts(claims: ValidatedClaims) -> ZapJsonResult {
         "message": "OK",
         "data": {
             "users": users,
-            "sites": sites,
-            "sites_running": sites_running,
-            "domains": domains,
-            "apps": apps,
-            "certs": certs,
-            "certs_expired": certs_expired,
-            "certs_expiring": certs_expiring,
+            "sites": sc.sites,
+            "sites_running": sc.sites_running,
+            "domains": sc.domains,
+            "apps": sc.apps,
+            "certs": sc.certs,
+            "certs_expired": sc.certs_expired,
+            "certs_expiring": sc.certs_expiring,
             "databases": databases,
             "notices_unread": notices_unread,
             "backups": backups,
@@ -241,13 +270,76 @@ fn default_traffic_days() -> i64 {
     30
 }
 
-/// 归属范围内各站点按天流量合并（site_traffic_daily 由 access.log 增量解析写入）
-pub async fn traffic(claims: ValidatedClaims, Query(q): Query<TrafficQuery>) -> ZapJsonResult {
-    let days = q.days.clamp(1, 365);
-    let since = (chrono::Local::now() - chrono::Duration::days(days - 1))
-        .format("%Y%m%d")
-        .to_string();
+#[derive(Debug, Deserialize)]
+pub struct SitesQuery {
+    /// 返回条数，默认 6，上限 50
+    #[serde(default = "default_site_limit")]
+    pub limit: i64,
+}
+
+fn default_site_limit() -> i64 {
+    6
+}
+
+/// 首页「我的站点」轻量列表。
+///
+/// 不复用 `/site/list`：那个接口没有分页，会把每个站点的域名、IP、vhost 档案、
+/// 磁盘与流量采集等十来张子表全部加载出来，首页只要前几行的名字和状态。
+/// 站点摘要行：id / 名称 / status / run_state / 主域名 / 本月流量 / 磁盘 / 创建时间
+type SiteRow = (i64, String, i64, String, String, i64, i64, i64);
+
+async fn site_rows(pool: &sqlx::SqlitePool, scope: &Scope, limit: i64) -> Vec<SiteRow> {
+    let cond = scope.cond("s.user_id");
+    let sql = format!(
+        "SELECT s.id, s.name, s.status, COALESCE(s.run_state, ''), \
+         COALESCE((SELECT d.domain FROM site_domain d WHERE d.site_id = s.id ORDER BY d.id LIMIT 1), ''), \
+         COALESCE(s.traffic_month_bytes, 0), COALESCE(s.disk_used_bytes, 0), s.created_at \
+         FROM site s WHERE s.deleted = 0 AND {cond} ORDER BY s.id DESC LIMIT ?"
+    );
+    let mut query = sqlx::query_as::<_, SiteRow>(sqlx::AssertSqlSafe(sql));
+    for b in &scope.binds {
+        query = query.bind(*b);
+    }
+    query.bind(limit).fetch_all(pool).await.unwrap_or_default()
+}
+
+pub async fn sites(claims: ValidatedClaims, Query(q): Query<SitesQuery>) -> ZapJsonResult {
+    let limit = q.limit.clamp(1, 50);
     let scope = site_scope(&claims).await;
+    let pool = get_db_pool().await;
+    let rows = site_rows(pool, &scope, limit).await;
+
+    let items: Vec<_> = rows
+        .iter()
+        .map(
+            |(id, name, status, run_state, domain, traffic, disk, created)| {
+                json!({
+                    "id": id,
+                    "name": name,
+                    "status": status,
+                    // 老数据可能没有 run_state，前端按 status 兜底推导
+                    "run_state": run_state,
+                    "domain": domain,
+                    "traffic_month_bytes": traffic,
+                    "disk_used_bytes": disk,
+                    "created_at": created,
+                })
+            },
+        )
+        .collect();
+    Ok(Json(json!({
+        "code": 0,
+        "message": "OK",
+        "data": { "items": items }
+    })))
+}
+
+/// 按天合并的流量点：day / 字节 / 请求数
+async fn traffic_rows(
+    pool: &sqlx::SqlitePool,
+    scope: &Scope,
+    since: &str,
+) -> Vec<(String, i64, i64)> {
     let cond = scope.cond("s.user_id");
     let sql = format!(
         "SELECT t.day, COALESCE(SUM(t.bytes), 0), COALESCE(SUM(t.requests), 0) \
@@ -256,13 +348,23 @@ pub async fn traffic(claims: ValidatedClaims, Query(q): Query<TrafficQuery>) -> 
          WHERE s.deleted = 0 AND {cond} AND t.day >= ? \
          GROUP BY t.day ORDER BY t.day"
     );
-    let pool = get_db_pool().await;
     let mut query = sqlx::query_as::<_, (String, i64, i64)>(sqlx::AssertSqlSafe(sql));
     for b in &scope.binds {
         query = query.bind(*b);
     }
     // 范围参数在条件里，day 下界排在最后
-    let rows = query.bind(since).fetch_all(pool).await.unwrap_or_default();
+    query.bind(since).fetch_all(pool).await.unwrap_or_default()
+}
+
+/// 归属范围内各站点按天流量合并（site_traffic_daily 由 access.log 增量解析写入）
+pub async fn traffic(claims: ValidatedClaims, Query(q): Query<TrafficQuery>) -> ZapJsonResult {
+    let days = q.days.clamp(1, 365);
+    let since = (chrono::Local::now() - chrono::Duration::days(days - 1))
+        .format("%Y%m%d")
+        .to_string();
+    let scope = site_scope(&claims).await;
+    let pool = get_db_pool().await;
+    let rows = traffic_rows(pool, &scope, &since).await;
 
     let points: Vec<_> = rows
         .iter()
@@ -273,4 +375,139 @@ pub async fn traffic(claims: ValidatedClaims, Query(q): Query<TrafficQuery>) -> 
         "message": "OK",
         "data": { "days": days, "points": points }
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    /// 固定「当前时间」，让到期窗口可断言
+    const NOW: i64 = 1_800_000_000;
+    const DAY: i64 = 86400;
+
+    /// 站长 uid=10，成员 uid=11，越权用户 uid=99；站点 3 已软删
+    async fn fixture_pool() -> sqlx::SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        for ddl in [
+            "CREATE TABLE user (id INTEGER PRIMARY KEY, owner_id INTEGER DEFAULT 0, user_kind INTEGER DEFAULT 0)",
+            "CREATE TABLE site (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, status INTEGER, \
+             deleted INTEGER DEFAULT 0, run_state TEXT, traffic_month_bytes INTEGER DEFAULT 0, \
+             disk_used_bytes INTEGER DEFAULT 0, created_at INTEGER DEFAULT 0)",
+            "CREATE TABLE site_domain (id INTEGER PRIMARY KEY, site_id INTEGER, domain TEXT)",
+            "CREATE TABLE site_apps (id INTEGER PRIMARY KEY, site_id INTEGER)",
+            "CREATE TABLE ssl_cert (id INTEGER PRIMARY KEY, user_id INTEGER, not_after INTEGER)",
+            "CREATE TABLE site_traffic_daily (id INTEGER PRIMARY KEY, site_id INTEGER, day TEXT, \
+             bytes INTEGER, requests INTEGER)",
+        ] {
+            sqlx::query(ddl).execute(&pool).await.unwrap();
+        }
+        // 证书到期样本：已过期 / 30 天内到期 / 有效 / 未解析出有效期
+        let expired = NOW - DAY;
+        let expiring = NOW + 10 * DAY;
+        let valid = NOW + 365 * DAY;
+        let unparsed = 0;
+        let rows: Vec<String> = vec![
+            "INSERT INTO user (id, owner_id, user_kind) VALUES (10, 0, 0), (11, 10, 1), (99, 0, 0)"
+                .to_string(),
+            "INSERT INTO site (id, user_id, name, status, deleted, run_state, traffic_month_bytes, disk_used_bytes, created_at) \
+             VALUES (1, 10, 'a.com', 1, 0, 'running', 100, 1000, 5), \
+                    (2, 11, 'b.com', 0, 0, 'stopped', 50, 500, 4), \
+                    (3, 10, 'c.com', 1, 1, 'running', 9, 9, 3), \
+                    (4, 99, 'd.com', 1, 0, 'running', 9, 9, 2)"
+                .to_string(),
+            "INSERT INTO site_domain (id, site_id, domain) VALUES (1, 1, 'a.com'), (2, 1, 'www.a.com'), \
+             (3, 2, 'b.com'), (4, 3, 'c.com'), (5, 4, 'd.com')"
+                .to_string(),
+            "INSERT INTO site_apps (id, site_id) VALUES (1, 1), (2, 1), (3, 2), (4, 4)".to_string(),
+            // 1 站长已过期 / 2 站长将到期 / 3 站长仍有效 / 4 未解析 / 5 成员已过期 / 6 越权已过期
+            format!(
+                "INSERT INTO ssl_cert (id, user_id, not_after) VALUES \
+                 (1, 10, {expired}), (2, 10, {expiring}), (3, 10, {valid}), \
+                 (4, 10, {unparsed}), (5, 11, {expired}), (6, 99, {expired})"
+            ),
+            "INSERT INTO site_traffic_daily (id, site_id, day, bytes, requests) VALUES \
+             (1, 1, '20260110', 1000, 10), (2, 2, '20260110', 500, 5), \
+             (3, 4, '20260110', 7, 7), (4, 1, '20260109', 10, 1), \
+             (5, 3, '20260110', 100, 100)"
+                .to_string(),
+        ];
+        for row in rows {
+            sqlx::query(sqlx::AssertSqlSafe(row))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        pool
+    }
+
+    /// 与 site::group_scope_cond 同形：站长 + 名下成员可见
+    fn group_scope() -> Scope {
+        Scope {
+            tpl: "({c} = ? OR {c} IN (SELECT id FROM user WHERE user_kind = ? AND owner_id = ?))"
+                .to_string(),
+            binds: vec![10, 1, 10],
+        }
+    }
+
+    fn admin_scope() -> Scope {
+        Scope {
+            tpl: "1=1".to_string(),
+            binds: vec![],
+        }
+    }
+
+    #[tokio::test]
+    async fn scope_counts_match_list_page_semantics() {
+        let pool = fixture_pool().await;
+        let sc = scope_counts(&pool, &group_scope(), NOW).await;
+        assert_eq!(sc.sites, 2, "软删站点与越权站点都不该计入");
+        assert_eq!(sc.sites_running, 1);
+        assert_eq!(sc.domains, 3, "域名要 JOIN 回站点再套范围");
+        assert_eq!(sc.apps, 3);
+        assert_eq!(sc.certs, 5);
+        assert_eq!(
+            sc.certs_expired, 2,
+            "not_after = 0 是未解析，不是 1970 年就过期"
+        );
+        assert_eq!(sc.certs_expiring, 1);
+    }
+
+    #[tokio::test]
+    async fn admin_scope_sees_all_but_deleted() {
+        let pool = fixture_pool().await;
+        let sc = scope_counts(&pool, &admin_scope(), NOW).await;
+        assert_eq!(sc.sites, 3);
+        assert_eq!(sc.certs, 6);
+        assert_eq!(sc.certs_expired, 3);
+    }
+
+    #[tokio::test]
+    async fn traffic_merges_in_scope_sites_by_day() {
+        let pool = fixture_pool().await;
+        let rows = traffic_rows(&pool, &group_scope(), "20260101").await;
+        // 越权站点 4 与软删站点 3 的量都不该并进来
+        assert_eq!(
+            rows,
+            vec![
+                ("20260109".to_string(), 10, 1),
+                ("20260110".to_string(), 1500, 15)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn site_rows_take_newest_first_with_primary_domain() {
+        let pool = fixture_pool().await;
+        let rows = site_rows(&pool, &group_scope(), 6).await;
+        let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(ids, vec![2, 1]);
+        assert_eq!(rows[0].4, "b.com");
+        // 主域名取最早绑定的一条，不是第二个 www.
+        assert_eq!(rows[1].4, "a.com");
+    }
 }

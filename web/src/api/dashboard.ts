@@ -77,6 +77,31 @@ export async function getDashboardCounts() {
   return http.get<ApiResponse<DashboardCounts>>('/dashboard/counts')
 }
 
+/**
+ * 首页「我的站点」行。
+ *
+ * 刻意不复用 `/site/list`：那个接口没有分页，会把域名、IP、vhost 档案、磁盘与
+ * 流量采集等十来张子表全加载出来，首页只要名字、状态和用量。
+ */
+export interface DashboardSite {
+  id: number
+  name: string
+  status: number
+  /** 老数据可能为空串，前端按 status 兜底推导 */
+  run_state: string
+  domain: string
+  traffic_month_bytes: number
+  disk_used_bytes: number
+  created_at: number
+}
+
+/** 首页站点摘要（默认前 6 条，按新建时间倒序） */
+export function getDashboardSites(limit = 6) {
+  return http.get<ApiResponse<{ items: DashboardSite[] }>>('/dashboard/sites', {
+    params: { limit },
+  })
+}
+
 /** 流量走势单个采样点（day 为 YYYYMMDD） */
 export interface TrafficPoint {
   day: string

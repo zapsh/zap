@@ -346,9 +346,7 @@ export interface LocDirectiveSpec {
 
 /** 面板下拉项：可附加到 location 的 nginx 指令白名单 */
 export function getLocDirectives() {
-  return http.get<ApiResponse<{ directives: LocDirectiveSpec[] }>>(
-    '/site/loc-directives',
-  )
+  return http.get<ApiResponse<{ directives: LocDirectiveSpec[] }>>('/site/loc-directives')
 }
 
 // ── 站点回收站（删除为软删，可恢复 / 彻底删除）──────────────
@@ -377,6 +375,11 @@ export function restoreSites(ids: number[]) {
 /** 彻底删除：清理 vhost 与数据库记录，不可恢复（remove_data=false 时保留数据目录） */
 export function purgeSites(ids: number[], remove_data = false) {
   return http.post<ApiResponse>('/site/purge', { ids, remove_data })
+}
+
+/** 三态启停：后端一次调用完成落库 + vhost 同步，返回文案可直接提示 */
+export function setSiteState(id: number, state: 'running' | 'stopped' | 'maintenance') {
+  return http.post<ApiResponse>('/site/state', { id, state })
 }
 
 // ── 重建站点配置（按站点档案重新渲染 Nginx vhost + PHP-FPM pool 并 reload）────

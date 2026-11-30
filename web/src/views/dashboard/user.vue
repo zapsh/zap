@@ -194,6 +194,60 @@
         </div>
       </el-card>
 
+      <!-- 我的站点：哪几个站没在跑一眼看见，就地启停，不必先进列表页 -->
+      <el-card
+        shadow="never"
+        class="tile tile--full sites-card"
+        v-loading="dataLoading && !dataReady"
+        :element-loading-text="t('dashboardCpanel.loading')"
+      >
+        <template #header>
+          <div class="card-header">
+            <span class="tile-title">{{ t('dashboardCpanel.mySites') }}</span>
+            <el-link type="primary" :underline="false" @click="router.push('/site/index')">
+              {{ t('dashboardCpanel.viewAllSites') }}
+              <el-icon class="link-arrow"><Icon icon="material-symbols:arrow-forward" /></el-icon>
+            </el-link>
+          </div>
+        </template>
+        <div v-if="sites.length" class="site-list">
+          <div v-for="s in sites" :key="s.id" class="site-row">
+            <div class="site-name">
+              <span class="site-title">{{ s.name || s.domain || `#${s.id}` }}</span>
+              <span v-if="s.domain && s.domain !== s.name" class="site-domain muted">{{
+                s.domain
+              }}</span>
+            </div>
+            <el-button
+              v-if="canManage"
+              link
+              size="small"
+              :type="siteStateTag(s)"
+              :loading="siteStateLoading === s.id"
+              :title="siteRunState(s) === 'running' ? t('site.clickStop') : t('site.clickStart')"
+              class="site-state"
+              @click.stop="toggleSite(s)"
+            >
+              {{ siteStateText(s) }}
+            </el-button>
+            <el-tag v-else size="small" :type="siteStateTag(s)" effect="plain" class="site-state">
+              {{ siteStateText(s) }}
+            </el-tag>
+            <div class="site-metric">
+              <span class="muted">{{ t('dashboardCpanel.siteTrafficMonth') }}</span>
+              <span>{{ formatBytes(s.traffic_month_bytes) }}</span>
+            </div>
+            <div class="site-metric">
+              <span class="muted">{{ t('dashboardCpanel.siteDisk') }}</span>
+              <span>{{ s.disk_used_bytes ? formatBytes(s.disk_used_bytes) : '—' }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="ready.sites" class="sites-empty muted">
+          {{ t('dashboardCpanel.noSites') }}
+        </div>
+      </el-card>
+
       <!-- 需要处理（侧格）：把散在各处的风险汇成行动清单 -->
       <el-card
         shadow="never"
@@ -285,6 +339,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import { RouterLink, useRouter } from 'vue-router'
 import { Icon, Plus, Refresh } from '@/icons'
 import { formatBytes } from '@/utils/fmt'
@@ -294,9 +349,11 @@ import {
   getSystemInfo,
   getDashboardCounts,
   getDashboardTraffic,
+  getDashboardSites,
   emptyDashboardCounts,
 } from '@/api/dashboard'
-import type { TrafficPoint } from '@/api/dashboard'
+import type { TrafficPoint, DashboardSite } from '@/api/dashboard'
+import { setSiteState } from '@/api/site'
 import { getUserInfo, getMyLoginHistory } from '@/api/user'
 import type { LoginRecordItem } from '@/api/user'
 import { getNotices } from '@/api/notice'
@@ -311,10 +368,12 @@ interface ActivityItem {
 }
 
 /** 取数来源：某个接口失败只影响它自己那几张卡，不整页报错 */
-type SourceKey = 'account' | 'counts' | 'traffic' | 'activity'
+type SourceKey = 'account' | 'counts' | 'traffic' | 'sites' | 'activity'
 
 /** 走势回看天数 */
 const TRAFFIC_DAYS = 30
+/** 首页站点摘要条数 */
+const SITE_LIMIT = 6
 /** 超过这个天数没有成功备份就提醒 */
 const BACKUP_STALE_DAYS = 7
 const DAY_SEC = 86400
@@ -326,17 +385,22 @@ const userStore = useUserStore()
 // 站点 / 域名 / 证书 / 应用 / 数据库 / 未读 / 备份全部来自一个聚合接口
 const counts = ref(emptyDashboardCounts())
 const traffic = ref<TrafficPoint[]>([])
+const sites = ref<DashboardSite[]>([])
+/** 只读账号与演示账号可看不可改 */
+const canManage = computed(() => !userStore.readOnly && !userStore.roles.includes('demo'))
 
 const ready = ref<Record<SourceKey, boolean>>({
   account: false,
   counts: false,
   traffic: false,
+  sites: false,
   activity: false,
 })
 const failed = ref<Record<SourceKey, boolean>>({
   account: false,
   counts: false,
   traffic: false,
+  sites: false,
   activity: false,
 })
 const hasFailed = computed(() => Object.values(failed.value).some(Boolean))
@@ -692,6 +756,57 @@ async function loadTraffic() {
   return true
 }
 
+async function loadSites() {
+  const res = await getDashboardSites(SITE_LIMIT)
+  if (res?.code !== 0 || !res.data) return false
+  sites.value = Array.isArray(res.data.items) ? res.data.items : []
+  return true
+}
+
+/** 运行状态：库里 run_state 为空的老数据按 status 兜底（与站点列表同一套推导） */
+function siteRunState(s: DashboardSite): 'running' | 'stopped' | 'maintenance' {
+  const v = (s.run_state || '').toLowerCase()
+  if (v === 'maintenance' || v === 'stopped' || v === 'running') return v
+  return s.status === 1 ? 'running' : 'stopped'
+}
+
+// 状态文案与站点列表页共用 site.* 词条，避免两处叫法不一致
+const siteStateText = (s: DashboardSite) => {
+  const v = siteRunState(s)
+  return v === 'running'
+    ? t('site.stateRunning')
+    : v === 'maintenance'
+      ? t('site.stateMaintenance')
+      : t('site.stateStopped')
+}
+const siteStateTag = (s: DashboardSite) => {
+  const v = siteRunState(s)
+  return v === 'running' ? 'success' : v === 'maintenance' ? 'warning' : 'info'
+}
+
+const siteStateLoading = ref(0)
+/** 点状态标签启停；成功后顺带刷新计数（运行中站点数会变） */
+async function toggleSite(s: DashboardSite) {
+  if (!canManage.value || siteStateLoading.value) return
+  siteStateLoading.value = s.id
+  try {
+    const next = siteRunState(s) === 'running' ? 'stopped' : 'running'
+    const res = await setSiteState(s.id, next)
+    if (res?.code === 0) {
+      ElMessage.success(res.message || t('site.stateUpdated'))
+      await Promise.all([loadSites(), loadCounts()])
+    } else {
+      ElMessage.error(res?.message || t('dashboardCpanel.siteStateFailed'))
+    }
+  } catch {
+    // 请求异常也要把界面拉回真实状态，否则标签停在点击前的值
+    ElMessage.error(t('dashboardCpanel.siteStateFailed'))
+    loadSites()
+  } finally {
+    siteStateLoading.value = 0
+  }
+}
+
 // ── 最近动态（登录记录 + 站内信，合并时间线） ──────────────
 const activities = ref<ActivityItem[]>([])
 
@@ -745,6 +860,7 @@ async function loadData() {
     ['account', loadAccount],
     ['counts', loadCounts],
     ['traffic', loadTraffic],
+    ['sites', loadSites],
     ['activity', loadActivity],
   ]
   await Promise.all(
@@ -1067,6 +1183,81 @@ const updatedText = computed(() =>
 .trend-empty {
   padding: 10px 0 2px;
   font-size: 12px;
+}
+
+/* 我的站点：整行一行站，窄屏折成两列 */
+.sites-card :deep(.el-card__body) {
+  padding-top: 6px;
+  padding-bottom: 8px;
+}
+.site-list {
+  display: flex;
+  flex-direction: column;
+}
+.site-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 150px 150px;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 8px;
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+.site-row:hover {
+  background: var(--el-fill-color-light);
+}
+.site-row + .site-row {
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.site-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.site-title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.site-domain {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.site-state {
+  justify-self: start;
+  font-size: 12px;
+}
+.site-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-primary);
+}
+.site-metric .muted {
+  font-size: 12px;
+}
+.sites-empty {
+  padding: 12px 6px;
+  font-size: 13px;
+}
+
+@media (max-width: 992px) {
+  .site-row {
+    grid-template-columns: minmax(0, 1fr) 88px;
+    row-gap: 4px;
+  }
+  .site-metric {
+    grid-column: 2;
+    justify-self: end;
+  }
 }
 
 /* 需要处理：风险条目可直接点进对应页面 */
