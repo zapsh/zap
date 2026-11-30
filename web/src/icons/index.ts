@@ -105,6 +105,11 @@ import IconRocketLaunch from '~icons/material-symbols/rocket-launch'
 import IconSave from '~icons/material-symbols/save'
 import IconNetworkNode from '~icons/material-symbols/network-node'
 import IconDashboard from '~icons/material-symbols/dashboard'
+import IconLanguage from '~icons/material-symbols/language'
+import IconApps from '~icons/material-symbols/apps'
+import IconArrowForward from '~icons/material-symbols/arrow-forward'
+import IconLogin from '~icons/material-symbols/login'
+import IconGppMaybe from '~icons/material-symbols/gpp-maybe'
 import IconGroup from '~icons/material-symbols/group'
 import IconStorage from '~icons/material-symbols/storage'
 import IconTerminal from '~icons/material-symbols/terminal'
@@ -155,6 +160,10 @@ export const ICON_MAP: Record<string, Component> = {
   'folder-open': IconFolderOpen,
   'grid-view': IconGridView,
   group: IconGroup,
+  language: IconLanguage,
+  apps: IconApps,
+  login: IconLogin,
+  'gpp-maybe': IconGppMaybe,
   'hard-drive': IconHardDrive,
   home: IconHome,
   inventory_2: IconInventory2,
@@ -205,6 +214,7 @@ export const ICON_MAP: Record<string, Component> = {
   'help-outline': IconHelpOutline,
   upgrade: IconUpgrade,
   'arrow-back': IconArrowBack,
+  'arrow-forward': IconArrowForward,
 }
 
 /** 菜单图标可选项（按字母序，供后台菜单管理下拉选择） */
