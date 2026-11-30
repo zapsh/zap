@@ -434,6 +434,7 @@ pub fn save_store(username: &str, input: StoreInput) -> Result<StoreView, ZapErr
     }
 
     let endpoint = normalize_endpoint(&input.endpoint);
+    zap_proto::url_guard::check_url(&endpoint).map_err(fail)?;
     if endpoint.is_empty() && service.endpoint_required() {
         return Err(fail(format!(
             "{} 需要填写 Endpoint（如 oss-cn-hangzhou.aliyuncs.com）",

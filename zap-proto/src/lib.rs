@@ -11,13 +11,19 @@ pub mod appstore;
 pub mod auth;
 pub mod cron_sandbox;
 pub mod frame;
+pub mod run_state;
 pub mod types;
+pub mod url_guard;
 
 /// zapexec 监听的 Unix socket 默认路径。
 ///
 /// 用 `/run`（systemd `RuntimeDirectory` 的标准位置，unit 里也是这个路径）。
 /// 两个 crate（zapexec、zapd）共用这一个常量，避免各写一份默认值后漂移。
 pub const DEFAULT_EXEC_SOCKET: &str = "/run/zap/exec.sock";
+
+pub use run_state::{
+    RUN_MAINTENANCE, RUN_RUNNING, RUN_STOPPED, normalize_run_state, run_mode, to_status,
+};
 
 pub use types::{
     APP_TYPES, AcmeChallengeEntry, DockerBuildArg, HeaderSpec, LOC_DIRECTIVES, LocDirSpec,

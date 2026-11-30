@@ -17,16 +17,10 @@
     >
       v{{ APP_VERSION }}
     </span>
+    <!-- 前端包版本与产品版本不同源，只作构建溯源，不挂更新页链接，免得被当成产品版本 -->
     <template v-if="WEB_VERSION">
       <span class="sep">·</span>
-      <span
-        class="web-version verlink"
-        :class="{ 'no-cursor': !canGoUpdate }"
-        :title="canGoUpdate ? t('layout.goUpdateTip') : ''"
-        @click="goUpdate"
-      >
-        Web v{{ WEB_VERSION }}
-      </span>
+      <span class="web-version">前端资源 {{ WEB_VERSION }}</span>
     </template>
     <!-- 文档：入口已整合进「系统设置 → About ZAP」，这里只留常驻直达链接 -->
     <span class="sep">·</span>
@@ -129,6 +123,11 @@ function goAbout() {
 
 .docs-link {
   color: var(--el-color-primary);
+}
+
+.web-version {
+  color: var(--el-text-color-secondary);
+  opacity: 0.75;
 }
 
 .app-name {

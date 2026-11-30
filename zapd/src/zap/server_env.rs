@@ -305,10 +305,15 @@ fn refresh_locked(st: &mut State) {
     }
 }
 
-fn persist_locked(st: &mut State) {
+fn persist_locked(st: &mut State) -> Result<(), String> {
     let mt = write_file(&st.file);
+    // write_file 失败返回 0：此时不能更新 mtime，否则下次 refresh 会把没落盘的修改读没。
+    if mt == 0 {
+        return Err(format!("写入 {} 失败", path().display()));
+    }
     st.mtime = mt;
     st.loaded = true;
+    Ok(())
 }
 
 // 生命周期
@@ -322,10 +327,14 @@ pub fn init() {
     refresh_locked(&mut st);
     let filled = backfill_conf_from_payload(&mut st.file);
     if filled {
-        persist_locked(&mut st);
+        if let Err(e) = persist_locked(&mut st) {
+            warn!("补全默认配置失败: {e}");
+        }
         info!("已按探测快照补全默认配置: {}", path().display());
     } else if !exists {
-        persist_locked(&mut st);
+        if let Err(e) = persist_locked(&mut st) {
+            warn!("初始化运行环境状态文件失败: {e}");
+        }
         info!("已初始化运行环境状态文件: {}", path().display());
     }
 }
@@ -385,20 +394,32 @@ pub fn conf_get(key: &str) -> Option<String> {
         .filter(|s| !s.trim().is_empty())
 }
 
-/// 批量写入 conf（upsert），一次落盘。
-pub fn conf_set_many(items: &[(String, String)], remark: &str) {
+/// 批量写入 conf（upsert），一次落盘。落盘失败会返回 Err，调用方必须决定怎么告诉用户。
+pub fn try_conf_set_many(items: &[(String, String)], remark: &str) -> Result<(), String> {
     if items.is_empty() {
-        return;
+        return Ok(());
     }
     let mut st = lock();
     refresh_locked(&mut st);
     for (k, v) in items {
         st.file.conf.insert(k.clone(), ConfEntry::new(v, remark));
     }
-    persist_locked(&mut st);
+    persist_locked(&mut st)
 }
 
-/// 写入单个 conf 键。
+/// 写入单个 conf 键，落盘失败返回 Err。
+pub fn try_conf_set(key: &str, value: &str, remark: &str) -> Result<(), String> {
+    try_conf_set_many(&[(key.to_string(), value.to_string())], remark)
+}
+
+/// 不关心落盘结果的写入（启动补全等），失败只记 warn。
+pub fn conf_set_many(items: &[(String, String)], remark: &str) {
+    if let Err(e) = try_conf_set_many(items, remark) {
+        warn!("写 server_env conf 失败: {e}");
+    }
+}
+
+/// 不关心落盘结果的单键写入。
 pub fn conf_set(key: &str, value: &str, remark: &str) {
     conf_set_many(&[(key.to_string(), value.to_string())], remark);
 }
@@ -410,7 +431,10 @@ pub fn conf_unset(key: &str) -> bool {
     if st.file.conf.remove(key).is_none() {
         return false;
     }
-    persist_locked(&mut st);
+    if let Err(e) = persist_locked(&mut st) {
+        warn!("删除 conf 键后落盘失败: {e}");
+        return false;
+    }
     true
 }
 
@@ -436,7 +460,9 @@ pub fn save_snapshot(payload: &Value) -> i64 {
     // 探测落地后把还没设过的默认值一并写上：跑完首次探测就有可用的默认 Web/PHP/数据库，
     // 不用管理员先进来手工挑一遍。手工设过的键不受影响。
     backfill_conf_from_payload(&mut st.file);
-    persist_locked(&mut st);
+    if let Err(e) = persist_locked(&mut st) {
+        warn!("保存环境探测快照失败: {e}");
+    }
     ts
 }
 

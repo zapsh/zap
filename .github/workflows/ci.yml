@@ -35,6 +35,16 @@ jobs:
         run: npm run build:prod
         working-directory: web
 
+      - name: Web unit tests
+        run: npm test
+        working-directory: web
+
+      - name: API docs are up to date
+        run: |
+          node docs/scripts/gen-api.mjs
+          git diff --exit-code -- docs/api docs/en/api \
+            docs/.vitepress/api-sidebar.json docs/.vitepress/api-sidebar.en.json
+
       # require appstore
       - name: Clone builtin appstore repo
         run: |

@@ -6,6 +6,8 @@ export interface MenuNode {
   type?: string
   status?: number
   meta?: { title?: string; hidden?: boolean; roles?: string[] }
+  /** disableUnavailable 写入：父账号没有该菜单的授予权限 */
+  disabled?: boolean
   children?: MenuNode[]
 }
 

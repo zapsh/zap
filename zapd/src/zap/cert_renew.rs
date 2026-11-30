@@ -12,6 +12,7 @@
 //! dns-01 + 自动 DNS（面板调服务商 API 建 TXT）。dns-01 手动需要人工加解析记录，
 //! 无法自动完成，因此只提醒、不自动续期。
 
+use crate::zap::global::{gs_i64, gs_set};
 use std::time::Duration;
 
 use tracing::{info, warn};
@@ -73,41 +74,6 @@ async fn maybe_scan() {
     }
     tick().await;
     gs_set(K_LAST_SCAN, &now.to_string()).await;
-}
-
-/// 读全局策略 KV（与 backup_scheduler 同源，各自独立实现避免跨模块依赖）。
-async fn gs_get(key: &str) -> String {
-    let pool = get_db_pool().await;
-    let r: Option<(String,)> = sqlx::query_as("SELECT value FROM global_settings WHERE key=?")
-        .bind(key)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten();
-    r.map(|x| x.0).unwrap_or_default()
-}
-
-/// 读全局策略中的整数配置，缺省或非法时回退 `default`。
-async fn gs_i64(key: &str, default: i64) -> i64 {
-    gs_get(key)
-        .await
-        .trim()
-        .parse::<i64>()
-        .unwrap_or(default)
-        .max(0)
-}
-
-/// 写全局策略 KV。
-async fn gs_set(key: &str, v: &str) {
-    let pool = get_db_pool().await;
-    let _ = sqlx::query(
-        "INSERT INTO global_settings (key, value) VALUES (?, ?) \
-         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    )
-    .bind(key)
-    .bind(v)
-    .execute(pool)
-    .await;
 }
 
 async fn now_secs() -> i64 {

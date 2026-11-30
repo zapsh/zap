@@ -33,7 +33,7 @@ import PluginSlot from '@/components/PluginSlot.vue'
 import { useUserStore } from '@/stores/user'
 import type { InstalledApp } from '@/api/appstore'
 import { getInstalledApps } from '@/api/appstore'
-import { getLocDirectives, getSiteSecurity, getSecurityCaps } from '@/api/site'
+import { getLocDirectives, getSiteSecurity, getSecurityCaps, resolveSiteRunState } from '@/api/site'
 import { listSiteTrash, restoreSites, purgeSites } from '@/api/site'
 import type { SiteTrashItem } from '@/api/site'
 import { listNginxCacheZones } from '@/api/serverNginx'
@@ -449,13 +449,7 @@ function showSyncError(row: SiteItem) {
 }
 
 /** 运行状态：兼容老数据（库里还没有 run_state 时按 status 推导） */
-const runState = (row: SiteItem): 'running' | 'stopped' | 'maintenance' => {
-  const s = (row.run_state || '').toLowerCase()
-  if (s === 'maintenance') return 'maintenance'
-  if (s === 'stopped') return 'stopped'
-  if (s === 'running') return 'running'
-  return row.status === 1 ? 'running' : 'stopped'
-}
+const runState = (row: SiteItem) => resolveSiteRunState(row)
 
 /** 状态标签文案 / 配色（点击标签即切换启停） */
 const runStateText = (row: SiteItem): string => {

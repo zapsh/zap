@@ -86,6 +86,8 @@ pub fn normalize_base(raw: &str) -> Result<String, String> {
     if host.is_empty() || !(host.contains('.') || host == "localhost") {
         return Err("节点地址格式不正确，示例：https://10.0.0.5:8443".to_string());
     }
+    // 内网地址是节点纳管的正经用法，但云元数据 / 链路本地不能碰。
+    zap_proto::url_guard::check_url(&s)?;
     Ok(s)
 }
 

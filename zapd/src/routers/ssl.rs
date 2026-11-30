@@ -84,7 +84,8 @@ struct CertDetailRow {
 /// 证书按归属用户隔离，可见性与站点一致：
 /// admin → 全部（含 user_id=0 的系统证书）；reseller → 自己 + 名下客户；
 /// 普通用户 / 成员 → 自己所在归属组（站长 + 团队成员，与站点共享规则一致）。
-/// 返回该证书的归属 user_id。
+/// 返回该证书的归属 user_id。这只管**元数据**可见性；私钥回显另收紧
+/// （本人 / admin / reseller，见 `cert_detail`）。
 async fn cert_in_scope(claims: &jwt::Claims, cert_id: i64) -> Result<i64, ZapError> {
     let pool = db::get_db_pool().await;
     let row: Option<(i64,)> = sqlx::query_as("SELECT user_id FROM ssl_cert WHERE id = ?")
@@ -248,8 +249,17 @@ pub async fn cert_detail(
         .await?;
     match row {
         Some(mut r) => {
-            // 私钥解密后回显（历史明文行也能兼容），磁盘/备份中始终为密文
-            r.key_content = crypto::decrypt_at_rest(&r.key_content);
+            // 证书元数据同组可见，但私钥只给本人 / admin / 代管名下客户的 reseller：
+            // 组员拿他人证书是正常排障需求，不该顺带拿到私钥——那是组内横向提权的跳板。
+            let may_read_key = jwt::is_admin(&claims)
+                || jwt::is_reseller(&claims)
+                || r.user_id == claims.id as i64;
+            if may_read_key {
+                // 历史明文行也能兼容，磁盘/备份中始终为密文
+                r.key_content = crypto::decrypt_at_rest(&r.key_content);
+            } else {
+                r.key_content.clear();
+            }
             Ok(Json(json!({ "code": 0, "message": "OK", "data": r })))
         }
         None => Err(ZapError::Key(

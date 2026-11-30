@@ -4,6 +4,7 @@
 //! 复用脚本/自动化同款的 5 段 cron 解析（`script_cron::Cron`），避免重复实现。
 //! 每个任务在同一分钟内最多触发一次（`last_run_at` 去重），天然防重。
 
+use crate::zap::global::{gs_get, gs_set};
 use std::time::Duration;
 
 use tracing::{info, warn};
@@ -11,30 +12,6 @@ use tracing::{info, warn};
 use crate::db::get_db_pool;
 use crate::routers::system_backup::{RunBackupArgs, run_backup};
 use crate::zap::script_cron::Cron;
-
-/// 读全局策略 KV（与 `system_backup::gs_get` 同源，调度器独立实现避免跨模块依赖）。
-async fn gs_get(key: &str) -> String {
-    let pool = get_db_pool().await;
-    let r: Option<(String,)> = sqlx::query_as("SELECT value FROM global_settings WHERE key=?")
-        .bind(key)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten();
-    r.map(|x| x.0).unwrap_or_default()
-}
-
-async fn gs_set(key: &str, v: &str) {
-    let pool = get_db_pool().await;
-    let _ = sqlx::query(
-        "INSERT INTO global_settings (key, value) VALUES (?, ?) \
-         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    )
-    .bind(key)
-    .bind(v)
-    .execute(pool)
-    .await;
-}
 
 /// 启动调度循环（后台任务，不阻塞主流程）。
 pub fn start() {

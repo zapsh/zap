@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 use zap_proto::{
     LOC_DIRECTIVES, LocDirValue, LocationSpec, Response, SiteSecuritySpec, UpstreamSpec,
+    run_state::run_mode,
 };
 
 use super::root_cmd;
@@ -2425,6 +2426,8 @@ fn validate_vhost_cfg(
                         "proxy_pass 目标 {t} 不是已配置的 upstream 组，也不是 http(s):// 地址"
                     ));
                 }
+                // 面板保存时已校验；这里再挡一次，防止直接改库绕过。
+                zap_proto::url_guard::check_url(t)?;
                 // 超时上限
                 if l.conn_timeout > 86400 || l.read_timeout > 86400 || l.send_timeout > 86400 {
                     return Err("代理超时最大 86400 秒".to_string());
@@ -2672,22 +2675,6 @@ pub(super) async fn vhost_sync(cfg: SiteConfig) -> Response {
         .await
         .unwrap_or_else(|e| Ok(Response::err(-1, format!("任务执行失败: {e}"))))
         .unwrap_or_else(|e| Response::err(-1, e))
-}
-
-/// 站点运行状态：running / stopped / maintenance（None 时按 enabled 推导，兼容老面板）
-fn run_mode(mode: Option<&str>, enabled: bool) -> &str {
-    match mode.unwrap_or("").trim().to_lowercase().as_str() {
-        "stopped" | "stop" => "stopped",
-        "maintenance" | "maintain" => "maintenance",
-        "running" | "start" => "running",
-        _ => {
-            if enabled {
-                "running"
-            } else {
-                "stopped"
-            }
-        }
-    }
 }
 
 /// 站点配置是否需要反代共享缓存区（任意 proxy location 指定了 zone 名）

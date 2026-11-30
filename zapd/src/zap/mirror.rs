@@ -42,7 +42,8 @@ fn migrate_legacy() -> Option<String> {
     let path = server_env::path().with_file_name(LEGACY_FILE);
     let text = std::fs::read_to_string(path).ok()?;
     let value = parse_legacy(&text)?;
-    server_env::conf_set(CONF_KEY, &value, REMARK);
+    // 写不进 conf 就不能删旧文件，否则用户下次重启连旧配置也没了。
+    server_env::try_conf_set(CONF_KEY, &value, REMARK).ok()?;
     let _ = std::fs::remove_file(server_env::path().with_file_name(LEGACY_FILE));
     Some(value)
 }
@@ -82,7 +83,8 @@ pub fn info() -> serde_json::Value {
 /// 保存下载源（先校验再写 conf）。
 pub fn save(raw: &str) -> Result<String, String> {
     let base = validate(raw)?;
-    server_env::conf_set(CONF_KEY, &base, REMARK);
+    server_env::try_conf_set(CONF_KEY, &base, REMARK)
+        .map_err(|e| format!("保存下载源失败：{e}"))?;
     // 旧文件留着容易让人以为它仍在生效，顺手清掉。
     let legacy = server_env::path().with_file_name(LEGACY_FILE);
     if legacy.exists() {
@@ -148,7 +150,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn 内置源都能通过校验() {
+    fn preset_mirrors_pass_validation() {
         assert_eq!(validate(MIRROR_CN).unwrap(), MIRROR_CN);
         assert_eq!(validate(MIRROR_CF).unwrap(), MIRROR_CF);
         // 末尾多余斜杠被吃掉：脚本一律拼 "/xxx"
@@ -156,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn 本地目录源要求目录存在() {
+    fn local_dir_requires_existing_directory() {
         let dir = std::env::temp_dir().join("zap-mirror-test");
         std::fs::create_dir_all(&dir).unwrap();
         let got = validate(dir.to_string_lossy().as_ref()).unwrap();
@@ -169,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn 脏输入一律拒绝() {
+    fn rejects_dirty_inputs() {
         assert!(validate("").is_err());
         assert!(validate("   ").is_err());
         assert!(validate("ftp://mirrors.zap.cn/pkg").is_err());
@@ -180,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn 旧配置的取值能迁出来() {
+    fn legacy_config_value_is_parsed() {
         let text = "version: 1\nupdated_at: 0\npkg_mirror: https://mirrors.zap.cn/pkg\n";
         assert_eq!(parse_legacy(text).as_deref(), Some(MIRROR_CN));
         // 脏值不迁：按没配处理，让脚本回落默认镜像。

@@ -41,12 +41,55 @@ pub async fn init_admin_cli(username: &str, password: Option<&str>) -> i32 {
     ensure_admin_home().await;
 
     if created {
-        println!("administrator has created:{username} / {password}");
+        match crate::config::config_path().parent() {
+            Some(dir) => match persist_credentials(dir, &username, &password) {
+                Ok(path) => println!(
+                    "administrator has created; credentials written to {} (mode 0600)",
+                    path.display()
+                ),
+                // 写不进去就别把人锁在外面：这是唯一仍打印密码的路径。
+                Err(e) => {
+                    warn!(
+                        "初始管理员凭据无法写入 {}: {e}，改为标准输出",
+                        dir.display()
+                    );
+                    println!("administrator has created:{username} / {password}");
+                }
+            },
+            None => println!("administrator has created:{username} / {password}"),
+        }
     } else {
         let existing = admin_username().await.unwrap_or_else(|| "?".to_string());
         println!("administrator already exists, no changes made:{existing}");
     }
     0
+}
+
+/// 初始凭据落盘到配置目录（部署时是 `/etc/zap`），权限 0600。
+///
+/// 服务由 systemd / 容器托管时 stdout 会进日志，日志的读取面比 0600 文件大得多；
+/// 命令交互场景下也只报文件路径，不回显密码本身。
+fn persist_credentials(
+    dir: &Path,
+    username: &str,
+    password: &str,
+) -> std::io::Result<std::path::PathBuf> {
+    let final_path = dir.join("initial-admin.txt");
+    let tmp = dir.join("initial-admin.txt.tmp");
+    std::fs::write(&tmp, format!("{username}:{password}\n"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    }
+    if let Err(e) = std::fs::rename(&tmp, &final_path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(final_path)
 }
 
 /// 补齐初始管理员的 Linux 账号与家目录骨架（幂等，best-effort）。
@@ -110,4 +153,25 @@ async fn admin_home() -> Option<(i64, String)> {
     .await
     .ok()
     .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 凭据文件权限受控() {
+        let dir = std::env::temp_dir().join(format!("zap-init-admin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = persist_credentials(&dir, "admin", "s3cr3t").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "admin:s3cr3t\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        assert!(!dir.join("initial-admin.txt.tmp").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

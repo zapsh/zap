@@ -377,8 +377,12 @@ export function purgeSites(ids: number[], remove_data = false) {
   return http.post<ApiResponse>('/site/purge', { ids, remove_data })
 }
 
+export { SITE_RUN, resolveSiteRunState } from '@/utils/site-run'
+export type { SiteRunState } from '@/utils/site-run'
+import type { SiteRunState } from '@/utils/site-run'
+
 /** 三态启停：后端一次调用完成落库 + vhost 同步，返回文案可直接提示 */
-export function setSiteState(id: number, state: 'running' | 'stopped' | 'maintenance') {
+export function setSiteState(id: number, state: SiteRunState) {
   return http.post<ApiResponse>('/site/state', { id, state })
 }
 

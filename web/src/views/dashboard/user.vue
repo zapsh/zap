@@ -351,7 +351,7 @@ import {
   emptyDashboardCounts,
 } from '@/api/dashboard'
 import type { TrafficPoint, DashboardSite } from '@/api/dashboard'
-import { setSiteState } from '@/api/site'
+import { setSiteState, resolveSiteRunState } from '@/api/site'
 import { getUserInfo, getMyLoginHistory } from '@/api/user'
 import type { LoginRecordItem } from '@/api/user'
 import { getNotices } from '@/api/notice'
@@ -761,11 +761,9 @@ async function loadSites() {
   return true
 }
 
-/** 运行状态：库里 run_state 为空的老数据按 status 兜底（与站点列表同一套推导） */
-function siteRunState(s: DashboardSite): 'running' | 'stopped' | 'maintenance' {
-  const v = (s.run_state || '').toLowerCase()
-  if (v === 'maintenance' || v === 'stopped' || v === 'running') return v
-  return s.status === 1 ? 'running' : 'stopped'
+/** 运行状态：库里 run_state 为空的老数据按 status 兜底（与站点列表共用推导） */
+function siteRunState(s: DashboardSite) {
+  return resolveSiteRunState(s)
 }
 
 // 状态文案与站点列表页共用 site.* 词条，避免两处叫法不一致

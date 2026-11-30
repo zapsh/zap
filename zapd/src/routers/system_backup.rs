@@ -7,6 +7,7 @@
 //! 云存储自动上传（文件管理里已配置的云存储）作为后续能力，任务表已预留 `cloud_id`
 //! 字段；本阶段 `cloud_id` 仅记录、暂不触发上传。
 
+use crate::zap::global::{gs_get, gs_set};
 use std::net::SocketAddr;
 
 use axum::Json;
@@ -50,31 +51,6 @@ fn backup_root_path() -> String {
 }
 
 // 请求体
-
-/// 备份策略全局 KV 读取（缺省返回空串）。
-async fn gs_get(key: &str) -> String {
-    let pool = crate::db::get_db_pool().await;
-    let row: Option<(String,)> = sqlx::query_as("SELECT value FROM global_settings WHERE key=?")
-        .bind(key)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten();
-    row.map(|r| r.0).unwrap_or_default()
-}
-
-/// 备份策略全局 KV 写入（upsert）。
-async fn gs_set(key: &str, value: &str) {
-    let pool = crate::db::get_db_pool().await;
-    let _ = sqlx::query(
-        "INSERT INTO global_settings (key, value) VALUES (?, ?) \
-         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    )
-    .bind(key)
-    .bind(value)
-    .execute(pool)
-    .await;
-}
 
 /// 是否允许用户自助备份（默认开；管理员可在「备份策略」里关闭）。
 async fn policy_allow_user_backup() -> bool {
