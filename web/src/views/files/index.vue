@@ -88,9 +88,11 @@ export default { name: 'FileManager' }
 </script>
 
 <style scoped lang="scss">
-/* 页面整体高度与布局内容区对齐（布局：100vh - 状态栏/头部 - 内边距） */
+/* 页面整体高度取布局下发的可用高度（见 layout/index.vue 的 --app-content-height）。
+   原先写的是 100vh - 110px，少减了 10px：顶栏 50 + .app-main 上下内边距 20 + 页脚 50 = 120，
+   结果页脚被顶到折叠线以下、页面多出一条竖向滚动条。 */
 .files-page {
-  height: calc(100vh - 110px);
+  height: var(--app-content-height, calc(100vh - 120px));
   display: flex;
   flex-direction: column;
 }
