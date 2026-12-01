@@ -94,14 +94,21 @@
 
           <!-- 行内操作：hover 才出现，避免常驻按钮挤压/遮挡连接信息 -->
           <div class="conn-actions" @click.stop>
-            <el-button
-              class="row-btn"
-              :icon="Link"
-              size="small"
-              text
-              :title="t('terminal.connect')"
-              @click="openTerminal(conn)"
-            />
+            <!-- 禁用态按钮自身不响应 hover，提示得挂在外层 span 才看得见 -->
+            <span
+              class="btn-tip"
+              :title="isReadOnly ? t('terminal.demoTip') : t('terminal.connect')"
+            >
+              <el-button
+                class="row-btn"
+                :icon="Link"
+                size="small"
+                text
+                :disabled="isReadOnly"
+                :aria-label="t('terminal.connect')"
+                @click="openTerminal(conn)"
+              />
+            </span>
             <el-dropdown trigger="click" @command="onRowCommand(conn, $event)">
               <el-button
                 class="row-btn"
@@ -112,7 +119,12 @@
               />
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item :icon="Edit" command="edit" :disabled="isReadOnly">
+                  <el-dropdown-item
+                    :icon="Edit"
+                    command="edit"
+                    :disabled="isReadOnly"
+                    :title="demoTipIf"
+                  >
                     {{ t('common.edit') }}
                   </el-dropdown-item>
                   <el-dropdown-item
@@ -125,12 +137,29 @@
                       isLoopbackHost(conn.host) ? t('terminal.localPush') : t('terminal.pushToHost')
                     }}
                   </el-dropdown-item>
-                  <el-dropdown-item :icon="Monitor" command="test">{{
-                    t('terminal.testConn')
-                  }}</el-dropdown-item>
-                  <el-dropdown-item command="sftp">{{ t('terminal.sftp') }}</el-dropdown-item>
+                  <el-dropdown-item
+                    :icon="Monitor"
+                    command="test"
+                    :disabled="isReadOnly"
+                    :title="demoTipIf"
+                  >
+                    {{ t('terminal.testConn') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item
+                    command="sftp"
+                    :disabled="isReadOnly"
+                    :title="demoTipIf"
+                  >
+                    {{ t('terminal.sftp') }}
+                  </el-dropdown-item>
                   <el-dropdown-item command="records">{{ t('terminal.recTitle') }}</el-dropdown-item>
-                  <el-dropdown-item :icon="Delete" command="delete" divided :disabled="isReadOnly">
+                  <el-dropdown-item
+                    :icon="Delete"
+                    command="delete"
+                    divided
+                    :disabled="isReadOnly"
+                    :title="demoTipIf"
+                  >
                     {{ t('common.delete') }}
                   </el-dropdown-item>
                 </el-dropdown-menu>
@@ -160,35 +189,45 @@
 
     <!-- 右侧终端区域 -->
     <div class="terminal-main">
-      <!-- 标签栏 -->
-      <div class="tabs-bar" v-if="tabs.length > 0">
-        <el-tooltip :content="t('terminal.recSwitchTip')" placement="bottom">
+      <!-- 标签栏：录制开关钉在左侧，标签另放滚动区。原先开关在滚动容器里，标签一多往右滚就把开关带跑了 -->
+      <div class="tabs-row" v-if="tabs.length > 0">
+        <el-tooltip
+          :content="isReadOnly ? t('terminal.demoTip') : t('terminal.recSwitchTip')"
+          placement="bottom"
+        >
           <span class="rec-switch">
-            <el-switch v-model="recordEnabled" size="small" @change="onRecordSwitch" />
+            <el-switch
+              v-model="recordEnabled"
+              size="small"
+              :disabled="isReadOnly"
+              @change="onRecordSwitch"
+            />
             <span class="rec-switch-label">{{ t('terminal.recSwitch') }}</span>
           </span>
         </el-tooltip>
-        <div
-          v-for="tab in tabs"
-          :key="tab.id"
-          class="tab-item"
-          :class="{ active: activeTabId === tab.id }"
-          :title="
-            tab.name +
-            (tab.status === 'connecting'
-              ? t('terminal.tabConnecting')
-              : tab.status === 'disconnected'
-                ? t('terminal.tabDisconnected')
-                : '')
-          "
-          @click="switchTab(tab.id)"
-          @auxclick="onTabAuxClick($event, tab.id)"
-        >
-          <i class="tab-dot" :class="tab.status"></i>
-          <span class="tab-label">{{ tab.name }}</span>
-          <span class="tab-close" @click.stop="requestCloseTab(tab.id)">
-            <el-icon :size="12"><Close /></el-icon>
-          </span>
+        <div class="tabs-bar">
+          <div
+            v-for="tab in tabs"
+            :key="tab.id"
+            class="tab-item"
+            :class="{ active: activeTabId === tab.id }"
+            :title="
+              tab.name +
+              (tab.status === 'connecting'
+                ? t('terminal.tabConnecting')
+                : tab.status === 'disconnected'
+                  ? t('terminal.tabDisconnected')
+                  : '')
+            "
+            @click="switchTab(tab.id)"
+            @auxclick="onTabAuxClick($event, tab.id)"
+          >
+            <i class="tab-dot" :class="tab.status"></i>
+            <span class="tab-label">{{ tab.name }}</span>
+            <span class="tab-close" @click.stop="requestCloseTab(tab.id)">
+              <el-icon :size="12"><Close /></el-icon>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -627,6 +666,8 @@ const { t } = useI18n()
 const userStore = useUserStore()
 const isReadOnly = computed(() => userStore.roles.includes('demo'))
 const isAdmin = computed(() => userStore.roles.includes('admin'))
+/** 入口被置灰时挂上的原因文案；非只读态为空串，不干扰原生 title */
+const demoTipIf = computed(() => (isReadOnly.value ? t('terminal.demoTip') : ''))
 
 const connections = ref<SshConnection[]>([])
 const sshKeys = ref<{ name: string; scope: 'user' }[]>([])
@@ -1660,6 +1701,13 @@ export default { name: 'Terminal' }
   display: flex;
   align-items: center;
   gap: 6px;
+  /* 侧栏拖窄时先让标题省略，别把三个图标按钮挤变形 */
+  flex-shrink: 0;
+}
+
+/* 禁用态按钮不响应 hover，提示文案挂这层才看得到 */
+.btn-tip {
+  display: inline-flex;
 }
 
 /* 头部图标按钮：固定 30×30 方形命中区 + 16px 图标。
@@ -1707,6 +1755,11 @@ export default { name: 'Terminal' }
   font-size: 15px;
   font-weight: 600;
   color: var(--el-text-color-primary);
+  /* 英文下标题更长，窄侧栏里省略掉而不是把按钮挤走 */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── 搜索 ─────────────────────────────────── */
@@ -1987,15 +2040,23 @@ export default { name: 'Terminal' }
   overflow: hidden;
 }
 
-.tabs-bar {
+/* 标签行外壳：左侧录制开关钉住不滚，右侧标签区自己横滚 */
+.tabs-row {
   display: flex;
   align-items: stretch;
   height: 38px;
+  flex-shrink: 0;
   background: var(--el-fill-color-light);
   border-bottom: 1px solid var(--el-border-color-light);
+}
+
+.tabs-bar {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  flex-shrink: 0;
 }
 
 /* 录制开关：常驻标签栏左侧，跟着标签栏横滚会跑掉，所以单独固定 */

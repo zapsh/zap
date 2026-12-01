@@ -36,7 +36,14 @@
             <el-button link size="small" type="primary" @click="play(row)">
               {{ t('terminal.recPlay') }}
             </el-button>
-            <el-button link size="small" type="danger" @click="doRemove(row)">
+            <el-button
+              link
+              size="small"
+              type="danger"
+              :disabled="isReadOnly"
+              :title="isReadOnly ? t('terminal.demoTip') : ''"
+              @click="doRemove(row)"
+            >
               {{ t('common.delete') }}
             </el-button>
           </template>
@@ -69,9 +76,10 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
+import { useUserStore } from '@/stores/user'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { deleteRecording, getRecording, getRecordings, type SessionRecording } from '@/api/terminal'
@@ -79,6 +87,9 @@ import { deleteRecording, getRecording, getRecordings, type SessionRecording } f
 const props = defineProps<{ connId?: number | null }>()
 
 const { t } = useI18n()
+// 演示账号只能看和回放，删除录制这种写操作要置灰（与终端页其它入口保持一致）
+const userStore = useUserStore()
+const isReadOnly = computed(() => userStore.roles.includes('demo'))
 
 const items = ref<SessionRecording[]>([])
 const loading = ref(false)
