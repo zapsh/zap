@@ -9,10 +9,6 @@
         </div>
       </template>
 
-      <el-alert type="info" :closable="false" show-icon class="tip">
-        {{ t('featureCfg.intro') }}
-      </el-alert>
-
       <!-- 读不到状态时不能给一个猜出来的档位：那样「显示为关」和「真的是关」长得一样 -->
       <el-alert v-if="readFailed" type="warning" :closable="false" show-icon class="tip">
         {{ t('featureCfg.loadFailed') }}

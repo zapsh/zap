@@ -958,8 +958,6 @@ const enUS: Messages = {
     title: 'Features',
     subtitle:
       'Turn off whole feature groups you do not use; menu entries and background jobs stop too',
-    intro:
-      'These switches control whether a feature shows up in the panel at all — they are not page permissions. Turning a feature off deletes no data; switch it back on and everything is as it was.',
     auto: 'Auto',
     autoHint:
       'Not set manually, so it is derived from whether any node is managed. Flipping the switch once pins it to that value.',
