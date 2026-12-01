@@ -19,13 +19,13 @@
         <div class="feature-main">
           <div class="feature-name">
             {{ t('featureCfg.cluster') }}
-            <el-tag v-if="!cluster.manual" size="small" type="info" effect="plain">
+            <el-tag v-if="clusterAuto" size="small" type="info" effect="plain">
               {{ t('featureCfg.auto') }}
             </el-tag>
           </div>
           <div class="feature-desc">{{ t('featureCfg.clusterDesc') }}</div>
           <!-- 自动档位要讲清楚规则，否则「我明明没关，它怎么自己关了」无从解释 -->
-          <div v-if="!cluster.manual" class="feature-auto">{{ t('featureCfg.autoHint') }}</div>
+          <div v-if="clusterAuto" class="feature-auto">{{ t('featureCfg.autoHint') }}</div>
           <!-- 关掉是有代价的：正在被纳管的机器会一起停止监控，这个数必须当场说清楚 -->
           <div v-if="cluster.count > 0" class="feature-count">
             {{ t('featureCfg.clusterNodes', { n: cluster.count }) }}
@@ -44,12 +44,12 @@
         <div class="feature-main">
           <div class="feature-name">
             {{ t('featureCfg.reseller') }}
-            <el-tag v-if="!reseller.manual" size="small" type="info" effect="plain">
+            <el-tag v-if="resellerAuto" size="small" type="info" effect="plain">
               {{ t('featureCfg.auto') }}
             </el-tag>
           </div>
           <div class="feature-desc">{{ t('featureCfg.resellerDesc') }}</div>
-          <div v-if="!reseller.manual" class="feature-auto">
+          <div v-if="resellerAuto" class="feature-auto">
             {{ t('featureCfg.resellerAutoHint') }}
           </div>
           <!-- 这里的代价不是「停止监控」而是「入口消失」：账号还在，只是侧栏看不见了 -->
@@ -132,6 +132,10 @@ const reseller = reactive(newRow())
 
 /** 任一行读失败就顶一条警告（带重试，两行一起重读）；禁用只禁到读失败的那一行 */
 const readFailed = computed(() => cluster.failed || reseller.failed)
+
+/** 是否显示「自动」标签与自动判定说明：读失败时 manual 还停在默认的 false，不挡掉就是一边报错一边断言档位 */
+const clusterAuto = computed(() => !cluster.failed && !cluster.manual)
+const resellerAuto = computed(() => !reseller.failed && !reseller.manual)
 
 function createSwitch(cfg: {
   state: Row
