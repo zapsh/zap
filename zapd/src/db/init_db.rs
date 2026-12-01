@@ -1394,8 +1394,10 @@ async fn init_site_apps_table() {
         port INTEGER NOT NULL DEFAULT 0,
         -- 环境变量，每行一条 KEY=VALUE
         env TEXT NOT NULL DEFAULT '',
-        -- 部署时是否执行依赖安装（npm install / pip install 等）
+        -- 部署时是否执行依赖安装（管理器由锁文件 / 依赖清单探测）
         install_deps INTEGER NOT NULL DEFAULT 0,
+        -- 自定义依赖安装命令：空 = 自动探测该用 npm / pnpm / yarn / bun / uv
+        deps_cmd TEXT NOT NULL DEFAULT '',
         -- 开机自启
         autostart INTEGER NOT NULL DEFAULT 1,
         -- 期望状态：1 = 运行中（面板目标），0 = 已停止
@@ -1415,6 +1417,8 @@ async fn init_site_apps_table() {
     if let Err(e) = sqlx::query(sql).execute(pool).await {
         eprintln!("创建 site_apps 表失败: {e}");
     }
+    // 老库升级：自定义依赖命令列（新库由上面的 CREATE TABLE 带上）
+    ensure_column("site_apps", "deps_cmd", "TEXT NOT NULL DEFAULT ''").await;
 }
 
 async fn init_site_sec_table() {

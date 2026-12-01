@@ -109,6 +109,34 @@ Supported types: **Python / Node.js / Static site / Generic**.
 4. The application must listen on the **`PORT` environment variable**: the panel allocates a port, injects
    `PORT=xxxx`, and Nginx reverse-proxies to `127.0.0.1:PORT`.
 
+### Installing dependencies
+
+With "install dependencies" on, the panel picks the package manager from **what the repository says**,
+instead of hardcoding npm:
+
+| Evidence (first match wins)             | Command                                       |
+| --------------------------------------- | --------------------------------------------- |
+| `packageManager` in `package.json`      | npm / pnpm / yarn / bun as declared (frozen)  |
+| `bun.lock` / `bun.lockb`                | `bun install --frozen-lockfile`               |
+| `pnpm-lock.yaml`                        | `pnpm install --frozen-lockfile`              |
+| `yarn.lock`                             | v1: `yarn install --frozen-lockfile`; berry (v2+): `yarn install --immutable` |
+| `package-lock.json`                     | `npm ci`                                      |
+| `package.json` only                     | `npm install`                                 |
+
+On the Python side it reads, in order: `requirements.txt` (`pip install -r`, or `uv pip` when uv is
+installed) → `uv.lock` (`uv sync`) → `pyproject.toml` (`uv pip install -r pyproject.toml`).
+
+- When the detected manager is **not installed on the machine**, it falls back to npm and the deploy log
+  says why and how to fix it (admin runs `corepack enable pnpm`, or use the custom command below).
+- Static sites use the same rules: a repo with only `yarn.lock` used to fail outright on `npm ci`
+  (which requires package-lock.json); now the manager follows the lockfile.
+- Monorepos, private registries, prod-only installs, or a manifest named something other than
+  `requirements.txt`: fill in the **custom deps command**. A non-empty command always runs (it implies the
+  switch), e.g. `pnpm install --prod`, `npx yarn install --frozen-lockfile`,
+  `pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements-prod.txt`.
+- Like the build command, it runs as the **site user** in the working directory, with the common toolchain
+  directories already merged into `PATH`.
+
 ### Compiled apps (Go / Rust / Java etc.): choose "Generic"
 
 Compiled languages are not offered as separate types. The panel only needs to know two things about them —

@@ -230,6 +230,8 @@ export interface AllAppItem {
   app_type: string
   runtime_version: string
   build_cmd: string
+  /** 自定义依赖安装命令（空 = 执行端自动探测管理器） */
+  deps_cmd?: string
   workdir: string
   entry: string
   command: string
@@ -289,6 +291,8 @@ export interface SiteAppDeployPayload {
   env?: string
   autostart?: boolean
   install_deps?: boolean
+  /** 自定义依赖安装命令：空 = 执行端按 packageManager / 锁文件 / 依赖清单探测 */
+  deps_cmd?: string
   /** 站点上的挂载点（location 前缀），默认 / */
   mount_path?: string
   /** 匹配方式：空 = 前缀（默认），exact = 精确，prefer = 优先前缀 */

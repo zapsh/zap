@@ -70,8 +70,11 @@ pub struct AppDeployPayload {
     /// 环境变量，每行一条 KEY=VALUE
     pub env: Option<String>,
     pub autostart: Option<bool>,
-    /// 是否安装依赖（pip / npm）
+    /// 是否安装依赖（按锁文件 / 清单自动探测用哪个管理器）
     pub install_deps: Option<bool>,
+    /// 自定义依赖安装命令：留空 = 自动探测
+    #[serde(default)]
+    pub deps_cmd: Option<String>,
     /// 自动分配端口（true 时忽略 port，在套餐端口段里挑一个没被占用的）
     pub auto_port: Option<bool>,
     /// 域名：填了就自动创建一个反向代理站点（`site_type=proxy`，把应用反代出去）。
@@ -558,6 +561,7 @@ struct SiteAppRow {
     output_dir: String,
     mount_path: String,
     install_deps: i64,
+    deps_cmd: String,
     branch: String,
     git_subdir: String,
     git_depth: i64,
@@ -570,7 +574,7 @@ pub async fn app_list(claims: ValidatedClaims, Query(q): Query<SiteAppQuery>) ->
     let rows: Vec<SiteAppRow> = sqlx::query_as(
         "SELECT id, name, app_type, runtime_version, build_cmd, workdir, entry, command, \
                 port, env, autostart, running, git_commit, repo_url, output_dir, mount_path, \
-                install_deps, branch, git_subdir, git_depth, build_output \
+                install_deps, deps_cmd, branch, git_subdir, git_depth, build_output \
              FROM site_apps WHERE site_id = ? ORDER BY id",
     )
     .bind(q.site_id)
@@ -621,6 +625,7 @@ pub async fn app_list(claims: ValidatedClaims, Query(q): Query<SiteAppQuery>) ->
                  output_dir,
                  mount_path,
                  install_deps,
+                 deps_cmd,
                  branch,
                  git_subdir,
                  git_depth,
@@ -647,6 +652,7 @@ pub async fn app_list(claims: ValidatedClaims, Query(q): Query<SiteAppQuery>) ->
                     "output_dir": output_dir,
                     "mount_path": mount_path,
                     "install_deps": install_deps == 1,
+                    "deps_cmd": deps_cmd,
                     "branch": branch,
                     "git_subdir": git_subdir,
                     "git_depth": git_depth,
@@ -729,6 +735,13 @@ pub async fn app_deploy(
     let port = payload.port.unwrap_or(0);
     let autostart = payload.autostart.unwrap_or(true);
     let install_deps = payload.install_deps.unwrap_or(false);
+    // 自定义依赖安装命令：留空 = 执行端按锁文件 / 依赖清单自动探测该用哪个管理器
+    let deps_cmd = payload
+        .deps_cmd
+        .clone()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     let mut runtime_version = payload
         .runtime_version
         .clone()
@@ -933,6 +946,7 @@ pub async fn app_deploy(
         env: env.clone(),
         autostart,
         install_deps,
+        deps_cmd: deps_cmd.clone(),
         owner_user: ctx.owner.clone(),
         log_dir: ctx.log_root.clone(),
         log_path: log_path.clone(),
@@ -962,6 +976,7 @@ pub async fn app_deploy(
         &env,
         autostart,
         install_deps,
+        &deps_cmd,
         &repo_url,
         &branch,
         &git_ref,
@@ -1050,6 +1065,7 @@ struct AppGitRow {
     entry: String,
     command: String,
     install_deps: i64,
+    deps_cmd: String,
     branch: String,
     git_ref: String,
     git_subdir: String,
@@ -1076,6 +1092,7 @@ struct AppListRow {
     autostart: i64,
     running: i64,
     install_deps: i64,
+    deps_cmd: String,
     deploy_status: String,
     task_id: String,
     git_commit: String,
@@ -1096,7 +1113,7 @@ pub async fn app_git_update(
     let pool = db::get_db_pool().await;
     let row: Option<AppGitRow> = sqlx::query_as(
         "SELECT site_id, name, app_type, runtime_version, build_cmd, workdir, port, env, \
-                autostart, entry, command, install_deps, branch, git_ref, git_subdir, \
+                autostart, entry, command, install_deps, deps_cmd, branch, git_ref, git_subdir, \
                 git_depth, build_output, mount_path, repo_url \
          FROM site_apps WHERE site_id = ? AND name = ?",
     )
@@ -1158,6 +1175,7 @@ pub async fn app_git_update(
         env: row.env.clone(),
         autostart: row.autostart != 0,
         install_deps: row.install_deps != 0,
+        deps_cmd: row.deps_cmd.clone(),
         owner_user: ctx.owner.clone(),
         log_dir: ctx.log_root.clone(),
         requester,
@@ -1266,7 +1284,7 @@ pub async fn app_list_all(claims: ValidatedClaims) -> ZapJsonResult {
     let pool = db::get_db_pool().await;
     let base = "SELECT a.id, a.site_id, s.name AS site_name, a.name, a.app_type, \
                        a.runtime_version, a.build_cmd, a.workdir, a.entry, a.command, \
-                       a.port, a.env, a.autostart, a.running, a.install_deps, \
+                       a.port, a.env, a.autostart, a.running, a.install_deps, a.deps_cmd, \
                        a.deploy_status, a.task_id, a.git_commit, a.output_dir, a.mount_path, \
                        a.repo_url, a.branch, a.git_ref, a.git_subdir, a.git_depth, a.build_output \
                 FROM site_apps a JOIN site s ON s.id = a.site_id";
@@ -1358,6 +1376,7 @@ pub async fn app_list_all(claims: ValidatedClaims) -> ZapJsonResult {
                  autostart,
                  running,
                  install_deps,
+                 deps_cmd,
                  deploy_status,
                  task_id,
                  git_commit,
@@ -1405,6 +1424,7 @@ pub async fn app_list_all(claims: ValidatedClaims) -> ZapJsonResult {
                     "autostart": autostart == 1,
                     "running": running == 1,
                     "install_deps": install_deps == 1,
+                    "deps_cmd": deps_cmd,
                     "deploy_status": deploy_status,
                     "task_id": task_id,
                     "git_commit": git_commit,
@@ -1558,6 +1578,7 @@ async fn persist_app(
     env: &str,
     autostart: bool,
     install_deps: bool,
+    deps_cmd: &str,
     repo_url: &str,
     branch: &str,
     git_ref: &str,
@@ -1575,16 +1596,17 @@ async fn persist_app(
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
         "INSERT INTO site_apps (site_id, name, app_type, runtime_version, build_cmd, workdir, \
-                entry, command, port, env, autostart, install_deps, running, \
+                entry, command, port, env, autostart, install_deps, deps_cmd, running, \
                 repo_url, branch, git_ref, git_subdir, git_depth, build_output, mount_path, \
                 git_commit, output_dir, \
                 deploy_status, task_id, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT(site_id, name) DO UPDATE SET \
            app_type = excluded.app_type, runtime_version = excluded.runtime_version, \
            build_cmd = excluded.build_cmd, workdir = excluded.workdir, entry = excluded.entry, \
            command = excluded.command, port = excluded.port, env = excluded.env, \
            autostart = excluded.autostart, install_deps = excluded.install_deps, \
+           deps_cmd = excluded.deps_cmd, \
            running = excluded.running, updated_at = excluded.updated_at, \
            repo_url = excluded.repo_url, branch = excluded.branch, git_ref = excluded.git_ref, \
            git_subdir = excluded.git_subdir, git_depth = excluded.git_depth, \
@@ -1605,6 +1627,7 @@ async fn persist_app(
     .bind(env)
     .bind(i64::from(autostart))
     .bind(i64::from(install_deps))
+    .bind(deps_cmd)
     .bind(running)
     .bind(repo_url)
     .bind(branch)
@@ -1688,6 +1711,7 @@ pub async fn run_app_deploy_task(task_id: String, log_path: String, payload: Str
         env,
         autostart,
         install_deps,
+        deps_cmd,
         owner_user,
         log_dir,
         requester,
@@ -1715,6 +1739,7 @@ pub async fn run_app_deploy_task(task_id: String, log_path: String, payload: Str
             env,
             autostart,
             install_deps,
+            deps_cmd,
             owner_user,
             log_dir,
             requester,
@@ -1742,6 +1767,7 @@ pub async fn run_app_deploy_task(task_id: String, log_path: String, payload: Str
             env,
             autostart,
             install_deps,
+            deps_cmd,
             owner_user,
             log_dir,
             requester,
@@ -1775,6 +1801,7 @@ pub async fn run_app_deploy_task(task_id: String, log_path: String, payload: Str
         env: env.clone(),
         autostart,
         install_deps,
+        deps_cmd: deps_cmd.clone(),
         owner_user: owner_user.clone(),
         log_dir: log_dir.clone(),
         log_path: log_path.clone(),
@@ -1854,6 +1881,7 @@ pub async fn run_app_deploy_task(task_id: String, log_path: String, payload: Str
         &env,
         autostart,
         install_deps,
+        &deps_cmd,
         &repo_url,
         &branch,
         &git_ref,

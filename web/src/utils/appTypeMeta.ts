@@ -43,6 +43,8 @@ export interface AppTypeMeta {
   entryPh?: string
   /** 编译命令占位符 */
   buildPh?: string
+  /** 自定义依赖命令占位符；留空 = 执行端按 packageManager / 锁文件探测 */
+  depsPh?: string
   /** 启动命令占位符 */
   commandPh?: string
 }
@@ -62,6 +64,7 @@ const META: AppTypeMeta[] = [
     needsCommand: false,
     entryPh: 'main.py / wsgi:app',
     buildPh: 'alembic upgrade head',
+    depsPh: 'uv pip install -r requirements-prod.txt',
   },
   {
     value: 'nodejs',
@@ -77,6 +80,7 @@ const META: AppTypeMeta[] = [
     needsCommand: false,
     entryPh: 'server.js',
     buildPh: 'npm run build',
+    depsPh: 'pnpm install --prod / npx yarn install --frozen-lockfile',
   },
   {
     value: 'static',
@@ -89,6 +93,7 @@ const META: AppTypeMeta[] = [
     isStatic: true,
     needsCommand: false,
     buildPh: 'npm run build',
+    depsPh: 'npx pnpm@latest install',
   },
   {
     value: 'generic',

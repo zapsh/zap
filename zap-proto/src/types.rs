@@ -1520,9 +1520,13 @@ pub enum Request {
         /// 开机自启（systemctl enable）
         #[serde(default)]
         autostart: bool,
-        /// 是否重新安装依赖（python: pip install -r；nodejs: npm install）
+        /// 是否安装依赖（按清单自动探测：node 侧 npm / pnpm / yarn / bun，python 侧 pip / uv）
         #[serde(default)]
         install_deps: bool,
+        /// 自定义依赖安装命令：非空则跳过自动探测，直接以站点用户身份执行它。
+        /// 权限面与 `build_cmd` 相同（同样是站点用户跑的一条 shell），不额外开放能力。
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        deps_cmd: String,
         /// 站点归属的 unix 用户：进程以它运行（永远不是 root）
         owner_user: String,
         /// 应用日志落盘目录（站点日志目录，属主为站点用户）

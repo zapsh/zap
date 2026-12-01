@@ -5736,6 +5736,7 @@ const enUS: Messages = {
     appPlan: 'Steps to run: {plan}',
     planGit: 'pull code',
     planDeps: 'install dependencies',
+    planDepsCustom: 'install dependencies (custom command)',
     planBuild: 'run build command',
     planStatic: 'write static site config',
     planStart: 'start the process',
@@ -5769,7 +5770,11 @@ const enUS: Messages = {
     appEnv: 'Environment',
     appAutostart: 'Autostart',
     appInstallDeps: 'Install deps',
-    appInstallDepsTip: 'python: pip install -r requirements.txt; nodejs: npm install',
+    appInstallDepsTip:
+      'The manager is picked from the repo itself: packageManager first, then lockfiles (pnpm / yarn / bun / npm); Python reads requirements.txt / uv.lock / pyproject.toml',
+    appDepsCmd: 'Custom deps command',
+    appDepsCmdHint:
+      'Empty = auto-detect as described above. Use it when the manager is missing, for monorepos, private registries or prod-only installs, e.g. `pnpm install --prod`, `npx yarn install --frozen-lockfile`. A non-empty command always runs (it implies the switch above).',
     appState: 'State',
     appStart: 'Start',
     appStop: 'Stop',

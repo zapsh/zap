@@ -465,6 +465,204 @@ fn server_pkg(entry: &str, src: &str, req: &str) -> Option<&'static str> {
     Some(if is_asgi { "uvicorn" } else { "gunicorn" })
 }
 
+// 依赖安装：用哪个管理器、怎么拼命令
+
+/// Node 侧包管理器。选错不是「慢一点」而是「装不上」：`npm ci` 没有 package-lock.json
+/// 直接报错，`pnpm install --frozen-lockfile` 缺 pnpm-lock.yaml 同理，
+/// 所以判定依据必须是仓库里的证据（packageManager / 锁文件），而不是机器上装了啥。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NodePm {
+    Npm,
+    Pnpm,
+    Yarn,
+    Bun,
+}
+
+impl NodePm {
+    fn bin(self) -> &'static str {
+        match self {
+            Self::Npm => "npm",
+            Self::Pnpm => "pnpm",
+            Self::Yarn => "yarn",
+            Self::Bun => "bun",
+        }
+    }
+
+    /// 有对应锁文件就冻结安装（可复现），没有才放开版本解析
+    fn install_args(self, workdir: &Path) -> &'static str {
+        let locked = match self {
+            Self::Npm => {
+                workdir.join("package-lock.json").is_file()
+                    || workdir.join("npm-shrinkwrap.json").is_file()
+            }
+            Self::Pnpm => workdir.join("pnpm-lock.yaml").is_file(),
+            Self::Yarn => workdir.join("yarn.lock").is_file(),
+            Self::Bun => workdir.join("bun.lockb").is_file() || workdir.join("bun.lock").is_file(),
+        };
+        match (self, locked) {
+            (Self::Npm, true) => "ci",
+            (Self::Pnpm, true) | (Self::Bun, true) => "install --frozen-lockfile",
+            (Self::Yarn, true) if yarn_lock_is_v1(workdir) => "install --frozen-lockfile",
+            // berry（v2+）用 --immutable，v1 不认这个参数
+            (Self::Yarn, true) => "install --immutable",
+            (Self::Npm, false) | (Self::Pnpm, false) | (Self::Yarn, false) | (Self::Bun, false) => {
+                "install"
+            }
+        }
+    }
+}
+
+/// yarn v1 与 berry（v2+）的锁文件格式不同，冻结参数也不同：
+/// berry 首行是 `__metadata:`，v1 是 `# yarn lockfile v1`。读首行即可判定。
+fn yarn_lock_is_v1(workdir: &Path) -> bool {
+    let head = std::fs::read_to_string(workdir.join("yarn.lock")).unwrap_or_default();
+    match head.lines().next() {
+        Some(l) => !l.starts_with("__metadata:"),
+        // 读不到内容时按 v1 处理：v1 仓库仍占多数
+        None => true,
+    }
+}
+
+/// `packageManager`（corepack 约定，形如 `pnpm@9.1.0`）是项目最明确的自述，优先于锁文件
+fn pm_from_manifest(workdir: &Path) -> Option<NodePm> {
+    let raw = std::fs::read_to_string(workdir.join("package.json")).ok()?;
+    let name = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()?
+        .get("packageManager")?
+        .as_str()?
+        .split('@')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    match name.as_str() {
+        "npm" => Some(NodePm::Npm),
+        "pnpm" => Some(NodePm::Pnpm),
+        "yarn" => Some(NodePm::Yarn),
+        "bun" => Some(NodePm::Bun),
+        _ => None,
+    }
+}
+
+/// 该用哪个包管理器，以及凭什么这么判（第二个返回值进部署日志，方便排查「为什么不是我以为的」）
+fn detect_node_pm(workdir: &Path) -> Option<(NodePm, &'static str)> {
+    if !workdir.join("package.json").is_file() {
+        return None;
+    }
+    if let Some(pm) = pm_from_manifest(workdir) {
+        return Some((pm, "package.json 的 packageManager"));
+    }
+    if workdir.join("bun.lockb").is_file() || workdir.join("bun.lock").is_file() {
+        return Some((NodePm::Bun, "bun.lock / bun.lockb"));
+    }
+    if workdir.join("pnpm-lock.yaml").is_file() {
+        return Some((NodePm::Pnpm, "pnpm-lock.yaml"));
+    }
+    if workdir.join("yarn.lock").is_file() {
+        return Some((NodePm::Yarn, "yarn.lock"));
+    }
+    if workdir.join("package-lock.json").is_file() || workdir.join("npm-shrinkwrap.json").is_file()
+    {
+        return Some((NodePm::Npm, "package-lock.json"));
+    }
+    Some((NodePm::Npm, "只有 package.json，无锁文件"))
+}
+
+/// 管理器可能装在哪：`run_as` 走 `su`，不继承 zapexec 的 PATH，所以按目录找绝对路径，
+/// 而不是赌 `command not found`。fnm 的版本目录里通常还放着 corepack 与全局 npm 包。
+fn pm_search_dirs(owner: &str, version: &str) -> Vec<PathBuf> {
+    let home = format!("/home/{owner}");
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(p) = super::env::node_bin_for(version)
+        && let Some(d) = p.parent()
+    {
+        dirs.push(d.to_path_buf());
+    }
+    for d in [
+        "/usr/local/bin",
+        "/usr/bin",
+        &format!("{home}/.bun/bin"),
+        &format!("{home}/.npm-global/bin"),
+        &format!("{home}/.local/bin"),
+        "/opt/yarn/bin",
+    ] {
+        let p = PathBuf::from(d);
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+    dirs
+}
+
+fn find_in_dirs(bin: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    dirs.iter().map(|d| d.join(bin)).find(|p| p.is_file())
+}
+
+/// 拼出 node 侧依赖安装命令，返回 (命令, 日志说明)；命令为空 = 没有 package.json，不用装。
+/// 机器上找不到判定出的管理器时退回 npm 并写明原因：直接失败对用户没有可操作性，
+/// 换 npm 至少能装出来；真要按原管理器装，日志会告诉他该执行什么（或改用自定义依赖命令）。
+fn node_deps_cmd(workdir: &Path, owner: &str, version: &str) -> Result<(String, String), String> {
+    let Some((pm, why)) = detect_node_pm(workdir) else {
+        return Ok((String::new(), String::new()));
+    };
+    let dirs = pm_search_dirs(owner, version);
+    let (used, bin_path, note) = match find_in_dirs(pm.bin(), &dirs) {
+        Some(p) => (pm, p, format!("按 {} 安装依赖（依据：{why}）", pm.bin())),
+        None => {
+            let npm = find_in_dirs("npm", &dirs)
+                .ok_or_else(|| format!("机器上既找不到 {} 也找不到 npm，无法安装依赖", pm.bin()))?;
+            let bin = pm.bin();
+            (
+                NodePm::Npm,
+                npm,
+                format!(
+                    "仓库用 {bin}（{why}），但机器上找不到 {bin}：本次退回 npm 安装。 \
+                     要按 {bin} 安装，请管理员执行 corepack enable {bin}，\
+                     或在「自定义依赖命令」里填 `npx {bin}@latest install`"
+                ),
+            )
+        }
+    };
+    // node 也得在 PATH 里：npm/pnpm 都是 `#!/usr/bin/env node` 的脚本
+    let prefix =
+        match super::env::node_bin_for(version).and_then(|p| p.parent().map(Path::to_path_buf)) {
+            Some(d) => format!("PATH={}:$PATH ", d.display()),
+            None => String::new(),
+        };
+    Ok((
+        format!(
+            "{prefix}{} {}",
+            bin_path.display(),
+            used.install_args(workdir)
+        ),
+        note,
+    ))
+}
+
+/// 自定义依赖命令优先于一切探测：pnpm workspace、`--without dev`、私有源、
+/// `requirements-prod.txt` 这类项目差异不该靠面板加代码来猜。
+fn custom_deps_cmd(deps_cmd: &str, owner: &str) -> String {
+    format!("{}{}", build_path_prefix(owner), deps_cmd.trim())
+}
+
+/// 跑一条依赖安装命令：失败即中断部署（带取消判定），成功与否都由调用方补一行日志
+fn run_deps_cmd(
+    task_log: &str,
+    owner: &str,
+    workdir: &Path,
+    pid_path: &str,
+    cmd: &str,
+) -> Result<(), String> {
+    log_line(task_log, &format!("开始安装依赖（{cmd}）…\n"));
+    if !run_as_stream(task_log, owner, workdir, cmd, pid_path)? {
+        if deploy_canceled(task_log) {
+            return Err(DEPLOY_CANCELED.to_string());
+        }
+        return Err(format!("依赖安装失败（{cmd}）"));
+    }
+    Ok(())
+}
+
 struct PrepareDepsArgs<'a> {
     task_log: &'a str,
     app_type: &'a str,
@@ -473,6 +671,8 @@ struct PrepareDepsArgs<'a> {
     workdir: &'a Path,
     owner: &'a str,
     install: bool,
+    /// 非空 = 用户指定的依赖安装命令，跳过一切自动探测
+    deps_cmd: &'a str,
     entry: &'a str,
     pid_path: &'a str,
 }
@@ -486,10 +686,14 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
         workdir,
         owner,
         install,
+        deps_cmd,
         entry,
         pid_path,
     } = a;
     let mut log = String::new();
+    // 写了自定义依赖命令就等于要装依赖：别让「开关没拨」把用户的输入静默吞掉
+    let install = install || !deps_cmd.trim().is_empty();
+    let custom = !deps_cmd.trim().is_empty();
     match app_type {
         "python" => {
             let venv = workdir.join(".venv");
@@ -529,45 +733,67 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
                 }
                 log.push_str(&format!("已创建 .venv（{how}）\n"));
             }
-            if install && req.exists() {
-                // 装依赖：uv pip > .venv/bin/pip > ensurepip 兜底。
-                // 早先固定走 .venv/bin/pip，而很多发行版的 venv 里压根没 pip
-                // （缺 pythonX-venv），于是直接 `.venv/bin/pip: No such file`。
-                let cmd = match &uv {
-                    Some(uv) => format!(
-                        "VIRTUAL_ENV={} {uv} pip install -r requirements.txt",
-                        venv.to_string_lossy()
-                    ),
-                    None if venv.join("bin/pip").exists() => {
-                        ".venv/bin/pip install -r requirements.txt".to_string()
-                    }
-                    None => {
-                        // venv 里没 pip：先补装，再走 pip
-                        let (ok, out) =
-                            run_as(owner, workdir, ".venv/bin/python -m ensurepip --upgrade")?;
-                        if !ok {
-                            return Err(format!(
-                                "虚拟环境里没有 pip，且 ensurepip 失败：{out}\\n\
-                             建议安装 uv（curl -LsSf https://astral.sh/uv/install.sh | sh），\\
-                             或给系统补上 pythonX-venv"
-                            ));
+            if install {
+                if custom {
+                    let cmd = custom_deps_cmd(deps_cmd, owner);
+                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                    log.push_str("依赖安装完成（自定义依赖命令）\n");
+                } else if req.exists() {
+                    // 装依赖：uv pip > .venv/bin/pip > ensurepip 兜底。
+                    // 早先固定走 .venv/bin/pip，而很多发行版的 venv 里压根没 pip
+                    // （缺 pythonX-venv），于是直接 `.venv/bin/pip: No such file`。
+                    let cmd = match &uv {
+                        Some(uv) => format!(
+                            "VIRTUAL_ENV={} {uv} pip install -r requirements.txt",
+                            venv.to_string_lossy()
+                        ),
+                        None if venv.join("bin/pip").exists() => {
+                            ".venv/bin/pip install -r requirements.txt".to_string()
                         }
-                        ".venv/bin/pip install -r requirements.txt".to_string()
-                    }
-                };
-                log_line(task_log, &format!("开始安装依赖（{cmd}）…\n"));
-                if !run_as_stream(task_log, owner, workdir, &cmd, pid_path)? {
-                    if deploy_canceled(task_log) {
-                        return Err(DEPLOY_CANCELED.to_string());
-                    }
-                    return Err(format!("依赖安装失败（{cmd}）"));
-                }
-                let summary = if uv.is_some() {
-                    "依赖安装完成（uv pip）"
+                        None => {
+                            // venv 里没 pip：先补装，再走 pip
+                            let (ok, out) =
+                                run_as(owner, workdir, ".venv/bin/python -m ensurepip --upgrade")?;
+                            if !ok {
+                                return Err(format!(
+                                    "虚拟环境里没有 pip，且 ensurepip 失败：{out}\\n\
+                                     建议安装 uv（curl -LsSf https://astral.sh/uv/install.sh | sh），\\
+                                     或给系统补上 pythonX-venv"
+                                ));
+                            }
+                            ".venv/bin/pip install -r requirements.txt".to_string()
+                        }
+                    };
+                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                    log.push_str(if uv.is_some() {
+                        "依赖安装完成（uv pip install -r requirements.txt）\n"
+                    } else {
+                        "依赖安装完成（pip install -r requirements.txt）\n"
+                    });
+                } else if let Some(uv) = uv.as_deref().filter(|_| workdir.join("uv.lock").is_file())
+                {
+                    // uv 项目：认 uv.lock，装进项目内的 .venv
+                    let cmd = format!("{uv} sync");
+                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                    log.push_str("依赖安装完成（uv sync，依据 uv.lock）\n");
+                } else if let Some(uv) = uv
+                    .as_deref()
+                    .filter(|_| workdir.join("pyproject.toml").is_file())
+                {
+                    // 只有 pyproject.toml：取 [project] 依赖，不构建本地包、不改写仓库文件。
+                    // poetry / pipenv 各有各的环境语义，那类项目交给「自定义依赖命令」
+                    let cmd = format!(
+                        "VIRTUAL_ENV={} {uv} pip install -r pyproject.toml",
+                        venv.to_string_lossy()
+                    );
+                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                    log.push_str("依赖安装完成（uv pip install -r pyproject.toml）\n");
                 } else {
-                    "依赖安装完成（pip）"
-                };
-                log.push_str(&format!("{summary}\n"));
+                    log.push_str(
+                        "未发现 requirements.txt / uv.lock / pyproject.toml，已跳过依赖安装；\
+                         需要别的装法就填「自定义依赖命令」\n",
+                    );
+                }
             }
             // 需要生产级服务器但 venv 里没有 → 自动补装，
             // 别让用户为了能部署去改 requirements.txt。
@@ -603,62 +829,37 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
                 }
             }
         }
-        "nodejs" => {
-            let pkg = workdir.join("package.json");
-            if !install || !pkg.exists() {
+        // node 侧与静态站点走同一套：静态站点现在大量用 yarn / pnpm / bun 构建，
+        // 写死 npm 会在只有 yarn.lock 的仓库上直接炸（npm ci 要求 package-lock.json）
+        "nodejs" | "static" => {
+            if !install {
                 return Ok(log);
             }
-            let npm = if workdir.join("package-lock.json").exists() {
-                "npm ci"
+            let (cmd, note) = if custom {
+                (custom_deps_cmd(deps_cmd, owner), String::new())
             } else {
-                "npm install"
+                node_deps_cmd(workdir, owner, version)?
             };
-            // 指定了版本就让 PATH 先命中 fnm 里那一份，其它用户直接用全局软链
-            let cmd = match super::env::node_bin_for(version) {
-                Some(p) => match p.parent() {
-                    Some(dir) => format!("PATH={}:$PATH {}", dir.to_string_lossy(), npm),
-                    None => npm.to_string(),
-                },
-                None => npm.to_string(),
-            };
-            log_line(task_log, &format!("开始安装依赖（{cmd}）…\n"));
-            if !run_as_stream(task_log, owner, workdir, &cmd, pid_path)? {
-                if deploy_canceled(task_log) {
-                    return Err(DEPLOY_CANCELED.to_string());
-                }
-                return Err(format!("{cmd} 失败"));
+            if cmd.is_empty() {
+                log.push_str("未发现 package.json，已跳过依赖安装\n");
+                return Ok(log);
             }
-            log.push_str(&format!("依赖安装完成（{cmd}）\n"));
-        }
-        "static" => {
-            // 静态站点多为 node 构建（vite / webpack）：需要依赖时跑 npm install / ci
-            if install {
-                let pkg = workdir.join("package.json");
-                if pkg.exists() {
-                    let npm = if workdir.join("package-lock.json").exists()
-                        || workdir.join("yarn.lock").exists()
-                        || workdir.join("pnpm-lock.yaml").exists()
-                    {
-                        "npm ci"
-                    } else {
-                        "npm install"
-                    };
-                    log_line(task_log, &format!("开始安装依赖（{npm}）…\n"));
-                    if !run_as_stream(task_log, owner, workdir, npm, pid_path)? {
-                        if deploy_canceled(task_log) {
-                            return Err(DEPLOY_CANCELED.to_string());
-                        }
-                        return Err(format!("依赖安装失败（{npm}）"));
-                    }
-                    log.push_str(&format!("依赖安装完成（{npm}）\n"));
-                }
+            if !note.is_empty() {
+                log.push_str(&format!("{note}\n"));
             }
+            run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+            log.push_str("依赖安装完成\n");
         }
         "generic" => {
-            // 通用型：不准备依赖，构建与启动命令都由用户填。编译型语言（Go / Rust 等）
-            // 也从这里走：依赖预取本来就可以写进构建命令（`go build` / `cargo build`
-            // 自己会拉），面板替每种语言猜一次 go.mod / Cargo.toml 只是多一处会猜错的代码。
-            return Ok(String::new());
+            // 通用型不猜依赖：构建与启动命令都由用户填，编译型语言（Go / Rust 等）也从这里走
+            // （`go build` / `cargo build` 自己会拉），面板再猜一次 go.mod / Cargo.toml
+            // 只是多一处会猜错的代码。例外：用户明确写了自定义依赖命令，那就照办。
+            if custom {
+                let cmd = custom_deps_cmd(deps_cmd, owner);
+                run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                log.push_str("依赖安装完成（自定义依赖命令）\n");
+            }
+            return Ok(log);
         }
         _ => {}
     }
@@ -1072,6 +1273,7 @@ pub async fn deploy(
     env: &str,
     autostart: bool,
     install_deps: bool,
+    deps_cmd: &str,
     owner_user: &str,
     log_dir: &str,
     task_log: &str,
@@ -1089,6 +1291,7 @@ pub async fn deploy(
         app_type,
         runtime_version,
         build_cmd,
+        deps_cmd,
         workdir,
         entry,
         command,
@@ -1108,6 +1311,7 @@ pub async fn deploy(
         app_type.to_string(),
         runtime_version.to_string(),
         build_cmd.to_string(),
+        deps_cmd.to_string(),
         workdir.to_string(),
         entry.to_string(),
         command.to_string(),
@@ -1203,6 +1407,7 @@ pub async fn deploy(
                 workdir: &wd,
                 owner: &owner_user,
                 install: install_deps,
+                deps_cmd: &deps_cmd,
                 entry: &entry,
                 pid_path: &pid_path,
             })?,
@@ -1744,5 +1949,114 @@ mod server_pkg_tests {
     #[test]
     fn module_app_form_needs_server() {
         assert_eq!(server_pkg("wsgi:app", "", ""), Some("gunicorn"));
+    }
+}
+
+#[cfg(test)]
+mod deps_tests {
+    use super::*;
+
+    /// 这些用例断言的是「目录里有 / 没有某个锁文件」，
+    /// 上一次跑剩的文件会让断言假失败，所以每次先清干净
+    fn fresh(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("zap-deps-test-{name}"));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn node_pm_detection_prefers_package_manager_field() {
+        let d = fresh("pm-manifest");
+        std::fs::write(
+            d.join("package.json"),
+            r#"{"name":"a","packageManager":"pnpm@9.1.0+sha512"}"#,
+        )
+        .unwrap();
+        // 锁文件与 packageManager 冲突时听 packageManager：那是项目自己的声明
+        std::fs::write(d.join("yarn.lock"), "# yarn lockfile v1\n").unwrap();
+        let (pm, why) = detect_node_pm(&d).unwrap();
+        assert_eq!(pm, NodePm::Pnpm);
+        assert!(why.contains("packageManager"), "{why}");
+    }
+
+    #[test]
+    fn node_pm_detection_follows_lockfile() {
+        let d = fresh("pm-lock");
+        std::fs::write(d.join("package.json"), r#"{"name":"a"}"#).unwrap();
+        for (file, want) in [
+            ("bun.lockb", NodePm::Bun),
+            ("pnpm-lock.yaml", NodePm::Pnpm),
+            ("yarn.lock", NodePm::Yarn),
+            ("package-lock.json", NodePm::Npm),
+        ] {
+            std::fs::write(d.join(file), "x").unwrap();
+            assert_eq!(detect_node_pm(&d).unwrap().0, want, "{file}");
+            std::fs::remove_file(d.join(file)).unwrap();
+        }
+        // 什么锁文件都没有：仍要装，只是交给 npm 现场解析
+        assert_eq!(detect_node_pm(&d).unwrap().0, NodePm::Npm);
+        // 连 package.json 都没有 = 不需要装依赖
+        std::fs::remove_file(d.join("package.json")).unwrap();
+        assert!(detect_node_pm(&d).is_none());
+    }
+
+    #[test]
+    fn frozen_flag_matches_the_lockfile_that_exists() {
+        let d = fresh("pm-args");
+        std::fs::write(d.join("package.json"), "{}").unwrap();
+        // npm 没有 package-lock.json 时 `npm ci` 会直接报错，必须退回 install
+        assert_eq!(NodePm::Npm.install_args(&d), "install");
+        std::fs::write(d.join("package-lock.json"), "{}").unwrap();
+        assert_eq!(NodePm::Npm.install_args(&d), "ci");
+        // yarn v1 与 berry 的冻结参数不同
+        std::fs::write(d.join("yarn.lock"), "# yarn lockfile v1\n").unwrap();
+        assert_eq!(NodePm::Yarn.install_args(&d), "install --frozen-lockfile");
+        std::fs::write(d.join("yarn.lock"), "__metadata:\n  version: \"8\"\n").unwrap();
+        assert_eq!(NodePm::Yarn.install_args(&d), "install --immutable");
+        std::fs::write(d.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n").unwrap();
+        assert_eq!(NodePm::Pnpm.install_args(&d), "install --frozen-lockfile");
+        std::fs::write(d.join("bun.lock"), "{}").unwrap();
+        assert_eq!(NodePm::Bun.install_args(&d), "install --frozen-lockfile");
+    }
+
+    #[test]
+    fn node_deps_cmd_uses_the_manager_the_repo_asked_for() {
+        let d = fresh("pm-use");
+        std::fs::write(
+            d.join("package.json"),
+            r#"{"packageManager":"yarn@1.22.19"}"#,
+        )
+        .unwrap();
+        std::fs::write(d.join("yarn.lock"), "# yarn lockfile v1\n").unwrap();
+        let dirs = pm_search_dirs("zap-nonexistent-user", "");
+        match node_deps_cmd(&d, "zap-nonexistent-user", "") {
+            Ok((cmd, note)) => {
+                if find_in_dirs("yarn", &dirs).is_some() {
+                    assert!(cmd.contains("yarn install --frozen-lockfile"), "{cmd}");
+                    assert!(note.contains("依据"), "{note}");
+                } else {
+                    // 机器上没有 yarn：退回 npm，且要把原因写清楚
+                    assert!(cmd.contains("npm install"), "{cmd}");
+                    assert!(note.contains("退回 npm"), "{note}");
+                }
+            }
+            // 连 npm 都没有的机器：报错也要说人话
+            Err(e) => assert!(e.contains("npm"), "{e}"),
+        }
+    }
+
+    #[test]
+    fn node_deps_cmd_without_manifest_installs_nothing() {
+        let d = fresh("pm-none");
+        let (cmd, note) = node_deps_cmd(&d, "zap-nonexistent-user", "").unwrap();
+        assert!(cmd.is_empty() && note.is_empty());
+    }
+
+    #[test]
+    fn custom_deps_cmd_is_trimmed_and_gets_toolchain_path() {
+        let cmd = custom_deps_cmd("  npx pnpm@latest install  ", "someuser");
+        assert!(cmd.ends_with("npx pnpm@latest install"), "{cmd}");
+        assert!(!cmd.ends_with(' '), "{cmd}");
     }
 }

@@ -134,6 +134,12 @@
         <el-switch v-model="form.install_deps" />
         <span class="wz-tip-inline">{{ t('site.appInstallDepsTip') }}</span>
       </el-form-item>
+      <!-- 探测只能覆盖「仓库里写了什么」，覆盖不了「这台机器上装了什么」和 monorepo 这类结构差异，
+           所以留一条自定义命令：填了就直接照办，不用再等面板加规则 -->
+      <el-form-item v-if="meta.hasDeps" :label="t('site.appDepsCmd')">
+        <el-input v-model="form.deps_cmd" :placeholder="meta.depsPh" style="width: 100%" />
+        <div class="wz-tip">{{ t('site.appDepsCmdHint') }}</div>
+      </el-form-item>
     </el-form>
 
     <!-- ── 3. 运行 ─────────────────────────────────── -->
@@ -217,6 +223,9 @@
         </el-descriptions-item>
         <el-descriptions-item :label="t('site.appPort')">
           {{ form.auto_port ? t('site.appAutoPort') : form.port || '-' }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="form.deps_cmd.trim()" :label="t('site.appDepsCmd')">
+          {{ form.deps_cmd.trim() }}
         </el-descriptions-item>
         <el-descriptions-item v-if="form.build_cmd" :label="t('site.appBuildCmd')">
           {{ form.build_cmd }}
@@ -337,6 +346,8 @@ const form = ref({
   entry: '',
   create_venv: true,
   install_deps: true,
+  /** 自定义依赖安装命令：空 = 执行端按 packageManager / 锁文件探测 */
+  deps_cmd: '',
   build_cmd: '',
   command: '',
   auto_port: true,
@@ -423,7 +434,9 @@ function gotoStep(i: number) {
 const deployPlan = computed(() => {
   const steps: string[] = []
   if (form.value.use_git) steps.push(t('site.planGit'))
-  if (meta.value.hasDeps && form.value.install_deps) steps.push(t('site.planDeps'))
+  if (meta.value.hasDeps && (form.value.install_deps || form.value.deps_cmd.trim())) {
+    steps.push(form.value.deps_cmd.trim() ? t('site.planDepsCustom') : t('site.planDeps'))
+  }
   if (form.value.build_cmd.trim()) steps.push(t('site.planBuild'))
   steps.push(meta.value.isStatic ? t('site.planStatic') : t('site.planStart'))
   return steps.join(' → ')
@@ -534,7 +547,10 @@ async function submit() {
       auto_port: form.value.auto_port,
       env: form.value.env,
       autostart: form.value.autostart,
-      install_deps: form.value.install_deps,
+      // 填了自定义依赖命令就等于要装依赖：别让「开关没拨」把用户写的命令静默吞掉。
+      // 类型切换后的残留值也别带过去：通用型不装依赖，构建命令已经覆盖了这件事
+      install_deps: meta.value.hasDeps && (form.value.install_deps || !!form.value.deps_cmd.trim()),
+      deps_cmd: meta.value.hasDeps ? form.value.deps_cmd.trim() : '',
       domain: form.value.target === 'domain' ? form.value.domain.trim() : '',
       mount_path: form.value.mount_path.trim() || '/',
       match_mode: form.value.match_mode,
@@ -633,6 +649,7 @@ watch(visible, (v) => {
       form.value.env = i.env || ''
       form.value.create_venv = i.create_venv !== false
       form.value.install_deps = i.install_deps !== false
+      form.value.deps_cmd = i.deps_cmd || ''
       // git 部署元数据回显
       form.value.repo_url = i.repo_url || ''
       form.value.branch = i.branch || ''

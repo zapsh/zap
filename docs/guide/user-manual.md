@@ -104,6 +104,31 @@ title:
 3. 填**启动命令 / 入口**：运行时如何拉起进程。
 4. 应用需监听 **`PORT` 环境变量**：面板会自动分配端口并注入 `PORT=xxxx`，nginx 反代打到 `127.0.0.1:PORT`。
 
+### 依赖安装
+
+打开「安装依赖」后，面板按**仓库里写了什么**决定用哪个管理器，而不是写死 npm：
+
+| 依据（自上而下，先命中先用）  | 执行                                              |
+| ----------------------------- | ------------------------------------------------- |
+| `package.json` 的 `packageManager` | 按声明用 npm / pnpm / yarn / bun（冻结安装）     |
+| `bun.lock` / `bun.lockb`      | `bun install --frozen-lockfile`                   |
+| `pnpm-lock.yaml`              | `pnpm install --frozen-lockfile`                  |
+| `yarn.lock`                   | v1：`yarn install --frozen-lockfile`；berry(v2+)：`yarn install --immutable` |
+| `package-lock.json`           | `npm ci`                                          |
+| 只有 `package.json`           | `npm install`                                     |
+
+Python 侧依次认：`requirements.txt`（`pip install -r`，装了 uv 就走 `uv pip`）→ `uv.lock`（`uv sync`）
+→ `pyproject.toml`（`uv pip install -r pyproject.toml`）。
+
+- 判出来的管理器**机器上没装**时退回 npm，并在部署日志里写清原因和补救办法
+  （管理员执行 `corepack enable pnpm`，或用下面的自定义命令）。
+- 静态站点走同一套：以前只有 `yarn.lock` 的仓库跑 `npm ci` 会直接失败（`npm ci` 要求
+  package-lock.json），现在按锁文件选管理器。
+- monorepo、换源、只装生产依赖、清单文件名不是 `requirements.txt` 这类项目差异，填
+  **自定义依赖命令**：填了就照办（等同打开开关），例如 `pnpm install --prod`、
+  `npx yarn install --frozen-lockfile`、`pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements-prod.txt`。
+- 依赖命令与构建命令一样以**站点用户**身份在工作目录执行，PATH 里已并入常见工具链目录。
+
 ### 编译型应用（Go / Rust / Java 等）：选「通用」
 
 编译型语言不单列类型。面板对它们只需要知道两件事——**怎么编译**、**产物在哪**，

@@ -5572,6 +5572,7 @@ export default {
     appPlan: '将依次执行：{plan}',
     planGit: '拉取代码',
     planDeps: '安装依赖',
+    planDepsCustom: '安装依赖（自定义命令）',
     planBuild: '执行编译命令',
     planStatic: '生成静态目录配置',
     planStart: '启动进程',
@@ -5604,7 +5605,11 @@ export default {
     appEnv: '环境变量',
     appAutostart: '开机自启',
     appInstallDeps: '安装依赖',
-    appInstallDepsTip: 'python：pip install -r requirements.txt；nodejs：npm install',
+    appInstallDepsTip:
+      '自动按仓库探测用哪个管理器：packageManager 字段优先，其次锁文件（pnpm / yarn / bun / npm）；Python 认 requirements.txt / uv.lock / pyproject.toml',
+    appDepsCmd: '自定义依赖命令',
+    appDepsCmdHint:
+      '留空 = 按上面的规则自动探测。管理器没装、monorepo、私有源、只装生产依赖等情况在这里写，例如 `pnpm install --prod`、`npx yarn install --frozen-lockfile`；填了就一定会执行（等同打开上面的开关）',
     appState: '状态',
     appStart: '启动',
     appStop: '停止',
