@@ -63,7 +63,7 @@
             {{ t('sysUpdate.zapexecVersion', { version: status.zapexec_version }) }}
           </span>
         </el-descriptions-item>
-        <el-descriptions-item label="Web">
+        <el-descriptions-item label="Web UI">
           <span class="ver-highlight">v{{ WEB_VERSION || '-' }}</span>
         </el-descriptions-item>
       </el-descriptions>

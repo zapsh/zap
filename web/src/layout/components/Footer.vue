@@ -17,10 +17,13 @@
     >
       v{{ APP_VERSION }}
     </span>
-    <!-- 前端包版本与产品版本不同源，只作构建溯源，不挂更新页链接，免得被当成产品版本 -->
+    <!--
+      前端包版本与 Zap 版本不同源，只作构建溯源，故不挂更新页链接，免得被当成产品版本。
+      叫法与「About ZAP → 更新」的版本表对齐；Web UI 属技术标签，中英同形，不入 i18n。
+    -->
     <template v-if="WEB_VERSION">
       <span class="sep">·</span>
-      <span class="web-version">前端资源 {{ WEB_VERSION }}</span>
+      <span class="web-version">Web UI v{{ WEB_VERSION }}</span>
     </template>
     <!-- 文档：入口已整合进「系统设置 → About ZAP」，这里只留常驻直达链接 -->
     <span class="sep">·</span>
