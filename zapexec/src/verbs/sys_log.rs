@@ -413,18 +413,6 @@ fn discover() -> Vec<Source> {
         push(s, &mut out);
     }
 
-    // 面板自身
-    let zap = zap_path().to_string_lossy().to_string();
-    for f in glob_files(&format!("{zap}/data/appstore/logs/*.log")) {
-        let path = f.to_string_lossy().to_string();
-        let name = format!(
-            "应用商店 · {}",
-            f.file_name().unwrap_or_default().to_string_lossy()
-        );
-        if let Some(s) = Source::file(&path, &name, "面板") {
-            push(s, &mut out);
-        }
-    }
     for f in glob_files("/var/log/zap/*.log") {
         let path = f.to_string_lossy().to_string();
         let name = format!(
