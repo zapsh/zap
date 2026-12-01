@@ -64,7 +64,17 @@
             <span class="conn-name" :title="conn.name">{{ conn.name }}</span>
             <span class="conn-host" :title="`${conn.username}@${conn.host}:${conn.port}`">
               <i class="status-dot" :class="conn.status === 0 ? 'off' : 'on'" />
-              {{ conn.username }}@{{ conn.host }}:{{ conn.port }}
+              <!-- 地址单独成块：.conn-host 是 flex 容器，省略号只加得在它自己的文本 span 上 -->
+              <span class="conn-addr">{{ conn.username }}@{{ conn.host }}:{{ conn.port }}</span>
+              <!-- 该连接已有会话标签：一眼看出哪条正开着，不用横向翻标签栏 -->
+              <span
+                v-if="sessionOf(conn.id)"
+                class="live-badge"
+                :class="sessionOf(conn.id)"
+                :title="t('terminal.sessionBadgeTitle', { n: sessionCount(conn.id) })"
+              >
+                {{ sessionLabel(conn.id) }}
+              </span>
               <span
                 v-if="conn.auth_type === 'password' && !conn.has_password"
                 class="pwd-badge"
@@ -176,10 +186,29 @@
         >
           <i class="tab-dot" :class="tab.status"></i>
           <span class="tab-label">{{ tab.name }}</span>
-          <span class="tab-close" @click.stop="closeTab(tab.id)">
+          <span class="tab-close" @click.stop="requestCloseTab(tab.id)">
             <el-icon :size="12"><Close /></el-icon>
           </span>
         </div>
+      </div>
+
+      <!-- 当前标签页断开时给个原地重连入口，不用再回侧栏翻那条连接 -->
+      <div v-if="activeDisconnectedTab" class="session-banner">
+        <el-icon class="session-banner-icon"><Warning /></el-icon>
+        <span class="session-banner-text">
+          {{ t('terminal.disconnectedBanner', { name: activeDisconnectedTab.name }) }}
+        </span>
+        <el-button
+          v-if="activeDisconnectedConn"
+          size="small"
+          type="primary"
+          plain
+          :disabled="isReadOnly"
+          @click="reconnectActive"
+        >
+          {{ t('terminal.reconnect') }}
+        </el-button>
+        <span v-else class="session-banner-gone">{{ t('terminal.connGone') }}</span>
       </div>
 
       <!-- 终端容器 -->
@@ -561,6 +590,7 @@ import {
   MoreFilled,
   Close,
   Play,
+  Warning,
 } from '@/icons'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -808,6 +838,40 @@ let containerFitRaf = 0
 function setTerminalRef(tabId: string, el: any) {
   if (el) {
     terminalRefs[tabId] = el as HTMLElement
+  }
+}
+
+/** 当前激活的标签页：断开横幅、状态提示都看它 */
+const activeTab = computed(() => tabs.value.find((t) => t.id === activeTabId.value) ?? null)
+
+/** connId → 会话状态，侧栏据此标出「哪条连接正开着会话」 */
+const sessionByConn = computed(() => {
+  // 同一连接开了多个标签时取更活跃的那个：connected > connecting > disconnected
+  const rank: TerminalTab['status'][] = ['disconnected', 'connecting', 'connected']
+  const map = new Map<number, TerminalTab['status']>()
+  for (const tab of tabs.value) {
+    const cur = map.get(tab.connId)
+    if (!cur || rank.indexOf(tab.status) > rank.indexOf(cur)) map.set(tab.connId, tab.status)
+  }
+  return map
+})
+
+function sessionOf(connId: number): TerminalTab['status'] | undefined {
+  return sessionByConn.value.get(connId)
+}
+
+function sessionCount(connId: number): number {
+  return tabs.value.filter((tab) => tab.connId === connId).length
+}
+
+function sessionLabel(connId: number): string {
+  switch (sessionByConn.value.get(connId)) {
+    case 'connected':
+      return t('terminal.sessionLive')
+    case 'connecting':
+      return t('terminal.sessionConnecting')
+    default:
+      return t('terminal.sessionOffline')
   }
 }
 
@@ -1447,6 +1511,45 @@ function switchTab(tabId: string) {
   }
 }
 
+/** 激活标签已断开 → 终端上方横幅给重连入口 */
+const activeDisconnectedTab = computed(() =>
+  activeTab.value?.status === 'disconnected' ? activeTab.value : null,
+)
+
+/** 横幅要重连的那条连接；连接配置被删了就只剩提示，没有重连对象 */
+const activeDisconnectedConn = computed(() => {
+  const tab = activeDisconnectedTab.value
+  if (!tab) return null
+  return connections.value.find((c) => c.id === tab.connId) ?? null
+})
+
+async function reconnectActive() {
+  const conn = activeDisconnectedConn.value
+  // openTerminal 里已有「标签还在、会话已断开 → 复用标签重连」的分支，直接走它
+  if (conn) await openTerminal(conn)
+}
+
+async function requestCloseTab(tabId: string) {
+  const tab = tabs.value.find((tb) => tb.id === tabId)
+  if (!tab) return
+  if (tab.ws && tab.ws.readyState !== WebSocket.CLOSED) {
+    try {
+      await ElMessageBox.confirm(
+        t('terminal.closeTabConfirm', { name: tab.name }),
+        t('common.tip'),
+        {
+          type: 'warning',
+          confirmButtonText: t('common.close'),
+          cancelButtonText: t('common.cancel'),
+        },
+      )
+    } catch {
+      return // 用户取消
+    }
+  }
+  closeTab(tabId)
+}
+
 function closeTab(tabId: string) {
   const idx = tabs.value.findIndex((t) => t.id === tabId)
   if (idx === -1) return
@@ -1480,9 +1583,9 @@ function tabIdx(idx: number): string | null {
   return tabs.value[newIdx]?.id ?? null
 }
 
-// 中键点击标签关闭
+// 中键点击标签关闭（和点 × 一样走确认）
 function onTabAuxClick(e: MouseEvent, tabId: string) {
-  if (e.button === 1) closeTab(tabId)
+  if (e.button === 1) requestCloseTab(tabId)
 }
 
 // ── 生命周期 ───────────────────────────────────────────────
@@ -1703,8 +1806,8 @@ export default { name: 'Terminal' }
   display: flex;
   flex-direction: column;
   gap: 3px;
-  /* 预留右侧操作按钮空间，避免 hover 时遮挡/挤压信息 */
-  padding-right: 72px;
+  /* 不给右侧按钮留白：按钮是 hover 浮层、自带底色和阴影，常驻 padding 会白白吃掉近三分之一
+     行宽，长地址没 hover 也被截短；完整地址行上有 title 可看 */
 }
 
 .conn-name {
@@ -1720,10 +1823,17 @@ export default { name: 'Terminal' }
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   font-size: 11px;
   color: var(--el-text-color-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Courier New', monospace;
   white-space: nowrap;
+}
+
+/* 地址文本单独成块：flex 容器上的 text-overflow 不生效，只会把文字硬裁掉，
+   省略号必须落在真正装文本的 span 上 */
+.conn-addr {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1752,6 +1862,34 @@ export default { name: 'Terminal' }
   border: 1px solid rgba(74, 125, 189, 0.45);
   border-radius: 3px;
   font-family: inherit;
+}
+
+/* 会话徽标：这条连接已经开着标签页了，颜色跟标签栏的状态点一致 */
+.live-badge {
+  flex-shrink: 0;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 15px;
+  border-radius: 3px;
+  font-family: inherit;
+}
+
+.live-badge.connected {
+  color: #389e0d;
+  background: rgba(82, 196, 26, 0.14);
+  border: 1px solid rgba(82, 196, 26, 0.45);
+}
+
+.live-badge.connecting {
+  color: #b88230;
+  background: rgba(230, 162, 60, 0.14);
+  border: 1px solid rgba(230, 162, 60, 0.45);
+}
+
+.live-badge.disconnected {
+  color: #c94040;
+  background: rgba(245, 108, 108, 0.12);
+  border: 1px solid rgba(245, 108, 108, 0.4);
 }
 
 .status-dot {
@@ -1984,6 +2122,36 @@ export default { name: 'Terminal' }
 .tab-close:hover {
   background: rgba(0, 0, 0, 0.08);
   color: var(--el-text-color-primary);
+}
+
+/* 断开提示条：只占一行高，出现/消失改变容器高度，尺寸监听会自动重新 fit */
+.session-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: #b88230;
+  background: var(--el-color-warning-light-9);
+  border-bottom: 1px solid var(--el-color-warning-light-7);
+}
+
+.session-banner-icon {
+  color: var(--el-color-warning);
+  flex-shrink: 0;
+}
+
+.session-banner-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-banner-gone {
+  color: var(--el-text-color-secondary);
 }
 
 .terminal-container {
