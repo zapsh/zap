@@ -6,12 +6,12 @@
       <div class="sidebar-header">
         <span class="sidebar-title">{{ t('terminal.connManager') }}</span>
         <div class="sidebar-actions">
-          <!-- 图标按钮：文字说明放进 tooltip，省出侧栏宽度 -->
+          <!-- 图标按钮：文字说明放进 tooltip，省出侧栏宽度；用 text 而非 link，hover 有底色、命中区域更大 -->
           <el-tooltip :content="t('terminal.recTitle')" placement="bottom">
             <el-button
-              link
+              class="head-btn"
+              text
               type="primary"
-              size="small"
               :icon="Play"
               :aria-label="t('terminal.recTitle')"
               @click="openAllRecords"
@@ -19,9 +19,9 @@
           </el-tooltip>
           <el-tooltip :content="t('terminal.myKeys')" placement="bottom">
             <el-button
-              link
+              class="head-btn"
+              text
               type="primary"
-              size="small"
               :icon="Key"
               :aria-label="t('terminal.myKeys')"
               @click="openKeyManager"
@@ -29,8 +29,8 @@
           </el-tooltip>
           <el-tooltip :content="t('common.add')" placement="bottom">
             <el-button
+              class="head-btn"
               type="primary"
-              size="small"
               :icon="Plus"
               :disabled="isReadOnly"
               :aria-label="t('common.add')"
@@ -801,6 +801,10 @@ const activeTabId = ref<string | null>(null)
 const containerRef = ref<HTMLElement | null>(null)
 const terminalRefs: Record<string, HTMLElement> = {}
 
+/** 终端容器尺寸监听：整页只挂一个实例，见 observeTerminalContainer() */
+let containerObserver: ResizeObserver | null = null
+let containerFitRaf = 0
+
 function setTerminalRef(tabId: string, el: any) {
   if (el) {
     terminalRefs[tabId] = el as HTMLElement
@@ -1081,10 +1085,10 @@ async function handleDelete(id: number) {
   try {
     await deleteConnection(id)
     ElMessage.success(t('common.deleteSuccess'))
-    // Close any open tabs for this connection
-    tabs.value = tabs.value.filter((t) => t.connId !== id)
-    if (activeTabId.value && !tabs.value.find((t) => t.id === activeTabId.value)) {
-      activeTabId.value = tabs.value.length > 0 ? tabs.value[0].id : null
+    // 该连接开着的标签页要走完整释放流程。只从数组里摘掉的话 ws 不会关：
+    // 后端 pty 继续存活，而连接记录已删，这个会话再也管不到了；xterm 实例与 DOM 也留在内存里。
+    for (const tab of [...tabs.value]) {
+      if (tab.connId === id) closeTab(tab.id)
     }
     await loadConnections()
   } catch (e: any) {
@@ -1169,6 +1173,24 @@ function fitTerminal(tab: TerminalTab) {
       if (tab.term) requestAnimationFrame(doFit)
     })
   }
+}
+
+/**
+ * 监听终端容器尺寸变化 —— 整页只挂一个 observer，回调里只 fit 当前可见标签页。
+ * 原先每个标签页各挂一个：隐藏标签是 display:none，量到 0 尺寸也会被 fit，
+ * 再把错的 cols/rows 同步给远端 pty（排版被打乱，切回来才恢复），N 个标签还有 N 份重复回调。
+ */
+function observeTerminalContainer() {
+  if (containerObserver || !containerRef.value) return
+  containerObserver = new ResizeObserver(() => {
+    // 拖拽侧栏分隔条会连发几十次，合并到一帧再量
+    cancelAnimationFrame(containerFitRaf)
+    containerFitRaf = requestAnimationFrame(() => {
+      const tab = tabs.value.find((t) => t.id === activeTabId.value)
+      if (tab) fitTerminal(tab)
+    })
+  })
+  containerObserver.observe(containerRef.value)
 }
 
 function getWsUrl(connId: number): string {
@@ -1291,15 +1313,8 @@ async function openTerminal(conn: SshConnection) {
     }
   })
 
-  // 建立 WebSocket 会话
+  // 建立 WebSocket 会话（容器尺寸变化交给 observeTerminalContainer 统一处理）
   connectTab(tab, conn, tempPwd)
-
-  // 容器尺寸变化时重新 fit 并同步 pty 尺寸（观察父容器，而非单个实例）
-  const resizeObserver = new ResizeObserver(() => {
-    fitTerminal(tab)
-  })
-  if (containerRef.value) resizeObserver.observe(containerRef.value)
-  ;(tab as any)._resizeObserver = resizeObserver
 }
 
 /** 密码认证且未保存密码的连接，需要弹窗临时输入（仅本次会话，不落库） */
@@ -1447,12 +1462,11 @@ function closeTab(tabId: string) {
     tab.ws.onclose = null
     tab.ws.close()
   }
-  if ((tab as any)._resizeObserver) {
-    ;(tab as any)._resizeObserver.disconnect()
-  }
   if (tab.term) {
     tab.term.dispose()
   }
+  // 尺寸监听是整页共用的，这里无需解绑；但要把该标签的 DOM 引用摘掉，否则记录会一直留着
+  delete terminalRefs[tabId]
 
   tabs.value.splice(idx, 1)
 
@@ -1476,6 +1490,7 @@ function onTabAuxClick(e: MouseEvent, tabId: string) {
 onMounted(() => {
   loadConnections()
   loadSshKeys()
+  observeTerminalContainer()
 })
 
 // 本页是常驻存活的（切页不卸载，见 stores/tags.ts）：从缓存里切回来时重新量一次容器尺寸，
@@ -1486,18 +1501,14 @@ onActivated(() => {
 })
 
 onBeforeUnmount(() => {
-  // Cleanup all terminals
-  for (const tab of tabs.value) {
-    if (tab.ws) {
-      tab.ws.onopen = null
-      tab.ws.onmessage = null
-      tab.ws.onerror = null
-      tab.ws.onclose = null
-      tab.ws.close()
-    }
-    if ((tab as any)._resizeObserver) (tab as any)._resizeObserver.disconnect()
-    if (tab.term) tab.term.dispose()
+  // 逐个走 closeTab：断 ws（后端随之收掉 pty）、销毁 xterm、摘掉 DOM 引用，避免两处清理逻辑走偏
+  for (const tab of [...tabs.value]) closeTab(tab.id)
+  // 尺寸监听是整页共用的，卸载时要单独收
+  if (containerObserver) {
+    containerObserver.disconnect()
+    containerObserver = null
   }
+  cancelAnimationFrame(containerFitRaf)
   // 清理侧栏拖拽监听
   if (dragStart) {
     window.removeEventListener('mousemove', onSidebarResize)
@@ -1545,7 +1556,17 @@ export default { name: 'Terminal' }
 .sidebar-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+}
+
+/* 头部图标按钮：固定 30×30 方形命中区 + 16px 图标。
+   不用 size="small"（那个只有 24px 高，link 样式连 hover 底色都没有，看着就知道不好点） */
+.head-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 16px;
+  border-radius: 6px;
 }
 
 /* 图标按钮不带文字，收一点间距并保证 hover 区域好点 */
