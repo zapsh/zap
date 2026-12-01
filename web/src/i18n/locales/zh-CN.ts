@@ -106,9 +106,7 @@ export default {
     tagsCloseAll: '关闭所有',
     aboutZapTip: '关于 ZAP：版本、系统更新、文档',
     goUpdateTip: '系统设置 → 系统更新',
-    demoTip: '演示账号仅支持浏览，不能执行任何操作',
-    // 代登录（一键登录客户面板）顶部横幅
-    sudoBanner: '你正在以「{name}」的身份代为管理（代登录），所有操作均会被审计记录',
+    // 代登录（一键登录客户面板）：顶栏指示与退出
     sudoShort: '代登录：{name}',
     sudoExit: '退出代登录',
     sudoExitConfirm: '确定要退出代登录并返回你自己的账号吗？',

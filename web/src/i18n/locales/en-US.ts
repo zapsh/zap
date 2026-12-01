@@ -101,8 +101,7 @@ const enUS: Messages = {
     tagsCloseAll: 'Close all',
     aboutZapTip: 'About ZAP: version, updates, docs',
     goUpdateTip: 'System Settings → System Update',
-    demoTip: 'Demo accounts are read-only. No actions can be performed.',
-    sudoBanner: 'You are managing as "{name}" (sudo login). All actions are audited.',
+    // Sudo login (operate as a customer): top-bar indicator and exit
     sudoShort: 'Sudo: {name}',
     sudoExit: 'Exit sudo',
     sudoExitConfirm: 'Exit sudo login and return to your own account?',
