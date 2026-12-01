@@ -370,12 +370,12 @@
           <span class="form-hint">{{ t('packages.appsHint') }}</span>
         </el-form-item>
         <el-form-item v-if="form.allow_apps" :label="t('packages.appTypes')">
+          <!-- 清单来自应用类型描述表：以前这里手写，加一个类型要记得来改，
+               结果静态站点一直没出现在可勾选项里（勾不到 = 只能靠「不限」放行） -->
           <el-checkbox-group v-model="form.app_types">
-            <el-checkbox value="python" label="Python" />
-            <el-checkbox value="nodejs" label="Node.js" />
-            <el-checkbox value="go" label="Go" />
-            <el-checkbox value="rust" label="Rust" />
-            <el-checkbox value="generic" label="通用" />
+            <el-checkbox v-for="it in ALL_APP_TYPES" :key="it.value" :value="it.value">
+              {{ appTypeLabel(it.value, t) }}
+            </el-checkbox>
           </el-checkbox-group>
           <div class="form-tip">{{ t('packages.appTypesHint') }}</div>
         </el-form-item>
@@ -425,6 +425,7 @@ import {
   type PackageItem,
 } from '@/api/package'
 import { getFpmSpecs, type FpmSpecItem } from '@/api/serverEnv'
+import { ALL_APP_TYPES, appTypeLabel } from '@/utils/appTypeMeta'
 import { useUserStore } from '@/stores/user'
 
 const { t } = useI18n()

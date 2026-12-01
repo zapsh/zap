@@ -97,7 +97,7 @@ Key points:
 
 Entry point: **Sites → Applications**. It hosts a long-running process (from a Git repository or a directory
 inside the site) as a systemd service and reverse-proxies it under the site's domain.
-Supported types: **Python / Node.js / Static / Go / Rust**.
+Supported types: **Python / Node.js / Static site / Generic**.
 
 ### General flow
 
@@ -109,19 +109,31 @@ Supported types: **Python / Node.js / Static / Go / Rust**.
 4. The application must listen on the **`PORT` environment variable**: the panel allocates a port, injects
    `PORT=xxxx`, and Nginx reverse-proxies to `127.0.0.1:PORT`.
 
-### Go / Rust (compiled, single version)
+### Compiled apps (Go / Rust / Java etc.): choose "Generic"
 
-Go and Rust are **not version-managed**: whichever version is installed on the server is used, installed
-manually by the administrator. This differs from Python / Node — the platform installs multiple versions of
-those automatically via uv / fnm, whereas Go / Rust have a single global version.
+Compiled languages are not offered as separate types. The panel only needs to know two things about them —
+**how to build** and **where the artifact is**, which are exactly the "build command" and "start command" fields:
 
-- The **build stage** needs `go` / `cargo` (to run `go build` / `cargo build`), but **at runtime it is a native
-  binary in the working directory**, no longer depending on the toolchain.
-- The executor looks for the toolchain in this order and uses the first hit:
-  `/usr/local/bin`, `/usr/bin`, `/usr/local/go/bin`, `/root/.cargo/bin`.
-- **Installing into `/usr/local/bin` is recommended** (system-wide, world-readable) so that all site users can
-  use it — deployment runs as the site's unix user, not root. rustup installs into `~/.cargo/bin` (current user
-  only) by default, so symlink it globally for site users:
+| Language | Build command               | Start command                |
+| -------- | --------------------------- | ---------------------------- |
+| Go       | `go build -o bin/app .`     | `./bin/app`                  |
+| Rust     | `cargo build --release`     | `./target/release/app`       |
+| Java     | empty (packaged elsewhere)  | `java -jar app.jar`          |
+
+- The build command runs as the site user. The panel appends the common toolchain directories to `PATH`:
+  `/usr/local/bin`, `/usr/local/go/bin`, `~/.cargo/bin`, `~/go/bin`, `~/.local/bin` (only directories that
+  actually exist are added). If your toolchain lives elsewhere there is no need to change the panel — put the
+  path in the command itself: `PATH=/opt/go/bin:$PATH go build -o bin/app .`.
+- **At runtime it is a native binary under the working directory**, no toolchain needed any more; a relative
+  start command is resolved against systemd's `WorkingDirectory`, so `./bin/app` is enough.
+- Dependency prefetch needs no separate switch: `go build` / `cargo build` fetch on their own; if you want it
+  explicit, prepend `go mod download` / `cargo fetch` to the build command.
+- This differs from Python / Node — those get multiple versions installed automatically by the platform via
+  uv / fnm, while a compiled language uses whichever version is installed on the server, by the administrator.
+- The application must read the `PORT` environment variable and bind `127.0.0.1` (same convention as Python / Node).
+- Toolchains are installed by the administrator. **Installing into `/usr/local/bin` is recommended** (system-wide,
+  world-readable) so that all site users can use it — deployment runs as the site's unix user, not root. rustup
+  installs into `~/.cargo/bin` (current user only) by default, so symlink it globally for site users:
 
   ```bash
   # Rust: rustup installs into /root/.cargo — symlink into the global path
@@ -134,18 +146,15 @@ those automatically via uv / fnm, whereas Go / Rust have a single global version
   ln -s /usr/local/go/bin/go /usr/local/bin/go
   ```
 
-- The application must read the `PORT` environment variable and bind `127.0.0.1` (same convention as Python / Node).
-- Go example: build command `go build -o bin/app .`, entry point (executable path relative to the working
-  directory) `bin/app`.
-- Rust example: build command `cargo build --release`, entry point `target/release/app`.
 - Notes: Rust release builds are slow (machine dependent); Go (CGO) / Rust linking need a C toolchain such as `cc`;
   exclude the `target/` directory when backing up the site.
 
 ### Generic deployment (custom command / uploading a jar)
 
-The "Generic" type neither compiles nor prepares dependencies: you write the **full start command** yourself,
-and the platform only hosts it as a systemd service and reverse-proxies it. Suited to uploaded `jar` packages
-or any interpreter / language (as long as you place the files needed to run it in the working directory).
+The "Generic" type guesses nothing: **both** the build command and the start command are yours, and the platform
+only hosts it as a systemd service and reverse-proxies it. Suited to uploaded `jar` packages, compiled languages
+(see the previous section) or any interpreter / language (as long as you place the files needed to run it in the
+working directory).
 
 - Choose the "Generic" app type; the **start command is required**, e.g. `java -jar app.jar`, or any executable
   script / interpreter command.
@@ -163,7 +172,7 @@ or any interpreter / language (as long as you place the files needed to run it i
 ### Package capability control
 
 The master switch for application management is "Allow application management" in the package;
-**the deployable types** are selected in the package (Python / Node.js / Static / Go / Rust / Generic) —
+**the deployable types** are selected in the package (Python / Node.js / Static site / Generic) —
 leaving it empty means no restriction (all supported types allowed).
 
 In addition, application management has its own **dedicated permission points**

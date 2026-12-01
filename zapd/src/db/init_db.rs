@@ -93,6 +93,8 @@ pub async fn init_schema() {
     init_fpm_spec_table().await;
     // 套餐（Packages）表：创建客户时可选择的资源套餐
     init_packages_table().await;
+    // go / rust 类型已下线（编译型改走「通用」）：存量应用行与套餐白名单一起转过去
+    migrate_retired_app_types().await;
     // 四层转发（Nginx stream）规则表 + 全局自定义片段
     init_nginx_stream_table().await;
     init_nginx_stream_global_table().await;
@@ -876,6 +878,86 @@ async fn tag_reseller_menu_feature() {
     .await
     {
         warn!("客户管理菜单补打功能门禁标记失败: {e}");
+    }
+}
+
+/// `go` / `rust` 类型已下线，编译型应用统一走 `generic`（构建命令 + 产物当启动命令）。
+///
+/// 存量行必须迁：不迁的话 systemd unit 照跑，但面板上重新部署 / Git 更新会被执行端
+/// 那句「不支持的应用类型」拒掉，等于把在跑的应用变成改不动的历史记录。
+/// 迁移只改类型名，并把原先由 `entry` 推导的启动命令显式落到 `command` 上
+/// （口径同执行端 `default_command`：绝对路径原样、相对路径补 `./`）；
+/// workdir、构建命令、端口、挂载点都不动，重渲染出来的 ExecStart 与迁移前一致。
+async fn migrate_retired_app_types() {
+    let pool = get_db_pool().await;
+    let retyped = match sqlx::query(
+        "UPDATE site_apps SET app_type = 'generic' WHERE app_type IN ('go', 'rust')",
+    )
+    .execute(pool)
+    .await
+    {
+        Ok(r) => r.rows_affected(),
+        Err(e) => {
+            warn!("应用类型迁移（go / rust → generic）失败: {e}");
+            return;
+        }
+    };
+    if retyped > 0 {
+        // 类型已经改了，按 generic 找；启动命令为空的话执行端会拿 entry 兜底，
+        // 这里显式落库是为了让面板上看得见真正会执行的命令
+        if let Err(e) = sqlx::query(
+            "UPDATE site_apps SET command = CASE \
+                WHEN substr(entry, 1, 1) = '/' THEN entry \
+                ELSE './' || CASE WHEN substr(entry, 1, 2) = './' THEN substr(entry, 3) \
+                                  ELSE entry END \
+             END \
+             WHERE app_type = 'generic' AND command = '' AND entry <> ''",
+        )
+        .execute(pool)
+        .await
+        {
+            warn!("补写迁移应用的启动命令失败: {e}");
+        }
+        info!("应用类型迁移: {retyped} 个 go / rust 应用改为通用部署");
+    }
+
+    // 套餐白名单里的 go / rust 换成 generic：直接删会让「只勾了 Go 的套餐」变成
+    // 空 = 不限，反而放宽了配额；换成通用正好是这类套餐想要的效果（自己填编译命令）。
+    let pkgs: Vec<(i64, String)> = match sqlx::query_as(
+        "SELECT id, app_types FROM packages \
+             WHERE app_types LIKE '%go%' OR app_types LIKE '%rust%'",
+    )
+    .fetch_all(pool)
+    .await
+    {
+        Ok(v) => v,
+        Err(e) => {
+            warn!("套餐应用类型迁移失败: {e}");
+            return;
+        }
+    };
+    for (id, raw) in pkgs {
+        let mut out: Vec<String> = Vec::new();
+        for t in raw.split(',').map(|s| s.trim()) {
+            let t = if t == "go" || t == "rust" {
+                "generic"
+            } else {
+                t
+            };
+            if !t.is_empty() && !out.iter().any(|x| x == t) {
+                out.push(t.to_string());
+            }
+        }
+        let joined = out.join(",");
+        if joined != raw
+            && let Err(e) = sqlx::query("UPDATE packages SET app_types = ? WHERE id = ?")
+                .bind(&joined)
+                .bind(id)
+                .execute(pool)
+                .await
+        {
+            warn!("套餐 #{id} 应用类型迁移失败: {e}");
+        }
     }
 }
 

@@ -8,6 +8,7 @@
 //! - 工作目录强制收敛在 `/home/<站点用户>/` 之内，越界直接拒绝
 //! - 日志落到站点日志目录下的 `app-<name>.log`（面板可 tail）
 //! - 新增应用类型 = `zap_proto::APP_TYPES` 加一项 + 本文件补一个「依赖准备 + 默认命令」分支
+//!   + 前端 `web/src/utils/appTypeMeta.ts` 加一条描述（选型说明、占位符、必填项都读它）
 
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -28,53 +29,31 @@ fn valid_version(v: &str) -> bool {
     !v.is_empty() && v.len() <= 16 && v.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
-// Go / Rust 工具链（编译型，单版本，管理员手动安装）
+// 构建阶段的工具链搜索路径
 
-/// Go / Rust 工具链可执行文件所在目录：管理员装到这些位置之一即可，无需多版本管理。
-/// 编译型语言只在「构建」阶段需要工具链；运行时是 workdir 下的原生二进制，不需要工具链。
-fn toolchain_bin_dir(app_type: &str) -> Option<String> {
-    let bin = match app_type {
-        "go" => "go",
-        "rust" => "cargo",
-        _ => return None,
-    };
-    for base in [
-        "/usr/local/bin",
-        "/usr/bin",
-        "/usr/local/go/bin",
-        "/root/.cargo/bin",
+/// 编译型语言（Go / Rust / …）不单列应用类型，统一走「通用」，编译命令由用户自己填。
+/// 但构建命令是以站点用户身份跑的，`su` 不继承 zapexec（root）的 PATH：工具链装在
+/// `/usr/local/go/bin`、`~/.cargo/bin` 这类目录时，用户在自己终端里敲同一条命令是好的，
+/// 面板里却报 command not found。这里把常见目录并进 PATH（只拼真实存在的），
+/// 新增一门语言不必再改代码。运行阶段不需要——systemd 起的是产物二进制。
+fn build_path_prefix(user: &str) -> String {
+    let home = format!("/home/{user}");
+    let mut dirs: Vec<String> = Vec::new();
+    for dir in [
+        "/usr/local/bin".to_string(),
+        "/usr/local/go/bin".to_string(),
+        format!("{home}/.cargo/bin"),
+        format!("{home}/go/bin"),
+        format!("{home}/.local/bin"),
     ] {
-        if Path::new(base).join(bin).exists() {
-            return Some(base.to_string());
+        if Path::new(&dir).is_dir() && !dirs.contains(&dir) {
+            dirs.push(dir);
         }
     }
-    None
-}
-
-/// 构建命令前把工具链目录塞进 PATH（找不到就交给 shell 自己找），
-/// 免得站点用户 `su` 环境里找不到 go / cargo。
-fn with_toolchain_path(app_type: &str, cmd: &str) -> String {
-    match toolchain_bin_dir(app_type) {
-        Some(dir) => format!("PATH={dir}:$PATH {cmd}"),
-        None => cmd.to_string(),
+    if dirs.is_empty() {
+        return String::new();
     }
-}
-
-/// 探测工具链是否已安装（供部署向导提示）：已知目录 OR 当前 PATH 里能找到。
-fn toolchain_installed(app_type: &str) -> bool {
-    if toolchain_bin_dir(app_type).is_some() {
-        return true;
-    }
-    let bin = match app_type {
-        "go" => "go",
-        "rust" => "cargo",
-        _ => return false,
-    };
-    std::process::Command::new(bin)
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    format!("PATH={}:$PATH ", dirs.join(":"))
 }
 
 /// 扫目录里形如 `python3.11` 的可执行文件，收集次要版本号（降序去重）
@@ -193,8 +172,6 @@ pub async fn runtimes() -> Response {
         let data = json!({
         "python": py,
         "nodejs": scan_node_versions(),
-        "go": toolchain_installed("go"),
-        "rust": toolchain_installed("rust"),
         });
         Ok(Response::ok("运行时版本探测完成", Some(data)))
     })
@@ -678,37 +655,10 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
             }
         }
         "generic" => {
-            // 通用型：不编译、不准备依赖，用户自行提供启动命令（如 java -jar app.jar）。
-            // 构建命令（如有）由部署主流程以系统默认 PATH 执行，这里无需额外处理。
+            // 通用型：不准备依赖，构建与启动命令都由用户填。编译型语言（Go / Rust 等）
+            // 也从这里走：依赖预取本来就可以写进构建命令（`go build` / `cargo build`
+            // 自己会拉），面板替每种语言猜一次 go.mod / Cargo.toml 只是多一处会猜错的代码。
             return Ok(String::new());
-        }
-        "go" => {
-            // 编译型：依赖在 `go build` 时由 go.mod 自动拉取；勾选「安装依赖」仅做预取，
-            // 失败不致命（构建仍会拉）。
-            if install && workdir.join("go.mod").exists() {
-                let cmd = with_toolchain_path("go", "go mod download");
-                log_line(task_log, "预取 Go 依赖（go mod download）…\n");
-                if !run_as_stream(task_log, owner, workdir, &cmd, pid_path)? {
-                    if deploy_canceled(task_log) {
-                        return Err(DEPLOY_CANCELED.to_string());
-                    }
-                    log.push_str("go mod download 失败（构建时会自动拉取，可忽略）\n");
-                } else {
-                    log.push_str("Go 依赖预取完成\n");
-                }
-            }
-        }
-        "rust" if install && workdir.join("Cargo.toml").exists() => {
-            let cmd = with_toolchain_path("rust", "cargo fetch");
-            log_line(task_log, "预取 Rust 依赖（cargo fetch）…\n");
-            if !run_as_stream(task_log, owner, workdir, &cmd, pid_path)? {
-                if deploy_canceled(task_log) {
-                    return Err(DEPLOY_CANCELED.to_string());
-                }
-                log.push_str("cargo fetch 失败（构建时会自动拉取，可忽略）\n");
-            } else {
-                log.push_str("Rust 依赖预取完成\n");
-            }
         }
         _ => {}
     }
@@ -865,35 +815,25 @@ fn default_command(
             }
             Err("未找到入口：请填写入口文件（如 server.js）或在「启动命令」里自定义".to_string())
         }
-        "go" => {
-            // 编译产物是 workdir 下的原生二进制：entry 填「相对工作目录的可执行路径」。
-            // 运行时不需要 go 工具链（systemd 以 WorkingDirectory 解析相对路径）。
+        "generic" => {
+            // 通用型没有「入口文件」概念（向导上也不显示这个框），但历史行里存的就是产物
+            // 路径——曾经的 go / rust 应用转成通用后 entry 还在，拿它兜底比直接报错好：
+            // 那些 unit 本来跑得好好的，不该因为类型下线就重新部署失败。
             let bin = entry.trim();
             if bin.is_empty() {
                 return Err(
-                    "未找到入口：请填写编译产物路径（如 bin/应用名），或在「启动命令」里自定义"
+                    "通用部署必须填写启动命令：解释型如 `java -jar app.jar`；编译型填产物路径 \
+                     （如 `./bin/app`），编译命令写在「构建命令」里"
                         .to_string(),
                 );
             }
-            Ok(format!(
-                "./{}",
-                bin.trim_start_matches('/').trim_start_matches('.')
-            ))
-        }
-        "rust" => {
-            let bin = entry.trim();
-            if bin.is_empty() {
-                return Err(
-                    "未找到入口：请填写编译产物路径（如 target/release/应用名），或在「启动命令」里自定义"
-                        .to_string(),
-                );
+            // systemd 的 ExecStart 不过 shell：绝对路径原样用，相对路径补 `./` 交给
+            // WorkingDirectory 解析（用户习惯把产物写成 `./bin/app`，别拼成 `.//bin/app`）
+            if bin.starts_with('/') {
+                return Ok(bin.to_string());
             }
-            Ok(format!(
-                "./{}",
-                bin.trim_start_matches('/').trim_start_matches('.')
-            ))
+            Ok(format!("./{}", bin.trim_start_matches("./")))
         }
-        "generic" => Err("通用部署必须填写启动命令（如 java -jar app.jar）".to_string()),
         _ => Err(format!("不支持的应用类型：{app_type}")),
     }
 }
@@ -1274,15 +1214,12 @@ pub async fn deploy(
         // 构建命令：在装完依赖之后、拉起进程之前跑（npm run build / 迁移脚本之类）
         let bc = build_cmd.trim();
         if !bc.is_empty() {
-            // 编译型（go/rust）：构建阶段才需要工具链，预先把工具链目录塞进 PATH，
-            // 免得站点用户 `su` 环境里找不到 go / cargo（运行时是原生二进制，无需工具链）。
-            let bc = if app_type == "go" || app_type == "rust" {
-                with_toolchain_path(&app_type, bc)
-            } else {
-                bc.to_string()
-            };
+            // 不分类型一律补一次工具链搜索路径：编译型语言现在走「通用」，构建命令是以
+            // 站点用户身份跑的，`su` 不继承 zapexec 的 PATH，cargo / go 装在标准目录会找不到。
+            // 日志里只打用户写的那条命令，PATH 前缀是实现细节。
+            let full = format!("{}{}", build_path_prefix(&owner_user), bc);
             log_line(&task_log, &format!("== 构建：{bc} =="));
-            if !run_as_stream(&task_log, &owner_user, &wd, &bc, &pid_path)? {
+            if !run_as_stream(&task_log, &owner_user, &wd, &full, &pid_path)? {
                 if deploy_canceled(&task_log) {
                     return Ok(Response::err(-130, DEPLOY_CANCELED));
                 }
@@ -1590,6 +1527,45 @@ mod tests {
         );
         std::fs::write(d.join("package.json"), r#"{"name":"x"}"#).unwrap();
         assert!(default_command("nodejs", &d, "", 3000, "").is_err());
+    }
+
+    /// 编译型应用（曾经的 go / rust）转成通用后仍要能起来：启动命令为空时拿 entry 兜底
+    #[test]
+    fn generic_falls_back_to_entry_binary() {
+        let d = tmp("generic");
+        assert_eq!(
+            default_command("generic", &d, "bin/app", 0, "").unwrap(),
+            "./bin/app"
+        );
+        assert_eq!(
+            default_command("generic", &d, "./target/release/api", 0, "").unwrap(),
+            "./target/release/api"
+        );
+        assert_eq!(
+            default_command("generic", &d, "/opt/app/server", 0, "").unwrap(),
+            "/opt/app/server"
+        );
+        assert!(default_command("generic", &d, "", 0, "").is_err());
+    }
+
+    /// go / rust 不再是应用类型：清单、执行端两边都要认，否则向导选了、caps 过了，
+    /// 最后死在「不支持的应用类型」
+    #[test]
+    fn compiled_languages_are_no_longer_app_types() {
+        for t in ["go", "rust"] {
+            assert!(!zap_proto::app_type_supported(t), "{t} 不应再是应用类型");
+            assert!(default_command(t, &tmp("off"), "bin/app", 0, "").is_err());
+        }
+    }
+
+    /// 构建命令的 PATH 前缀要么没有、要么是一条能直接拼在命令前的 shell 赋值
+    #[test]
+    fn build_path_prefix_shape() {
+        let p = build_path_prefix("zap-no-such-user");
+        assert!(
+            p.is_empty() || (p.starts_with("PATH=") && p.ends_with(":$PATH ")),
+            "{p:?}"
+        );
     }
 
     #[test]

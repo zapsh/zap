@@ -8,10 +8,7 @@
     @closed="onClosed"
   >
     <el-steps :active="step" finish-status="success" simple class="wz-steps">
-      <el-step :title="t('site.stepRuntime')" />
-      <el-step :title="t('site.stepCode')" />
-      <el-step :title="t('site.stepRun')" />
-      <el-step :title="t('site.stepAccess')" />
+      <el-step v-for="(title, i) in stepTitles" :key="title" :title="title" @click="gotoStep(i)" />
     </el-steps>
 
     <!-- ── 1. 运行时 ───────────────────────────────── -->
@@ -48,7 +45,7 @@
           </el-select>
           <el-input v-model="form.mount_path" placeholder="/" class="mount-path" />
         </div>
-        <div v-if="mountHasPrefix && !isStatic" class="mount-switch">
+        <div v-if="mountHasPrefix && !meta.isStatic" class="mount-switch">
           <el-switch v-model="form.strip_prefix" size="small" />
           <span>{{ t('site.appStripPrefix') }}</span>
           <el-tooltip :content="t('site.locStripPrefixTip')" placement="top">
@@ -56,7 +53,7 @@
           </el-tooltip>
         </div>
         <div class="wz-tip">
-          {{ isStatic ? t('site.appMountStaticTip') : t('site.appMountTip') }}
+          {{ meta.isStatic ? t('site.appMountStaticTip') : t('site.appMountTip') }}
         </div>
       </el-form-item>
       <el-form-item :label="t('site.appName')" required>
@@ -67,23 +64,29 @@
         </div>
       </el-form-item>
       <el-form-item :label="t('site.appType')" required>
-        <el-radio-group v-model="form.app_type">
-          <el-radio v-for="it in typeOptions" :key="it" :value="it">
-            {{ typeLabel(it) }}
-          </el-radio>
-        </el-radio-group>
+        <!-- 选型卡片：光看名字判断不了「我的应用该选哪个」，每个类型带一行「怎么跑起来」 -->
+        <div class="wz-types">
+          <div
+            v-for="opt in typeOptions"
+            :key="opt.value"
+            class="wz-type"
+            :class="{ 'is-active': form.app_type === opt.value }"
+            @click="form.app_type = opt.value"
+          >
+            <el-radio :model-value="form.app_type" :value="opt.value">
+              {{ opt.label ?? t(opt.labelKey || '') }}
+            </el-radio>
+            <div class="wz-type-desc">{{ t(opt.descKey) }}</div>
+          </div>
+        </div>
       </el-form-item>
-      <el-form-item v-if="isPython || isNode" :label="t('site.appVersion')">
+      <el-form-item v-if="meta.versioned" :label="t('site.appVersion')">
         <el-select v-model="form.runtime_version" style="width: 260px">
           <el-option value="" :label="t('site.appVersionDefault')" />
           <el-option v-for="v in versions" :key="v" :value="v" :label="versionLabel(v)" />
         </el-select>
         <span v-if="!versions.length" class="wz-tip-inline">{{ t('site.appVersionNone') }}</span>
       </el-form-item>
-      <div v-if="isCompiled && !toolchainOk" class="wz-tip" style="color: #e6a23c">
-        {{ form.app_type === 'go' ? 'Go' : 'Rust' }} 工具链未安装：请管理员将其装到
-        /usr/local/bin（或 /usr/local/go/bin、/root/.cargo/bin）后再部署，构建阶段需要它。
-      </div>
     </el-form>
 
     <!-- ── 2. 代码 ─────────────────────────────────── -->
@@ -110,7 +113,7 @@
         <el-form-item :label="t('site.appGitSubdir')">
           <el-input v-model="form.git_subdir" :placeholder="t('site.appGitSubdirPh')" style="width: 100%" />
         </el-form-item>
-        <el-form-item v-if="isStatic" :label="t('site.appBuildOutput')">
+        <el-form-item v-if="meta.isStatic" :label="t('site.appBuildOutput')">
           <el-input v-model="form.build_output" :placeholder="t('site.appBuildOutputPh')" style="width: 100%" />
           <div class="wz-tip">{{ t('site.appBuildOutputHint') }}</div>
         </el-form-item>
@@ -119,37 +122,41 @@
           <span class="wz-tip-inline">{{ t('site.appGitDepthHint') }}</span>
         </el-form-item>
       </template>
-      <el-form-item v-if="!isGeneric" :label="t('site.appEntry')">
-        <el-input
-          v-model="form.entry"
-          :placeholder="entryPlaceholder()"
-          style="width: 100%"
-        />
+      <el-form-item v-if="meta.needsEntry" :label="t('site.appEntry')">
+        <el-input v-model="form.entry" :placeholder="meta.entryPh" style="width: 100%" />
         <div class="wz-tip">{{ t('site.appEntryHint') }}</div>
       </el-form-item>
-      <el-form-item v-if="isPython" :label="t('site.appCreateVenv')">
+      <el-form-item v-if="meta.needsVenv" :label="t('site.appCreateVenv')">
         <el-switch v-model="form.create_venv" />
         <span class="wz-tip-inline">{{ t('site.appCreateVenvHint') }}</span>
       </el-form-item>
-      <el-form-item v-if="!isGeneric" :label="t('site.appInstallDeps')">
+      <el-form-item v-if="meta.hasDeps" :label="t('site.appInstallDeps')">
         <el-switch v-model="form.install_deps" />
-        <span class="wz-tip-inline">
-          {{ depsHint() }}
-        </span>
+        <span class="wz-tip-inline">{{ t('site.appInstallDepsTip') }}</span>
       </el-form-item>
     </el-form>
 
     <!-- ── 3. 运行 ─────────────────────────────────── -->
     <el-form v-show="step === 2" label-width="120px">
       <el-form-item :label="t('site.appBuildCmd')">
-        <el-input v-model="form.build_cmd" :placeholder="buildPlaceholder()" style="width: 100%" />
+        <el-input v-model="form.build_cmd" :placeholder="meta.buildPh" style="width: 100%" />
         <div class="wz-tip">{{ t('site.appBuildCmdHint') }}</div>
       </el-form-item>
-      <el-form-item v-if="!isStatic" :label="t('site.appStartCmd')" :required="isGeneric">
-        <el-input v-model="form.command" :placeholder="t('site.appStartCmdPh')" style="width: 100%" />
-        <div class="wz-tip">{{ t('site.appStartCmdHint') }}</div>
+      <el-form-item
+        v-if="!meta.isStatic"
+        :label="t('site.appStartCmd')"
+        :required="meta.needsCommand"
+      >
+        <el-input
+          v-model="form.command"
+          :placeholder="meta.commandPh || t('site.appStartCmdPh')"
+          style="width: 100%"
+        />
+        <div class="wz-tip">
+          {{ meta.needsCommand ? t('site.appStartCmdRequiredTip') : t('site.appStartCmdHint') }}
+        </div>
       </el-form-item>
-      <el-form-item v-if="!isStatic" :label="t('site.appPort')">
+      <el-form-item v-if="!meta.isStatic" :label="t('site.appPort')">
         <div class="wz-row">
           <el-switch v-model="form.auto_port" :active-text="t('site.appAutoPort')" />
           <el-input-number
@@ -183,10 +190,13 @@
       <el-descriptions :column="1" border size="small">
         <el-descriptions-item :label="t('site.appName')">{{ form.name }}</el-descriptions-item>
         <el-descriptions-item :label="t('site.appType')">
-          {{ typeLabel(form.app_type) }}
+          {{ appTypeLabel(form.app_type, t) }}
           <span v-if="form.runtime_version"> · {{ versionLabel(form.runtime_version) }}</span>
         </el-descriptions-item>
         <el-descriptions-item :label="t('site.appWorkdir')">{{ form.workdir }}</el-descriptions-item>
+        <el-descriptions-item v-if="meta.needsEntry" :label="t('site.appEntry')">
+          {{ form.entry || '-' }}
+        </el-descriptions-item>
         <el-descriptions-item v-if="form.use_git && form.repo_url" :label="t('site.appRepoUrl')">
           {{ form.repo_url }}
           <span v-if="form.branch" class="wz-dim">@{{ form.branch }}</span>
@@ -202,7 +212,7 @@
         <el-descriptions-item :label="t('site.appMount')">
           {{ (form.mount_path.trim() || '/') || '/' }}
           <span v-if="form.target === 'site' && (form.mount_path.trim() || '/') !== '/'">
-            {{ isStatic ? t('site.appMountStaticAt') : t('site.appMountAt') }}
+            {{ meta.isStatic ? t('site.appMountStaticAt') : t('site.appMountAt') }}
           </span>
         </el-descriptions-item>
         <el-descriptions-item :label="t('site.appPort')">
@@ -215,6 +225,8 @@
           {{ form.command }}
         </el-descriptions-item>
       </el-descriptions>
+      <!-- 点「部署」前说清会依次做什么：通用型不装依赖、静态型不起进程，都是容易踩空的地方 -->
+      <div class="wz-note">{{ t('site.appPlan', { plan: deployPlan }) }}</div>
       <div class="wz-note">{{ t('site.appRunAsHint') }}</div>
     </div>
 
@@ -249,6 +261,7 @@ import { http } from '@/utils/request'
 import DirPicker from '@/components/DirPicker.vue'
 import AppStoreLogDrawer from '@/components/AppStoreLogDrawer.vue'
 import { deploySiteApp, getAppRuntimes } from '@/api/site'
+import { appTypeLabel, appTypeMeta, appTypeOptions } from '@/utils/appTypeMeta'
 
 const props = defineProps<{
   modelValue: boolean
@@ -293,22 +306,19 @@ const siteIdModel = computed({
     form.value.site_id = v ?? 0
   },
 })
+/** 探测结果：`types` 是套餐允许的类型清单，版本数组按描述表的 `runtimeKey` 取 */
 const runtimes = ref<{
   python: string[]
   nodejs: string[]
   types: string[]
   port_min: number
   port_max: number
-  go: boolean
-  rust: boolean
 }>({
   python: [],
   nodejs: [],
   types: [],
   port_min: 0,
   port_max: 0,
-  go: false,
-  rust: false,
 })
 
 const form = ref({
@@ -373,24 +383,15 @@ const namePreviewPrefix = computed(() => {
   const s = sites.value.find((x) => x.id === form.value.site_id)
   return s?.owner ? `${s.owner}-` : 'user-'
 })
-const isPython = computed(() => form.value.app_type === 'python')
-const isStatic = computed(() => form.value.app_type === 'static')
-const isNode = computed(() => form.value.app_type === 'nodejs')
-// 编译型（Go/Rust）：单版本、管理员手动装工具链；入口是 workdir 下的原生二进制
-const isCompiled = computed(() => form.value.app_type === 'go' || form.value.app_type === 'rust')
-// 通用型（generic）：不编译、不准备依赖，用户自行提供启动命令（如 java -jar app.jar）
-const isGeneric = computed(() => form.value.app_type === 'generic')
+/** 当前类型的差异全从描述表拿：模板只认 meta，组件本身不认具体类型 */
+const meta = computed(() => appTypeMeta(form.value.app_type))
+const typeOptions = computed(() => appTypeOptions(runtimes.value.types))
 
-const typeOptions = computed(() => {
-  const allowed = runtimes.value.types
-  const all = ['python', 'nodejs', 'static', 'go', 'rust', 'generic']
-  if (!allowed.length) return all
-  return all.filter((x) => allowed.includes(x))
+const versions = computed(() => {
+  const key = meta.value.runtimeKey
+  if (!key) return []
+  return (runtimes.value as unknown as Record<string, string[]>)[key] || []
 })
-
-const versions = computed(() =>
-  isPython.value ? runtimes.value.python : isNode.value ? runtimes.value.nodejs : [],
-)
 
 const portRangeText = computed(() => {
   const { port_min: lo, port_max: hi } = runtimes.value
@@ -400,50 +401,34 @@ const portRangeText = computed(() => {
   return ''
 })
 
-function typeLabel(v: string) {
-  if (v === 'python') return 'Python'
-  if (v === 'nodejs') return 'Node.js'
-  if (v === 'go') return 'Go'
-  if (v === 'rust') return 'Rust'
-  if (v === 'static') return t('site.appTypeStatic')
-  if (v === 'generic') return t('site.appTypeGeneric')
-  return v
-}
 function versionLabel(v: string) {
-  if (isPython.value) return `Python ${v}`
-  if (isNode.value) return `Node.js ${v}`
-  return v
+  const prefix = meta.value.versionPrefix
+  return prefix ? `${prefix} ${v}` : v
 }
-// 编译型（Go/Rust）：入口 = 编译产物相对工作目录的路径
-const toolchainOk = computed(() =>
-  form.value.app_type === 'go'
-    ? runtimes.value.go
-    : form.value.app_type === 'rust'
-      ? runtimes.value.rust
-      : true,
-)
-function entryPlaceholder() {
-  if (isPython.value) return 'main.py / wsgi:app'
-  if (form.value.app_type === 'nodejs') return 'server.js'
-  if (form.value.app_type === 'go') return 'bin/应用名（编译产物相对路径）'
-  if (form.value.app_type === 'rust') return 'target/release/应用名'
-  return ''
+
+/** 步骤标题：模板按这个循环，步骤条可点回退也用它的下标 */
+const stepTitles = computed(() => [
+  t('site.stepRuntime'),
+  t('site.stepCode'),
+  t('site.stepRun'),
+  t('site.stepAccess'),
+])
+
+/** 步骤条只许往回跳：往前跳会绕过「下一步」的必填校验 */
+function gotoStep(i: number) {
+  if (i < step.value) step.value = i
 }
-function buildPlaceholder() {
-  if (isPython.value) return 'alembic upgrade head'
-  if (form.value.app_type === 'nodejs') return 'npm run build'
-  if (form.value.app_type === 'go') return 'go build -o bin/应用名 .'
-  if (form.value.app_type === 'rust') return 'cargo build --release'
-  if (form.value.app_type === 'generic') return '解压 / chmod +x 等（可选，留空则不构建）'
-  return ''
-}
-function depsHint() {
-  if (isPython.value) return 'pip install -r requirements.txt'
-  if (form.value.app_type === 'nodejs') return 'npm install / npm ci'
-  if (form.value.app_type === 'go') return 'go mod download'
-  if (form.value.app_type === 'rust') return 'cargo fetch'
-  return ''
-}
+
+/** 确认页的执行计划：会不会装依赖、会不会构建，点「部署」前就该看见，而不是在部署日志里才发现没跑 */
+const deployPlan = computed(() => {
+  const steps: string[] = []
+  if (form.value.use_git) steps.push(t('site.planGit'))
+  if (meta.value.hasDeps && form.value.install_deps) steps.push(t('site.planDeps'))
+  if (form.value.build_cmd.trim()) steps.push(t('site.planBuild'))
+  steps.push(meta.value.isStatic ? t('site.planStatic') : t('site.planStart'))
+  return steps.join(' → ')
+})
+
 function siteNameOf(id: number) {
   return sites.value.find((s) => s.id === id)?.name || `#${id}`
 }
@@ -473,15 +458,13 @@ async function loadMeta() {
       types: d.types || [],
       port_min: d.port_min || 0,
       port_max: d.port_max || 0,
-      go: !!d.go,
-      rust: !!d.rust,
     }
     // 套餐限制了类型时，落到第一个允许的类型
     if (runtimes.value.types.length && !runtimes.value.types.includes(form.value.app_type)) {
       form.value.app_type = runtimes.value.types[0]
     }
   } catch {
-    /* 探测失败就用内置类型列表 */
+    /* 探测失败就退回描述表里的全部类型 */
   }
 }
 
@@ -500,9 +483,34 @@ function next() {
       return
     }
   }
-  if (step.value === 1 && !form.value.workdir.trim() && !form.value.use_git) {
-    ElMessage.warning(t('site.appWorkdirRequired'))
-    return
+  if (step.value === 1) {
+    if (!form.value.workdir.trim() && !form.value.use_git) {
+      ElMessage.warning(t('site.appWorkdirRequired'))
+      return
+    }
+    // 勾了 Git 却没填仓库地址，要等到后端报错才知道，中间还白跑一次目录校验
+    if (form.value.use_git && !form.value.repo_url.trim()) {
+      ElMessage.warning(t('site.appRepoUrlRequired'))
+      return
+    }
+  }
+  if (step.value === 2) {
+    // 通用型的启动命令后端也是必填，在这里拦住比让它跑完 clone / 装依赖再失败省得多
+    if (meta.value.needsCommand && !form.value.command.trim()) {
+      ElMessage.warning(t('site.appCommandRequired'))
+      return
+    }
+    const { port_min: lo, port_max: hi } = runtimes.value
+    if (
+      !meta.value.isStatic &&
+      !form.value.auto_port &&
+      lo > 0 &&
+      hi > 0 &&
+      (form.value.port < lo || form.value.port > hi)
+    ) {
+      ElMessage.warning(t('site.appPortOutOfRange', { min: lo, max: hi }))
+      return
+    }
   }
   step.value += 1
 }
@@ -518,7 +526,9 @@ async function submit() {
       build_cmd: form.value.build_cmd.trim(),
       create_venv: form.value.create_venv,
       workdir: form.value.workdir.trim(),
-      entry: form.value.entry.trim(),
+      // 当前类型用不上入口就别把「切类型前的残留值」带过去：通用型拿 entry 兜底启动命令，
+      // 带个旧入口进去，用户只填了启动命令也会看到一条莫名其妙的相对路径生效
+      entry: meta.value.needsEntry ? form.value.entry.trim() : '',
       command: form.value.command.trim(),
       port: form.value.auto_port ? 0 : form.value.port,
       auto_port: form.value.auto_port,
@@ -533,7 +543,7 @@ async function submit() {
       branch: form.value.use_git ? form.value.branch.trim() : '',
       git_subdir: form.value.use_git ? form.value.git_subdir.trim() : '',
       git_depth: form.value.use_git ? form.value.git_depth : 0,
-      build_output: isStatic.value ? form.value.build_output.trim() : '',
+      build_output: meta.value.isStatic ? form.value.build_output.trim() : '',
     })
     const d = (res as any)?.data
     // 部署会改站点配置（自动挂载反代 + 同步）：通知站点面板刷新
@@ -586,22 +596,6 @@ watch(
     const prev = (old || '').trim() || '/'
     if (cur !== '/' && prev === '/') form.value.strip_prefix = true
     if (cur === '/') form.value.strip_prefix = false
-  },
-)
-
-// 切到编译型（Go/Rust）时按应用名预填构建命令与产物路径；用户可改。
-watch(
-  () => form.value.app_type,
-  (t) => {
-    if (t !== 'go' && t !== 'rust') return
-    const n = (form.value.name || 'app').trim() || 'app'
-    if (t === 'go') {
-      if (!form.value.build_cmd.trim()) form.value.build_cmd = `go build -o bin/${n} .`
-      if (!form.value.entry.trim()) form.value.entry = `bin/${n}`
-    } else {
-      if (!form.value.build_cmd.trim()) form.value.build_cmd = 'cargo build --release'
-      if (!form.value.entry.trim()) form.value.entry = `target/release/${n}`
-    }
   },
 )
 
@@ -717,5 +711,39 @@ watch(visible, (v) => {
   border: 1px solid #c0c4cc;
   font-size: 10px;
   cursor: default;
+}
+
+/* 类型选型卡片：标题带一行说明，整块可点，选中态用主色描边 */
+.wz-types {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.wz-type {
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.wz-type.is-active {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.wz-type .el-radio {
+  height: auto;
+  margin-right: 0;
+}
+.wz-type-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary);
+}
+
+/* 步骤条能点回已填过的步骤（往前仍走「下一步」的校验） */
+.wz-steps :deep(.el-step__head),
+.wz-steps :deep(.el-step__title) {
+  cursor: pointer;
 }
 </style>

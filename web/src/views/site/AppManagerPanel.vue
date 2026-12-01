@@ -50,7 +50,7 @@
       </el-table-column>
       <el-table-column :label="t('site.appColType')" width="140">
         <template #default="{ row }">
-          <span>{{ typeLabel(row.app_type) }}</span>
+          <span>{{ appTypeLabel(row.app_type, t) }}</span>
           <span v-if="row.runtime_version" class="app-ver">
             {{ row.runtime_version }}
           </span>
@@ -134,6 +134,7 @@ import { http } from '@/utils/request'
 import { getAppRuntimes, gitUpdateSiteApp, listAllApps, removeSiteApp, siteAppAction } from '@/api/site'
 import type { AllAppItem } from '@/api/site'
 import AppDeployWizard from './AppDeployWizard.vue'
+import { appTypeLabel } from '@/utils/appTypeMeta'
 import AppStoreLogDrawer from '@/components/AppStoreLogDrawer.vue'
 
 const { t } = useI18n()
@@ -179,15 +180,6 @@ const quotaText = computed(() => {
   if (lo > 0 && hi > 0) return t('site.appPortRangeHint', { min: lo, max: hi })
   return ''
 })
-
-function typeLabel(v: string) {
-  if (v === 'python') return 'Python'
-  if (v === 'nodejs') return 'Node.js'
-  if (v === 'go') return 'Go'
-  if (v === 'rust') return 'Rust'
-  if (v === 'static') return t('site.appTypeStatic')
-  return v
-}
 
 /** 挂载点按 nginx 写法显示：精确 `= /api`、优先前缀 `^~ /api` */
 function mountLabel(r: AllAppItem) {

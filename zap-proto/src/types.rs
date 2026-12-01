@@ -803,12 +803,16 @@ pub struct LocationSpec {
 }
 
 /// Application Manager 支持的应用类型。
-/// 新增类型 = 这里加一项 + 执行端 `verbs/app.rs` 里加一个「依赖准备 + 默认启动命令」分支。
-/// 注：go / rust 为编译型语言，单版本、由管理员手动安装工具链；运行时是 workdir 下的
-/// 原生二进制，无需在 PATH 上保留工具链（仅构建阶段需要）。
-/// `generic` 为通用型：不编译、不准备依赖，由用户填写完整启动命令（如 `java -jar app.jar`），
-/// 适用于上传的 jar 包或其他任意语言 / 解释器；是否开放由套餐 `app_types` 白名单控制。
-pub const APP_TYPES: &[&str] = &["python", "nodejs", "static", "go", "rust", "generic"];
+///
+/// 新增类型分三步：这里加一项；执行端 `verbs/app.rs` 加一个「依赖准备 + 默认启动命令」分支；
+/// 前端 `web/src/utils/appTypeMeta.ts` 加一条描述。
+///
+/// `generic` 为通用型：不准备依赖，由用户填写构建命令与启动命令，适用于 jar 包、
+/// Go / Rust 之类的编译产物等任意语言 / 解释器；是否开放由套餐 `app_types` 白名单控制。
+/// 编译型语言刻意不再单列类型：面板这边只是「构建 + 跑产物」两个命令，为每种语言开一个
+/// 分支就要替它猜工具链路径、猜产物位置，猜错还更难排查；通用型把这两条命令交给用户，
+/// 构建阶段又能找到常见工具链目录（见执行端 `build_path_prefix`），够用且零扩展成本。
+pub const APP_TYPES: &[&str] = &["python", "nodejs", "static", "generic"];
 
 /// 类型是否受支持（套餐里配置的白名单也会先用它过滤一次）
 pub fn app_type_supported(t: &str) -> bool {
@@ -1488,7 +1492,7 @@ pub enum Request {
         site_id: i64,
         /// 应用名（站点内唯一，用于 unit 名 zap-app-{site_id}-{name}.service）
         name: String,
-        /// python | nodejs | go | rust
+        /// 见 `APP_TYPES`：python | nodejs | static | generic
         app_type: String,
         /// 运行时版本（如 `3.11` / `20`）；空 = 用系统默认版本
         #[serde(default, skip_serializing_if = "String::is_empty")]

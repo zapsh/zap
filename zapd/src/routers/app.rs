@@ -3,7 +3,7 @@
 //!
 //! 权限与配额都由套餐（packages）控制：
 //! - `allow_apps`：总开关（默认关闭）；admin / reseller 恒可
-//! - `app_types`：允许部署的类型白名单（`python,nodejs`），空 = 不限
+//! - `app_types`：允许部署的类型白名单（取值见 `zap_proto::APP_TYPES`），空 = 不限
 //! - `max_apps`：每个站点的应用数量上限（0 = 不限）
 //!
 //! 进程本身由 zapexec 侧托管成一个 systemd unit，**以站点归属的 unix 用户运行**。
@@ -25,7 +25,7 @@ use crate::{
         task,
     },
 };
-use zap_proto::{APP_TYPES, LocationSpec, Request};
+use zap_proto::{APP_TYPES, LocationSpec, Request, app_type_supported};
 
 use super::{package, site};
 
@@ -196,10 +196,13 @@ async fn caps_of(claims: &jwt::Claims) -> AppCaps {
                 types: if pkg.app_types.is_empty() {
                     APP_TYPES.iter().map(|s| s.to_string()).collect()
                 } else {
+                    // 只认面板当前支持的类型：套餐里可能存着已下线的类型（比如曾经的
+                    // go / rust），留着它向导上看不见却能通过这里的校验，最后死在
+                    // 执行端那句「不支持的应用类型」，报错离原因更远。
                     pkg.app_types
                         .split(',')
                         .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
+                        .filter(|s| app_type_supported(s))
                         .collect()
                 },
                 max_apps: pkg.max_apps,
@@ -701,11 +704,14 @@ pub async fn app_deploy(
         ));
     }
 
-    // 通用部署（generic）不编译、不准备依赖：必须用户提供启动命令
+    // 通用部署（generic）不准备依赖：必须用户提供启动命令。编译型语言（Go / Rust 等）
+    // 也从这里走——构建命令填在 build_cmd，启动命令填产物路径。
     if app_type == "generic" && payload.command.as_deref().unwrap_or("").trim().is_empty() {
         return Err(ZapError::New(
             -1,
-            "通用部署必须填写启动命令（如 java -jar app.jar）".to_string(),
+            "通用部署必须填写启动命令：解释型如 `java -jar app.jar`；编译型填产物路径 \
+             （如 `./bin/app`），并把编译命令写在「构建命令」里"
+                .to_string(),
         ));
     }
 
