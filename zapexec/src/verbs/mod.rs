@@ -24,6 +24,7 @@ mod php;
 mod php_ext;
 mod platform;
 mod plugin;
+mod ports;
 mod process;
 mod resource;
 mod service;
@@ -94,6 +95,8 @@ pub async fn dispatch(req: Request) -> Response {
         Request::ServiceAction { name, action } => service::action(&name, &action).await,
         Request::ProcessList => process::list().await,
         Request::ProcessKill { pid, signal } => process::kill(pid, signal).await,
+        Request::PortList => ports::list().await,
+        Request::UnixSocketList => ports::unix_list().await,
         Request::SshKeyInstallPub {
             username,
             public_key,

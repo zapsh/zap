@@ -280,6 +280,31 @@ pub async fn list_processes(claims: ValidatedClaims) -> ZapJsonResult {
     crate::zap::api_ok(resp.data)
 }
 
+// Port Inventory（进程页的第二个视图，与进程同一个权限）
+
+/// 本机开着的端口：TCP 只取 LISTEN，UDP 取已绑定未 connect 的。
+///
+/// 权限复用 `system.config:process` 而不是新开一项：它就是进程管理页里的一个 pill，
+/// 另开权限会让角色配置多出一个必须同时勾上的项，漏勾的人只会看到空白表格。
+pub async fn list_ports(claims: ValidatedClaims) -> ZapJsonResult {
+    require_admin(&claims)?;
+    let resp = crate::zapexec::call(Request::PortList).await?;
+    if resp.code != 0 {
+        return Err(ZapError::New(resp.code, resp.message));
+    }
+    crate::zap::api_ok(resp.data)
+}
+
+/// 本机 Unix socket（只含有路径的那些）
+pub async fn list_unix_sockets(claims: ValidatedClaims) -> ZapJsonResult {
+    require_admin(&claims)?;
+    let resp = crate::zapexec::call(Request::UnixSocketList).await?;
+    if resp.code != 0 {
+        return Err(ZapError::New(resp.code, resp.message));
+    }
+    crate::zap::api_ok(resp.data)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ProcessKillPayload {
     pub pid: u32,

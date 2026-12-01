@@ -848,6 +848,11 @@ fn api_routers() -> Router {
             "/system/config/processes/kill",
             post(system_config::process_kill),
         )
+        .route("/system/config/ports", get(system_config::list_ports))
+        .route(
+            "/system/config/unix-sockets",
+            get(system_config::list_unix_sockets),
+        )
         // Server runtime env (运行环境状态表，admin only)
         .route("/system/env", get(system_env::env_get))
         .route("/system/env/refresh", post(system_env::env_refresh))

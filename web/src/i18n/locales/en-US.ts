@@ -1706,6 +1706,7 @@ const enUS: Messages = {
   /** Server - process manager */
   serverProcess: {
     title: 'Processes',
+    tabProcess: 'Processes',
     searchPlaceholder: 'Search PID / user / command…',
     user: 'User',
     memPercent: 'MEM%',
@@ -1717,6 +1718,37 @@ const enUS: Messages = {
     termConfirm: 'Terminate process {pid} ({cmd})?',
     killConfirm: 'Force kill process {pid} ({cmd})? This cannot be undone.',
     actionSuccess: '{label} succeeded',
+  },
+
+  /** Server - port inventory (Processes page → Ports tab) */
+  serverPorts: {
+    title: 'Ports',
+    tabPorts: 'Ports',
+    hint: 'Which ports this machine has open, and which process owns each',
+    netTab: 'Network ports',
+    unixTab: 'Unix sockets',
+    port: 'Port',
+    proto: 'Proto',
+    scope: 'Exposure',
+    scopePublic: 'External',
+    scopeLocal: 'Local only',
+    address: 'Bind address',
+    process: 'Process',
+    user: 'Owner',
+    path: 'Path',
+    kind: 'Type',
+    listening: 'Listening',
+    notListening: 'Idle',
+    peers: 'Peers',
+    searchPlaceholder: 'Search port / process / address…',
+    empty: 'No listening ports',
+    emptyUnix: 'No Unix sockets with a path',
+    unknownOwner: 'Unknown owner',
+    summary: '{n} ports, {open} reachable from outside',
+    noteNet:
+      'Only TCP sockets in LISTEN and bound UDP are listed — established connections are not. An empty owner means the process fd could not be read, usually a permissions issue.',
+    noteUnix:
+      'Only sockets with a path are listed (a leading {\'@\'} means an abstract namespace with no file). A listening socket and the peers connected to the same path are merged into one row — "Peers" is how many were folded in. Anonymous sockets have no connectable address and are filtered out.',
   },
 
   /** Server - log viewer (Server Status → Log Viewer) */

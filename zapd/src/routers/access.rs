@@ -2509,6 +2509,8 @@ mod tests {
             "/system/config/services/action",
             "/system/config/processes",
             "/system/config/processes/kill",
+            "/system/config/ports",
+            "/system/config/unix-sockets",
             "/system/config/basic",
             "/system/config/zap",
             "/system/config/zap/security",

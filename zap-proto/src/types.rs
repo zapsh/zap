@@ -879,6 +879,12 @@ pub enum Request {
     /// 终止进程（signal 缺省为 TERM，9 表示 KILL）
     #[serde(rename = "process.kill")]
     ProcessKill { pid: u32, signal: Option<String> },
+    /// 列出本机开着的端口（TCP LISTEN + 已绑定 UDP），含归属进程
+    #[serde(rename = "process.ports")]
+    PortList,
+    /// 列出本机有路径的 Unix socket，含归属进程
+    #[serde(rename = "process.unix_sockets")]
+    UnixSocketList,
     /// 把指定的公钥内容写入本机系统用户的 `~/.ssh/authorized_keys`（root 特权，
     /// 用于「我的密钥」的本地回环授权，公钥内容由 zapd 鉴权后下发）
     #[serde(rename = "ssh_key.install_pub")]

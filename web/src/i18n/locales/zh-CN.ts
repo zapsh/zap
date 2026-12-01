@@ -1690,6 +1690,7 @@ export default {
   /** 服务器 - 进程管理 */
   serverProcess: {
     title: '进程管理',
+    tabProcess: '进程',
     searchPlaceholder: '搜索 PID / 用户 / 命令…',
     user: '用户',
     memPercent: '内存%',
@@ -1701,6 +1702,36 @@ export default {
     termConfirm: '确认终止进程 {pid}（{cmd}）？',
     killConfirm: '确认强制终止进程 {pid}（{cmd}）？该操作不可恢复。',
     actionSuccess: '{label}成功',
+  },
+  /** 服务器 - 端口盘点（进程管理页 → 端口 pill） */
+  serverPorts: {
+    title: '端口',
+    tabPorts: '端口',
+    hint: '这台机器开着的端口与 Unix socket，含归属进程',
+    netTab: '网络端口',
+    unixTab: 'Unix socket',
+    port: '端口',
+    proto: '协议',
+    scope: '暴露范围',
+    scopePublic: '对外',
+    scopeLocal: '仅本机',
+    address: '监听地址',
+    process: '进程',
+    user: '所属用户',
+    path: '路径',
+    kind: '类型',
+    listening: '监听中',
+    notListening: '未监听',
+    peers: '对端',
+    searchPlaceholder: '搜索端口 / 进程 / 地址…',
+    empty: '没有监听中的端口',
+    emptyUnix: '没有带路径的 Unix socket',
+    unknownOwner: '归属未知',
+    summary: '共 {n} 个端口，其中 {open} 个对所有网卡开放',
+    noteNet:
+      '只列 LISTEN 状态的 TCP 与已绑定的 UDP，已建立的数据连接不在这张表里；归属为空表示读不到该进程的 fd（通常是权限不足）。',
+    noteUnix:
+      "只列有路径的 socket（{'@'} 开头是抽象命名空间，不对应文件）。同一路径的监听 socket 与连上它的对端合并为一行，「对端」是并入的条数；匿名 socket 没有可连地址，已过滤。",
   },
 
   /** 服务器 - 日志查看器（服务器状态 → 日志查看器） */
