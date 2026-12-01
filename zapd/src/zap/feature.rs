@@ -5,7 +5,7 @@
 //! （`menus.feature`，空串常显，填了则由本模块判定，不可用就连子树一起消失，
 //! 见 `build_menu_tree`）分开管。两者与 `hidden` 是 AND 关系，别混用：
 //! `hidden` 是单条菜单的人工开关，`feature` 是整组能力的开关——没装的
-//! （docker / mysql）或没启的（cluster）。
+//! （docker / mysql）或没启的（cluster / reseller）。
 //!
 //! 探测要连 Docker daemon，不能挂在每次菜单请求上，所以进程内缓存 + TTL；
 //! 装包、卸载、改开关都是低频动作，由调用方显式 `invalidate` 收口。
@@ -47,8 +47,17 @@ pub const FEATURE_MYSQL: &str = "mysql";
 /// 动态路由跟着消失——菜单是路由的唯一来源，只藏侧栏的话手敲 URL 还是进得去。
 pub const FEATURE_CLUSTER: &str = "cluster";
 
+/// 客户管理（`/reseller/users`）：经销商 / 客户 / 套餐 / 群发通知这一整片，
+/// 判定同样走设置而非宿主机装了什么（见 [`crate::zap::reseller_flag`]），机制同 cluster。
+pub const FEATURE_RESELLER: &str = "reseller";
+
 /// 全部已实现的能力。菜单管理页的「能力门禁」下拉据此出选项，新增能力不必改前端。
-pub const ALL: &[&str] = &[FEATURE_DOCKER, FEATURE_MYSQL, FEATURE_CLUSTER];
+pub const ALL: &[&str] = &[
+    FEATURE_DOCKER,
+    FEATURE_MYSQL,
+    FEATURE_CLUSTER,
+    FEATURE_RESELLER,
+];
 
 type FeatureMap = HashMap<String, bool>;
 
@@ -143,6 +152,7 @@ async fn refresh() -> FeatureMap {
             FEATURE_DOCKER => probe_docker().await,
             FEATURE_MYSQL => probe_database().await,
             FEATURE_CLUSTER => crate::zap::cluster_flag::probe().await,
+            FEATURE_RESELLER => crate::zap::reseller_flag::probe().await,
             // 登记了却没实现探测：干脆不写进结果。若返回 None，`merge_results` 会把它
             // 当「链路不通」兜成 false，新能力一登记就把菜单藏掉；跳过才让 `available`
             // 对它 fail-open 放行，也不连累整轮被判降格。

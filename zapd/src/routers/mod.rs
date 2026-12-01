@@ -128,6 +128,7 @@ pub mod system_menu;
 pub mod system_migrate;
 pub mod system_nginx;
 pub mod system_repo;
+pub mod system_reseller;
 pub mod system_role;
 pub mod system_service_conf;
 pub mod system_services;
@@ -362,9 +363,17 @@ fn api_routers() -> Router {
         .route("/dashboard/customers", get(dashboard::customers))
         // 集群（受管节点注册 + 跨节点监控 + 节点接管代理）：整组受功能总开关约束
         .merge(node_routers())
-        // 功能总开关（当前只有集群）：读写都仅管理员，见 routers::access 的声明
+        // 功能总开关：读写都仅管理员，见 routers::access 的声明
         .route("/system/config/cluster", get(system_cluster::cluster_get))
         .route("/system/config/cluster", post(system_cluster::cluster_set))
+        .route(
+            "/system/config/reseller",
+            get(system_reseller::reseller_get),
+        )
+        .route(
+            "/system/config/reseller",
+            post(system_reseller::reseller_set),
+        )
         // 套餐（Packages）：创建客户时选择的资源套餐
         .route("/system/package/list", get(package::package_list))
         .route("/system/package/add", post(package::package_add))

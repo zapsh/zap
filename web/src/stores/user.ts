@@ -8,11 +8,7 @@ import { setNodeContext } from '@/utils/base'
 import { ElMessage } from 'element-plus'
 import { t } from '@/i18n'
 
-/**
- * 默认头像：内联 SVG（data URI）。
- * 面板可能部署在纯内网，不能引用任何外网图片（原先用的是 cube.elemecdn.com，
- * 内网下会加载失败导致头像空白），这里直接内联一个灰色人像图标。
- */
+/** 默认头像：内联 SVG。面板可能跑在纯内网，引用外网图片会加载失败 */
 const DEFAULT_AVATAR =
   'data:image/svg+xml,' +
   encodeURIComponent(
@@ -40,9 +36,8 @@ export const useUserStore = defineStore(
     const phone = ref('')
     const nickname = ref('')
 
-    /** 代登录（一键登录客户面板）状态。
-     *  直接实时读取 sessionStorage 推导，不进 pinia 持久化、也不依赖初始化时序，
-     *  避免被 persist 插件覆盖；关闭标签页时 token 一并清除，代登录状态自然失效 */
+    /** 代登录（一键登录客户面板）状态：实时读 sessionStorage 推导，不进持久化，
+     *  免得被 persist 插件覆盖；关掉标签页即自然失效 */
     const SUDO_PREV_KEY = 'Zap-Sudo-Prev'
     const readSudoPrev = (): {
       token?: string
@@ -62,10 +57,8 @@ export const useUserStore = defineStore(
       return p?.target || p?.username || ''
     })
 
-    /**
-     * 进入代登录：把当前（操作员）会话原样存到 sessionStorage，再切换到目标客户令牌。
-     * 同时更新 pinia 持久化与 auth 工具两层 token，保证刷新后仍是目标客户视角。
-     */
+    /** 进入代登录：先把操作员会话存进 sessionStorage，再切到目标客户令牌。
+     *  两层 token 都要写，刷新后才是目标视角 */
     function startSudo(newToken: string, newExpire: number, targetUsername: string) {
       const prev = {
         token: getToken(),
@@ -73,7 +66,6 @@ export const useUserStore = defineStore(
         username: name.value,
         target: targetUsername,
       }
-      // 先把操作员原会话存入 sessionStorage，再切换令牌（computed 会自动反映）
       sessionStorage.setItem(SUDO_PREV_KEY, JSON.stringify(prev))
       setToken(newToken)
       setTokenExpire(newExpire)
@@ -117,7 +109,6 @@ export const useUserStore = defineStore(
       introduction: t('app.welcome'),
     }))
 
-    // 登录
     async function loginAction(userInfo: { username: string; password: string }) {
       try {
         const res = await login(userInfo)
@@ -133,7 +124,6 @@ export const useUserStore = defineStore(
       }
     }
 
-    // 获取用户信息
     async function getInfoAction() {
       try {
         const res = await getUserInfo()
@@ -157,9 +147,8 @@ export const useUserStore = defineStore(
     }
 
     /**
-     * 清理上一账号生成的动态路由与菜单。
-     * 用动态 import 规避 user → router/permission 的循环依赖；
-     * 否则「同会话换账号登录」时 guard 会因残留菜单直接放行，导致低权限账号看到高权限菜单。
+     * 清理上一账号的动态路由与菜单，否则同会话换账号时 guard 会因残留菜单放行，
+     * 低权限账号看到高权限菜单。动态 import 是为规避 user → router/permission 的循环依赖。
      */
     async function clearDynamicRoutes() {
       try {
@@ -176,7 +165,6 @@ export const useUserStore = defineStore(
       }
     }
 
-    // 退出登录
     async function logout() {
       try {
         await logoutApi()
@@ -191,9 +179,8 @@ export const useUserStore = defineStore(
         permissions.value = []
         userKind.value = 0
         readOnly.value = false
-        // 主控会话结束 = 接管结束。接管态存在 sessionStorage，不清就会跨会话残留：
-        // 重新登录后 /user/info、/system/menus 仍走节点代理，受控端一旦换 Token
-        // 就变成「登录成功 → 401 → 踢回登录页」的死循环，再也进不了面板。
+        // 接管态存在 sessionStorage，不清就跨会话残留：重新登录后请求仍打向那台节点，
+        // 受控端一换 Token 就成了「登录成功 → 401 → 踢回登录页」的死循环。
         setNodeContext(null)
         removeToken()
         ElMessage({ type: 'success', message: t('app.logoutSuccess') })
@@ -203,7 +190,7 @@ export const useUserStore = defineStore(
       }
     }
 
-    // 重置 Token（不调用后端）
+    /** 只清本地态，不调后端（路由守卫取身份失败时走这里） */
     async function resetToken() {
       await clearDynamicRoutes()
       token.value = ''
@@ -216,8 +203,7 @@ export const useUserStore = defineStore(
       permissions.value = []
       userKind.value = 0
       readOnly.value = false
-      // 同上：路由守卫取身份失败会走到这里，此刻必须同时退出接管，
-      // 否则下一次登录仍然打向那台（凭据已失效的）节点。
+      // 同上：不退出接管，下次登录仍打向那台凭据已失效的节点
       setNodeContext(null)
       removeToken()
       return Promise.resolve()
@@ -231,7 +217,7 @@ export const useUserStore = defineStore(
       roles,
       permissions,
       readOnly,
-      userInfo, // 导出计算属性
+      userInfo,
       sudoMode,
       sudoUsername,
       login: loginAction,
@@ -242,7 +228,6 @@ export const useUserStore = defineStore(
       stopSudo,
     }
   },
-  // token 等登录态需要持久化；代登录状态仅存于 sessionStorage（见 startSudo/stopSudo），
-  // 用 computed 实时推导，不进 $state，避免跨标签页残留且不被 persist 覆盖
+  // 只持久化登录态；代登录态由 computed 实时读 sessionStorage 推导，不进 $state
   { persist: true },
-) // 使用 Pinia 的持久化插件
+)

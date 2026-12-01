@@ -69,3 +69,29 @@ curl -X POST "https://<host>/api/system/config/cluster" \
 | --- | --- | :-: | --- |
 | enabled | bool | 是 | true 开启 / false 关闭；写入即为显式值，此后不再跟随节点数量自动变化 |
 
+## GET `/system/config/reseller`
+
+读取客户管理（多租户）功能开关：enabled 当前生效值、manual 管理员是否显式设置过（false = 按是否已有客户账号自动判定）、tenant_count 现有客户 / 经销商账号数
+
+```bash
+curl -X GET "https://<host>/api/system/config/reseller" \
+  -H "Authorization: Bearer <token>"
+```
+
+## POST `/system/config/reseller`
+
+保存客户管理功能开关，保存即生效：关闭后侧栏「客户管理」整组菜单（客户列表 / 套餐 / 通知模板 / 群发通知 / 账号能力）与对应动态路由一起消失，客户账号、套餐与授权关系原样保留。与集群不同，这里不给接口加守卫——`/system/user/*` 与「个人中心 → 团队成员」共用，拒了会连带打断成员子账号管理（仅 admin）
+
+```bash
+curl -X POST "https://<host>/api/system/config/reseller" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+     "enabled": "<bool>"
+   }'
+```
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | :-: | --- |
+| enabled | bool | 是 | true 开启 / false 关闭；写入即为显式值，此后不再跟随客户账号数量自动变化 |
+

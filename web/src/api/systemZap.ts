@@ -157,10 +157,10 @@ export function getZapSecurity() {
 }
 
 /**
- * 功能总开关（当前只有「集群」）。
+ * 功能总开关（「集群」与「客户管理」各一对）。
  *
  * 单独一对接口而不是塞进 /system/config/zap：那个端点改完必须重启面板，
- * 这里的开关保存即生效。读写都只给管理员（返回值里带节点数量）。
+ * 这里的开关保存即生效。读写都只给管理员（返回值里带规模数字）。
  */
 export interface ClusterFeature {
   /** 当前是否生效 */
@@ -171,7 +171,7 @@ export interface ClusterFeature {
   node_count: number
 }
 
-/** 读取集群功能开关状态（登录即可读） */
+/** 读取集群功能开关状态（仅管理员） */
 export function getClusterFeature() {
   return http.get<ApiResponse<ClusterFeature>>('/system/config/cluster')
 }
@@ -179,4 +179,23 @@ export function getClusterFeature() {
 /** 保存集群功能开关（仅管理员） */
 export function setClusterFeature(enabled: boolean) {
   return http.post<ApiResponse<ClusterFeature>>('/system/config/cluster', { enabled })
+}
+
+export interface ResellerFeature {
+  /** 当前是否生效 */
+  enabled: boolean
+  /** 管理员是否显式设置过；false 表示按「已有客户账号数」自动判定 */
+  manual: boolean
+  /** 现有客户 / 经销商账号数，用于提示「关掉后这些账号的管理入口会一起消失」 */
+  tenant_count: number
+}
+
+/** 读取客户管理（多租户）功能开关状态（仅管理员） */
+export function getResellerFeature() {
+  return http.get<ApiResponse<ResellerFeature>>('/system/config/reseller')
+}
+
+/** 保存客户管理（多租户）功能开关（仅管理员） */
+export function setResellerFeature(enabled: boolean) {
+  return http.post<ApiResponse<ResellerFeature>>('/system/config/reseller', { enabled })
 }

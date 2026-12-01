@@ -69,3 +69,29 @@ curl -X POST "https://<host>/api/system/config/cluster" \
 | --- | --- | :-: | --- |
 | enabled | bool | Yes | true 开启 / false 关闭；写入即为显式值，此后不再跟随节点数量自动变化 |
 
+## GET `/system/config/reseller`
+
+Read the customer management (multi-tenancy) feature switch: enabled, manual (false = derived from whether any customer account exists), tenant_count
+
+```bash
+curl -X GET "https://<host>/api/system/config/reseller" \
+  -H "Authorization: Bearer <token>"
+```
+
+## POST `/system/config/reseller`
+
+Save the customer management feature switch; takes effect immediately. Closing it removes the whole Customer management group from the sidebar (customer accounts, packages, notification templates, mass mailing, account capabilities) together with its dynamic routes, while accounts, packages and grants are kept as they are. Unlike the cluster switch there is no API guard here: `/system/user/*` is shared with "Profile → Team members", so rejecting it would break member sub-accounts too (admin only)
+
+```bash
+curl -X POST "https://<host>/api/system/config/reseller" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+     "enabled": "<bool>"
+   }'
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| enabled | bool | Yes | true turns it on, false turns it off; writing it pins the value, so it no longer follows the number of customer accounts |
+

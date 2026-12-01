@@ -963,12 +963,10 @@ const enUS: Messages = {
     whatItCovers: 'What turning it off actually does',
     scopeMenus:
       'The related menus disappear from the sidebar and their dynamic routes are not registered — typing the URL lands on 404 instead of a blank page.',
-    scopeHome:
-      'The matching statistic card and shortcut on the dashboard are removed and no longer requested.',
-    scopeJobs:
-      'Related background jobs stop rotating, so no unreadable events or notifications are produced.',
-    scopeApi:
-      'The server rejects the matching APIs too, so a leftover session (e.g. a node view context) cannot keep operating past the UI.',
+    scopeClusterExtra:
+      'Cluster also stops the 15s node metric collection and the per-minute alert checks, and the server rejects the cluster APIs, so a leftover session (e.g. a node view context) cannot keep operating past the UI.',
+    scopeResellerExtra:
+      'Customer management does not reject any API: /system/user/* is shared with “Profile → Team members”, so blocking it would break member sub-accounts too.',
     scopeNote:
       'The switch only affects visibility and runtime; configuration, history and grants are kept untouched.',
     cluster: 'Cluster (manage other ZAP instances)',
@@ -977,11 +975,22 @@ const enUS: Messages = {
     clusterNodes: '{n} node(s) currently managed',
     clusterTurnOffConfirm:
       'Closing it stops metric collection and alert checks for these {n} node(s) at once, and the Cluster menus disappear. Node configuration and historical metrics are kept; switching it back on restores everything.',
-    clusterTurnOff: 'Turn off anyway',
+    // Shared by both switches, hence no feature name in it
+    turnOffStill: 'Turn off anyway',
     clusterOn: 'Cluster feature enabled',
     clusterOff: 'Cluster feature disabled',
+    reseller: 'Customer management (multi-tenancy)',
+    resellerDesc:
+      'The whole Customer management group in the sidebar: customer accounts, packages, notification templates, mass mailing and account capabilities. Turn it off if this panel is only for yourself. Users and roles stay reachable under System settings, which is a separate entry and not gated.',
+    resellerAutoHint:
+      'Not set manually, so it is derived from whether any customer account exists. Flipping the switch once pins it to that value.',
+    resellerTenants: '{n} customer / reseller account(s) currently',
+    resellerTurnOffConfirm:
+      'Closing it removes the whole Customer management group from the sidebar, leaving these {n} account(s) without an entry point. Accounts, packages and grants are all kept; switching it back on restores everything.',
+    resellerOn: 'Customer management enabled',
+    resellerOff: 'Customer management disabled',
     loadFailed:
-      'Could not read feature status. The switches below are disabled rather than showing a guessed position — fix connectivity first.',
+      'Could not read feature status. The affected switch is disabled rather than showing a guessed position — fix connectivity first.',
     retry: 'Retry',
     saveFailed: 'Failed to save',
   },
@@ -4768,8 +4777,6 @@ const enUS: Messages = {
     dnsRecordsDeleted: 'Record deleted',
     dnsRecordsDelete: 'Delete record',
     dnsRecordsDeleteConfirm: 'Delete record {name} ({type})? This affects live resolution.',
-    dnsRecordsManageHint:
-      'Add a records-capable provider (Cloudflare / DNSPod) under “DNS providers”',
     leStaging: 'Staging',
     leStagingHint:
       "Issue against Let's Encrypt staging first: no rate limits, but the certificate is not trusted by browsers. Turn this off once the flow works to issue a real certificate",
@@ -4823,8 +4830,6 @@ const enUS: Messages = {
     leOrdersBtn: 'Pending Orders',
     leOrdersEmpty: 'No pending orders right now',
     leOrdersTitle: 'Pending Certificate Orders',
-    leOrdersAlert:
-      'Orders are processed in the background: you can close this page and return later to check progress. Orders waiting for manual DNS records stay until you add them.',
     leChallenge: 'Validation',
     leTrack: 'Track',
     leCancelOrder: 'Cancel',

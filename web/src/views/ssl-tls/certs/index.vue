@@ -152,13 +152,6 @@
       </template>
 
       <template v-else-if="viewMode === 'orders'">
-          <el-alert
-            type="info"
-            :closable="false"
-            show-icon
-            :description="t('sslCerts.leOrdersAlert')"
-            style="margin-bottom: 12px"
-          />
           <el-table :data="orders" v-loading="ordersLoading" size="small">
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column :label="t('sslCerts.colDomains')" min-width="200" show-overflow-tooltip>
@@ -191,7 +184,7 @@
           />
       </template>
       <template v-else-if="viewMode === 'records'">
-        <DnsRecordsPane />
+        <DnsRecordsPane ref="recordsPaneRef" @manage-provider="openDnsDrawer" />
       </template>
     </el-card>
 
@@ -1335,6 +1328,8 @@ async function loadDnsProviders() {
 const dnsDrawerVisible = ref(false)
 /** 从 Let's Encrypt 表单跳进来时记一笔：抽屉关掉后把表单还给 user */
 const dnsBackToLe = ref(false)
+/** 域名解析页：抽屉关掉后要刷它的服务商下拉 */
+const recordsPaneRef = ref<InstanceType<typeof DnsRecordsPane> | null>(null)
 
 function openDnsDrawer() {
   dnsBackToLe.value = false
@@ -1350,6 +1345,7 @@ function goDnsProviders() {
 
 function onDnsDrawerClosed() {
   loadDnsProviders()
+  recordsPaneRef.value?.reload()
   if (dnsBackToLe.value) {
     dnsBackToLe.value = false
     leVisible.value = true
@@ -1737,6 +1733,11 @@ onBeforeUnmount(() => {
 .header-left {
   display: flex;
   align-items: center;
+}
+/* nav pill 的边框是 outline，画在盒子外侧 1px；紧贴下方表格时会被表头背景盖掉，
+   留一段间距让它完整显示 */
+.ssl-nav {
+  margin-bottom: 12px;
 }
 /* split-button：左侧主按钮与右侧下拉箭头间距微调 */
 .le-split {

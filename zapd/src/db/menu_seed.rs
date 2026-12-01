@@ -355,6 +355,10 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .affix()
     .hidden(),
     // 客户管理（admin / reseller 都可见，置于「服务器状态」之上）
+    //
+    // 打 feature="reseller" 门禁：个人实例用不上这一整套。开关在「Zap 设置 → 功能开关」，
+    // 生效规则见 `zap::reseller_flag`。父目录和每个子菜单都要打，靠 `build_menu_tree` 整棵
+    // 消失；「系统设置 → 用户与角色」是另一个入口，不受这个开关影响。
     MenuSeed::new(
         "reseller-users",
         "客户管理",
@@ -366,6 +370,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     )
     .icon("material-symbols:account-circle")
     .redirect("/reseller/users/index")
+    .feature("reseller")
     .affix(),
     MenuSeed::new(
         "reseller-users-index",
@@ -378,6 +383,7 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     )
     .parent("reseller-users")
     .icon("material-symbols:account-circle")
+    .feature("reseller")
     .affix(),
     MenuSeed::new(
         "reseller-packages",
@@ -389,7 +395,8 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
         2,
     )
     .parent("reseller-users")
-    .icon("material-symbols:storefront"),
+    .icon("material-symbols:storefront")
+    .feature("reseller"),
     // 通知（客户管理下的平铺子菜单）：reseller 可编辑私有模板 + 主动向名下客户群发邮件；
     //    admin 两项都可用。全局发信配置（发信渠道 / 测试邮件）在「Zap 设置 → 通知设置」里。
     //    注意：dir 会映射成嵌套 Layout，不能挂在另一个 Layout 菜单下，所以这里直接用 menu。
@@ -403,7 +410,8 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
         3,
     )
     .parent("reseller-users")
-    .icon("material-symbols:notifications"),
+    .icon("material-symbols:notifications")
+    .feature("reseller"),
     MenuSeed::new(
         "notify-broadcast",
         "群发通知",
@@ -414,7 +422,8 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
         4,
     )
     .parent("reseller-users")
-    .icon("material-symbols:campaign"),
+    .icon("material-symbols:campaign")
+    .feature("reseller"),
     MenuSeed::new(
         "reseller-account",
         "账号能力",
@@ -425,7 +434,8 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
         5,
     )
     .parent("reseller-users")
-    .icon("material-symbols:tune"),
+    .icon("material-symbols:tune")
+    .feature("reseller"),
     // 服务器状态（目录）
     MenuSeed::new(
         "server-status",
@@ -1050,6 +1060,42 @@ mod tests {
             if let Some(parent) = seed.parent {
                 let pos = seen.get(parent).copied().unwrap_or(usize::MAX);
                 assert!(pos < i, "{} 的父菜单 {parent} 必须在它之前声明", seed.name);
+            }
+        }
+    }
+
+    /// 种子打的 feature 必须是 `feature::ALL` 登记过的能力位：未知 key 在 `available()`
+    /// 里是 fail-open 放行，写错一个字母不报错、只是开关拨了没效果，只能靠这条测试兜住。
+    #[test]
+    fn seed_features_are_registered() {
+        for seed in MENU_SEEDS.iter() {
+            assert!(
+                seed.feature.is_empty() || crate::zap::feature::ALL.contains(&seed.feature),
+                "{} 打了未登记的能力门禁 {:?}",
+                seed.name,
+                seed.feature
+            );
+        }
+    }
+
+    /// 客户管理整棵（父目录 + 每个子菜单）都要打 reseller 门禁。
+    /// 漏打一条，关闭态下侧栏就会露出一角，而那条页面又依赖被隐藏的数据。
+    #[test]
+    fn reseller_subtree_is_fully_gated() {
+        let gated = |s: &MenuSeed| s.feature == "reseller";
+        for seed in MENU_SEEDS.iter() {
+            if seed.name == "reseller-users" || seed.parent == Some("reseller-users") {
+                assert!(gated(seed), "客户管理下的 {} 没打 reseller 门禁", seed.name);
+            }
+        }
+        // 反向也钉一下：别把门禁打到客户管理之外的菜单上
+        for seed in MENU_SEEDS.iter() {
+            if gated(seed) {
+                assert!(
+                    seed.name == "reseller-users" || seed.parent == Some("reseller-users"),
+                    "{} 不属于客户管理，却打了 reseller 门禁",
+                    seed.name
+                );
             }
         }
     }

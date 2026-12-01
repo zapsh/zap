@@ -202,6 +202,9 @@ import {
   type DnsRecordInput,
 } from '@/api/ssl'
 
+/** 「添加 DNS 服务商」：抽屉由宿主页面（证书页）承载，这里只负责把它叫出来 */
+const emit = defineEmits<{ manageProvider: [] }>()
+
 const { t } = useI18n()
 
 const recordTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA']
@@ -414,11 +417,13 @@ async function remove(row: DnsRecordItem) {
 }
 
 function goManage() {
-  // 跳到 DNS 服务商管理：当前页抽屉入口在父组件，这里直接提示去侧栏配置
-  ElMessage.info(t('sslCerts.dnsRecordsManageHint'))
+  emit('manageProvider')
 }
 
 onMounted(loadProviders)
+
+// 抽屉里加完服务商、关掉后由宿主回调刷新：否则新凭据要重进页面才出现在下拉里
+defineExpose({ reload: loadProviders })
 </script>
 
 <style scoped>

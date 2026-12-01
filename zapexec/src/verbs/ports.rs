@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 端口与 Unix socket 盘点。
 //!
-//! 
+//!
 //! 直接解析 `/proc/net/tcp{,6}`、`/proc/net/udp{,6}`、`/proc/net/unix`
 //!
-//! 仅显示 LISTEN , 过滤掉 ESTABLISHED / TIME_WAIT 
-
+//! 仅显示 LISTEN , 过滤掉 ESTABLISHED / TIME_WAIT
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

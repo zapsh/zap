@@ -40,7 +40,7 @@
             :title="t('dashboardCpanel.refresh')"
             @click="refreshNow()"
           />
-          <el-button type="primary" :icon="Plus" @click="goCustomers()">
+          <el-button v-if="customersEntry" type="primary" :icon="Plus" @click="goCustomers()">
             {{ t('dashboardReseller.manageCustomers') }}
           </el-button>
         </div>
@@ -259,7 +259,13 @@
       <template #header>
         <div class="card-header">
           <span>{{ t('dashboardReseller.customerOverview') }}</span>
-          <el-button link type="primary" :icon="ArrowRight" @click="goCustomers()">
+          <el-button
+            v-if="customersEntry"
+            link
+            type="primary"
+            :icon="ArrowRight"
+            @click="goCustomers()"
+          >
             {{ t('dashboardCpanel.viewAll') }}
           </el-button>
         </div>
@@ -273,10 +279,17 @@
         <el-table-column :label="t('dashboardReseller.colUser')" min-width="160">
           <template #default="{ row }">
             <div class="cell-user">
-              <!-- 点名字进客户管理页并按用户名筛好，比只有表头一个出口顺手 -->
-              <el-link type="primary" :underline="false" @click="goCustomers(row.username)">
+              <!-- 点名字进客户管理页并按用户名筛好，比只有表头一个出口顺手；
+                   功能关掉后进不去，就只留个名字 -->
+              <el-link
+                v-if="customersEntry"
+                type="primary"
+                :underline="false"
+                @click="goCustomers(row.username)"
+              >
                 <span class="cell-name">{{ row.nickname || row.username }}</span>
               </el-link>
+              <span v-else class="cell-name">{{ row.nickname || row.username }}</span>
               <span class="muted">@{{ row.username }}</span>
             </div>
           </template>
@@ -319,6 +332,7 @@ import { Icon, Plus, ArrowRight, Refresh } from '@/icons'
 import { formatBytes } from '@/utils/fmt'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useUserStore } from '@/stores/user'
+import { usePermissionStore } from '@/stores/permission'
 import { useUserStatus } from '@/utils/userStatus'
 import {
   getSystemInfo,
@@ -332,6 +346,7 @@ import { getUserInfo } from '@/api/user'
 const { t } = useI18n()
 const { meta: statusMeta } = useUserStatus()
 const router = useRouter()
+const permissionStore = usePermissionStore()
 const userStore = useUserStore()
 
 // ── 数据来源就绪状态 ───────────────────────────────────────
@@ -463,6 +478,15 @@ const customerEmptyText = computed(() =>
     : t('dashboardReseller.customerEmpty'),
 )
 
+/**
+ * 「客户管理」功能关掉后这条路由压根没注册（菜单是动态路由的唯一来源），点进去只有 404。
+ * 首页面板按角色选，reseller 用户又读不到开关状态（那个接口只给管理员），于是拿菜单树自查：
+ * 判据与侧栏同源，不会出现「侧栏已经没了、首页还在给入口」。
+ */
+const customersEntry = computed(() =>
+  permissionStore.menus.some((m) => m.name === 'reseller-users'),
+)
+
 // reseller 的客户管理路由（父路由重定向到 /reseller/users/index）
 function goCustomers(username?: string) {
   router.push(username ? { path: '/reseller/users', query: { username } } : '/reseller/users')
@@ -568,11 +592,12 @@ const BACKUP_STALE_DAYS = 7
  *
  * 链接只放 reseller 真能进的路径：`/ssl-tls` 的 `meta.roles` 是 `admin,user`，
  * 所以「客户证书过期」这条先不上——数字统计里含客户证书，点进去却是 404 更糟。
+ * 「客户额度用满」同理要过 customersEntry：管理员把客户管理功能关掉后那条路由也不在了。
  */
 const alerts = computed(() => {
   const list: Array<{ text: string; path: string; icon: string; color: string }> = []
   const c = counts.value
-  if (capHint.value && capReached.value) {
+  if (customersEntry.value && capHint.value && capReached.value) {
     list.push({
       text: t('dashboardReseller.customerCapReached'),
       path: '/reseller/users',

@@ -983,9 +983,10 @@ export default {
     autoHint: '未手动设置过，当前按「是否已纳管节点」自动判定；拨动一次开关即固定为该档位。',
     whatItCovers: '关闭后具体影响什么',
     scopeMenus: '侧栏不再出现相关菜单，动态路由也不注册——直接敲地址会落到 404，而不是一个空白页。',
-    scopeHome: '首页去掉对应的统计卡与快捷入口，不再为它们发请求。',
-    scopeJobs: '相关后台任务停止轮转，不再产生没人看的事件和站内信。',
-    scopeApi: '服务端同时拒绝对应接口，避免残留的会话（如节点视图上下文）绕过界面继续操作。',
+    scopeClusterExtra:
+      '「集群」还会一并停掉每 15s 的节点采集与每分钟的告警巡检，并在服务端拒绝集群接口。',
+    scopeResellerExtra:
+      '「客户管理」不额外拒绝接口：/system/user/* 与「个人中心 → 团队成员」共用，按开关拒了会连带打断成员子账号管理。',
     scopeNote: '开关只改可见性与运行，配置、历史数据、授权关系都原样保留。',
     cluster: '集群',
     clusterDesc:
@@ -993,10 +994,21 @@ export default {
     clusterNodes: '当前已纳管 {n} 个节点',
     clusterTurnOffConfirm:
       '关闭后将立即停止对这 {n} 个节点的采集与告警巡检，侧栏「集群」入口同时消失。节点配置与历史监控数据都会保留，重新打开即恢复。',
-    clusterTurnOff: '仍然关闭',
+    // 两个开关的「仍然关闭」按钮文案共用，故不带功能名
+    turnOffStill: '仍然关闭',
     clusterOn: '集群功能已开启',
     clusterOff: '集群功能已关闭',
-    loadFailed: '读取功能状态失败，下面的开关已禁用——先修复面板与后端的连接再试。',
+    reseller: '客户管理（多租户）',
+    resellerDesc:
+      '侧栏「客户管理」整组：客户列表、套餐、通知模板、群发通知、账号能力。只有一个人管自己的站就用不上，关掉它。注意「系统设置 → 用户与角色」是另一个入口，不受这个开关影响。',
+    resellerAutoHint:
+      '未手动设置过，当前按「是否已有客户账号」自动判定；拨动一次开关即固定为该档位。',
+    resellerTenants: '当前有 {n} 个客户 / 经销商账号',
+    resellerTurnOffConfirm:
+      '关闭后侧栏「客户管理」整组入口消失，这 {n} 个账号暂时没有管理入口。账号、套餐与授权关系都会保留，重新打开即恢复。',
+    resellerOn: '客户管理功能已开启',
+    resellerOff: '客户管理功能已关闭',
+    loadFailed: '读取功能状态失败，对应的开关已禁用——先修复面板与后端的连接再试。',
     retry: '重试',
     saveFailed: '保存失败',
   },
@@ -4631,7 +4643,7 @@ export default {
     /** 解析记录管理相关文案 */
     dnsRecordsTip:
       '在此管理 DNS 服务商账号下的解析记录（A/CNAME/MX/TXT 等）；与证书申请共用同一套凭据，改动即时生效，请谨慎操作。',
-    dnsRecordsNoProvider: '去添加 DNS 服务商',
+    dnsRecordsNoProvider: '添加 DNS 服务商',
     dnsRecordsPickProvider: '请先在上方选择 DNS 服务商',
     dnsRecordsDomains: '域名',
     dnsRecordsNoDomain: '该账号下暂无域名',
@@ -4656,7 +4668,6 @@ export default {
     dnsRecordsDeleted: '解析记录已删除',
     dnsRecordsDelete: '删除解析记录',
     dnsRecordsDeleteConfirm: '确认删除记录 {name}（{type}）？该操作会影响线上解析。',
-    dnsRecordsManageHint: '请到「DNS 服务商」页面添加支持解析管理的凭据（Cloudflare / DNSPod）',
     /** Staging（测试）环境开关：正式签发前先跑通流程，避免撞上 LE 的失败重试限流 */
     leStaging: '测试环境',
     leStagingHint:
@@ -4709,8 +4720,6 @@ export default {
     leOrdersBtn: '进行中的申请',
     leOrdersEmpty: '当前没有进行中的申请',
     leOrdersTitle: '进行中的证书申请',
-    leOrdersAlert:
-      '申请过程由后台订单驱动：您可以关闭本页面，稍后再回来查看进度；DNS 手动验证的订单会一直等您添加解析。',
     leChallenge: '验证方式',
     leTrack: '继续跟踪',
     leCancelOrder: '取消申请',
