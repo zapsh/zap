@@ -63,7 +63,11 @@
           <div class="conn-info">
             <span class="conn-name" :title="conn.name">{{ conn.name }}</span>
             <span class="conn-host" :title="`${conn.username}@${conn.host}:${conn.port}`">
-              <i class="status-dot" :class="conn.status === 0 ? 'off' : 'on'" />
+              <i
+                class="status-dot"
+                :class="conn.status === 0 ? 'off' : 'on'"
+                :title="conn.status === 0 ? t('terminal.disabledConn') : ''"
+              />
               <!-- 地址单独成块：.conn-host 是 flex 容器，省略号只加得在它自己的文本 span 上 -->
               <span class="conn-addr">{{ conn.username }}@{{ conn.host }}:{{ conn.port }}</span>
               <!-- 该连接已有会话标签：一眼看出哪条正开着，不用横向翻标签栏 -->
@@ -95,16 +99,13 @@
           <!-- 行内操作：hover 才出现，避免常驻按钮挤压/遮挡连接信息 -->
           <div class="conn-actions" @click.stop>
             <!-- 禁用态按钮自身不响应 hover，提示得挂在外层 span 才看得见 -->
-            <span
-              class="btn-tip"
-              :title="isReadOnly ? t('terminal.demoTip') : t('terminal.connect')"
-            >
+            <span class="btn-tip" :title="connBlockTip(conn) || t('terminal.connect')">
               <el-button
                 class="row-btn"
                 :icon="Link"
                 size="small"
                 text
-                :disabled="isReadOnly"
+                :disabled="connBlocked(conn)"
                 :aria-label="t('terminal.connect')"
                 @click="openTerminal(conn)"
               />
@@ -131,7 +132,7 @@
                     v-if="conn.auth_type === 'key'"
                     :icon="Key"
                     command="pushKey"
-                    :disabled="isReadOnly || (isLoopbackHost(conn.host) && !isAdmin)"
+                    :disabled="connBlocked(conn) || (isLoopbackHost(conn.host) && !isAdmin)"
                   >
                     {{
                       isLoopbackHost(conn.host) ? t('terminal.localPush') : t('terminal.pushToHost')
@@ -140,15 +141,15 @@
                   <el-dropdown-item
                     :icon="Monitor"
                     command="test"
-                    :disabled="isReadOnly"
-                    :title="demoTipIf"
+                    :disabled="connBlocked(conn)"
+                    :title="connBlockTip(conn)"
                   >
                     {{ t('terminal.testConn') }}
                   </el-dropdown-item>
                   <el-dropdown-item
                     command="sftp"
-                    :disabled="isReadOnly"
-                    :title="demoTipIf"
+                    :disabled="connBlocked(conn)"
+                    :title="connBlockTip(conn)"
                   >
                     {{ t('terminal.sftp') }}
                   </el-dropdown-item>
@@ -172,7 +173,18 @@
           v-if="connections.length === 0"
           :description="t('terminal.emptyConn')"
           :image-size="60"
-        />
+        >
+          <!-- 空状态直接给新建入口，不用再去右上角找那个加号 -->
+          <el-button
+            type="primary"
+            size="small"
+            :icon="Plus"
+            :disabled="isReadOnly"
+            @click="startCreate"
+          >
+            {{ t('common.add') }}
+          </el-button>
+        </el-empty>
         <div v-else-if="filteredConnections.length === 0" class="search-empty">
           <el-icon><Search /></el-icon>
           <span>{{ t('terminal.noMatch') }}</span>
@@ -205,11 +217,12 @@
             <span class="rec-switch-label">{{ t('terminal.recSwitch') }}</span>
           </span>
         </el-tooltip>
-        <div class="tabs-bar">
+        <div class="tabs-bar" ref="tabsBarRef" :title="t('terminal.tabShortcutTip')">
           <div
             v-for="tab in tabs"
             :key="tab.id"
             class="tab-item"
+            :data-tab-id="tab.id"
             :class="{ active: activeTabId === tab.id }"
             :title="
               tab.name +
@@ -221,6 +234,7 @@
             "
             @click="switchTab(tab.id)"
             @auxclick="onTabAuxClick($event, tab.id)"
+            @contextmenu.prevent="openTabMenu($event, tab.id)"
           >
             <i class="tab-dot" :class="tab.status"></i>
             <span class="tab-label">{{ tab.name }}</span>
@@ -229,7 +243,65 @@
             </span>
           </div>
         </div>
+        <!-- 显示设置入口：字号/回滚行数/字体栈原先写死在代码里，这里给个面板并记住选择 -->
+        <el-popover placement="bottom-end" :width="250" trigger="click">
+          <template #reference>
+            <el-button
+              class="term-settings-btn"
+              text
+              type="primary"
+              :icon="Setting"
+              :title="t('terminal.termSettings')"
+            />
+          </template>
+          <div class="term-settings">
+            <div class="ts-row">
+              <span class="ts-label">{{ t('terminal.termFontSize') }}</span>
+              <el-input-number
+                v-model="termFontSize"
+                size="small"
+                :min="FONT_SIZE_MIN"
+                :max="FONT_SIZE_MAX"
+                :step="1"
+              />
+            </div>
+            <div class="ts-row">
+              <span class="ts-label">{{ t('terminal.termScrollback') }}</span>
+              <el-select v-model="termScrollback" size="small" style="width: 110px">
+                <el-option v-for="n in SCROLLBACKS" :key="n" :value="n" :label="String(n)" />
+              </el-select>
+            </div>
+            <div class="ts-row">
+              <span class="ts-label">{{ t('terminal.termFontFamily') }}</span>
+              <el-select v-model="termFontId" size="small" style="width: 150px">
+                <el-option v-for="f in FONT_STACKS" :key="f.id" :value="f.id" :label="f.label" />
+              </el-select>
+            </div>
+            <div class="ts-hint">{{ t('terminal.termSettingsHint') }}</div>
+          </div>
+        </el-popover>
       </div>
+
+      <!-- 标签右键菜单：关闭其他/关闭全部批量收起没有别的入口，用 Teleport 挂到 body，
+           免得被 .terminal-main 的 overflow 裁掉 -->
+      <Teleport to="body">
+        <div
+          v-if="tabMenu"
+          class="tab-menu"
+          :style="{ left: tabMenu.x + 'px', top: tabMenu.y + 'px' }"
+        >
+          <div v-if="tabMenuReconnectable" class="tab-menu-item" @click="reconnectFromMenu">
+            {{ t('terminal.reconnect') }}
+          </div>
+          <div class="tab-menu-item" @click="closeFromMenu('one')">{{ t('common.close') }}</div>
+          <div class="tab-menu-item" @click="closeFromMenu('others')">
+            {{ t('terminal.tabCloseOthers') }}
+          </div>
+          <div class="tab-menu-item danger" @click="closeFromMenu('all')">
+            {{ t('terminal.tabCloseAll') }}
+          </div>
+        </div>
+      </Teleport>
 
       <!-- 当前标签页断开时给个原地重连入口，不用再回侧栏翻那条连接 -->
       <div v-if="activeDisconnectedTab" class="session-banner">
@@ -616,7 +688,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, onActivated, nextTick, computed } from 'vue'
+import {
+  ref,
+  watch,
+  onMounted,
+  onBeforeUnmount,
+  onActivated,
+  onDeactivated,
+  nextTick,
+  computed,
+} from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Plus,
@@ -630,6 +711,7 @@ import {
   Close,
   Play,
   Warning,
+  Setting,
 } from '@/icons'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -656,6 +738,19 @@ import { getToken } from '@/utils/auth'
 import { wsUrl } from '@/utils/base'
 import { useUserStore } from '@/stores/user'
 import { attachClipboardShortcuts } from '@/utils/termClipboard'
+import {
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  FONT_STACKS,
+  SCROLLBACKS,
+  fontStack,
+  loadFontId,
+  loadFontSize,
+  loadScrollback,
+  saveFontId,
+  saveFontSize,
+  saveScrollback,
+} from '@/utils/termSettings'
 import { useI18n } from 'vue-i18n'
 import SftpPanel from './SftpPanel.vue'
 import RecordingPanel from './RecordingPanel.vue'
@@ -668,6 +763,21 @@ const isReadOnly = computed(() => userStore.roles.includes('demo'))
 const isAdmin = computed(() => userStore.roles.includes('admin'))
 /** 入口被置灰时挂上的原因文案；非只读态为空串，不干扰原生 title */
 const demoTipIf = computed(() => (isReadOnly.value ? t('terminal.demoTip') : ''))
+
+/**
+ * 这条连接当前能不能发起会话：只读账号不行，被禁用的连接也不行。
+ * 禁用的连接原先只是变灰，双击照样会打到后端再被拒，前端拦掉顺手说明原因。
+ */
+function connBlocked(conn: SshConnection) {
+  return isReadOnly.value || conn.status === 0
+}
+
+/** 置灰原因，供 title 用；没被拦时返回空串，让调用方回落正常文案 */
+function connBlockTip(conn: SshConnection) {
+  if (isReadOnly.value) return t('terminal.demoTip')
+  if (conn.status === 0) return t('terminal.disabledConn')
+  return ''
+}
 
 const connections = ref<SshConnection[]>([])
 const sshKeys = ref<{ name: string; scope: 'user' }[]>([])
@@ -683,8 +793,14 @@ const filteredConnections = computed(() => {
   )
 })
 
-// 侧栏拖拽宽度（px）
-const sidebarWidth = ref(300)
+// 侧栏拖拽宽度（px）：拖完记住，下次进来不用重新调
+const SIDEBAR_MIN = 230
+const SIDEBAR_MAX = 520
+const SIDEBAR_W_KEY = 'zap_terminal_sidebar_w'
+function clampSidebarWidth(w: number) {
+  return Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(w)))
+}
+const sidebarWidth = ref(clampSidebarWidth(Number(localStorage.getItem(SIDEBAR_W_KEY)) || 300))
 let dragStart: { x: number; w: number } | null = null
 function startSidebarResize(e: MouseEvent) {
   dragStart = { x: e.clientX, w: sidebarWidth.value }
@@ -693,13 +809,14 @@ function startSidebarResize(e: MouseEvent) {
 }
 function onSidebarResize(e: MouseEvent) {
   if (!dragStart) return
-  const w = dragStart.w + (e.clientX - dragStart.x)
-  sidebarWidth.value = Math.min(520, Math.max(230, w))
+  sidebarWidth.value = clampSidebarWidth(dragStart.w + (e.clientX - dragStart.x))
 }
 function endSidebarResize() {
   dragStart = null
   window.removeEventListener('mousemove', onSidebarResize)
   window.removeEventListener('mouseup', endSidebarResize)
+  // 只在松手时落盘，拖动过程中别一路写 localStorage
+  localStorage.setItem(SIDEBAR_W_KEY, String(sidebarWidth.value))
 }
 
 // 连接项头像（首字母 + 按 id 分配渐变色）
@@ -720,6 +837,44 @@ const showRecords = ref(false)
 const recordConnId = ref<number | null>(null)
 /** 是否录制会话（存本地偏好，随 WebSocket 建连参数一起下发） */
 const recordEnabled = ref(localStorage.getItem('zap_terminal_record') !== '0')
+
+/** 终端显示设置（字号 / 回滚行数 / 字体栈），存本地偏好 */
+const termFontSize = ref(loadFontSize())
+const termScrollback = ref(loadScrollback())
+const termFontId = ref(loadFontId())
+const termFontFamily = computed(() => fontStack(termFontId.value))
+
+/**
+ * 设置改动即时套到所有已开终端：xterm 的 fontSize/fontFamily 会自行重排，
+ * scrollback 变化内部按新上限裁缓冲区，都不需要重连。
+ */
+function applyTermSettings() {
+  for (const tb of tabs.value) {
+    if (!tb.term) continue
+    tb.term.options.fontSize = termFontSize.value
+    tb.term.options.fontFamily = termFontFamily.value
+    tb.term.options.scrollback = termScrollback.value
+  }
+  // 字号一变字符格子尺寸就变了，当前标签得重新算行列并同步给 pty
+  const active = tabs.value.find((tb) => tb.id === activeTabId.value)
+  if (active?.term) nextTick(() => fitTerminal(active))
+}
+
+watch([termFontSize, termScrollback, termFontId], () => {
+  // el-input-number 允许清空或手输越界值，xterm 收到非数字会直接抛，先夹回合法区间再落盘
+  const raw = Number(termFontSize.value)
+  const size =
+    Number.isFinite(raw) && raw > 0
+      ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(raw)))
+      : loadFontSize()
+  if (size !== termFontSize.value) termFontSize.value = size
+  const sb = SCROLLBACKS.includes(termScrollback.value) ? termScrollback.value : loadScrollback()
+  if (sb !== termScrollback.value) termScrollback.value = sb
+  saveFontSize(size)
+  saveScrollback(sb)
+  saveFontId(termFontId.value)
+  applyTermSettings()
+})
 const editingConn = ref<SshConnection | null>(null)
 const saving = ref(false)
 const testing = ref(false)
@@ -1320,6 +1475,10 @@ async function openTerminal(conn: SshConnection) {
     ElMessage.warning(t('terminal.demoTip'))
     return
   }
+  if (conn.status === 0) {
+    ElMessage.warning(t('terminal.disabledConn'))
+    return
+  }
   // 已存在该连接的标签页
   const existing = tabs.value.find((t) => t.connId === conn.id)
   if (existing) {
@@ -1376,8 +1535,10 @@ async function openTerminal(conn: SshConnection) {
   const term = new Terminal({
     cursorBlink: true,
     cursorStyle: 'bar',
-    fontSize: 14,
-    fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+    fontSize: termFontSize.value,
+    fontFamily: termFontFamily.value,
+    // xterm 默认只留 1000 行，SSH 里翻两屏历史就没了，按用户偏好来
+    scrollback: termScrollback.value,
     theme: {
       background: '#1e1e1e',
       foreground: '#d4d4d4',
@@ -1552,6 +1713,130 @@ function switchTab(tabId: string) {
   }
 }
 
+// ── 标签栏交互：滚入可视区 / 快捷键 / 右键菜单 ──────────────────
+
+const tabsBarRef = ref<HTMLElement | null>(null)
+
+/** 切到已经滚出可视区的标签时把它带回来，否则切过去看不见落在哪个标签上 */
+watch(activeTabId, (id) => {
+  if (!id) return
+  nextTick(() => {
+    tabsBarRef.value
+      ?.querySelector<HTMLElement>(`[data-tab-id="${id}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+})
+
+function cycleTab(step: number) {
+  const n = tabs.value.length
+  if (n < 2) return
+  const cur = tabs.value.findIndex((tb) => tb.id === activeTabId.value)
+  switchTab(tabs.value[((((cur < 0 ? 0 : cur) + step) % n) + n) % n].id)
+}
+
+/**
+ * Ctrl+Alt+←/→ 循环切标签，Ctrl+Alt+1-9 跳第 N 个。
+ * 没用 Ctrl+Tab / Alt+数字：那两组 Chrome 自己占着（切浏览器标签），页面拦不住。
+ */
+function onTabsKeydown(e: KeyboardEvent) {
+  if (!e.ctrlKey || !e.altKey || e.metaKey || tabs.value.length === 0) return
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    e.preventDefault()
+    cycleTab(e.code === 'ArrowRight' ? 1 : -1)
+    return
+  }
+  const digit = /^Digit([1-9])$/.exec(e.code)
+  if (digit) {
+    const tab = tabs.value[Number(digit[1]) - 1]
+    if (tab) {
+      e.preventDefault()
+      switchTab(tab.id)
+    }
+  }
+}
+
+const tabMenu = ref<{ x: number; y: number; tabId: string } | null>(null)
+
+/** 右键的那条已断开、且连接配置还在，才给重连项 */
+const tabMenuReconnectable = computed(() => {
+  const menu = tabMenu.value
+  if (!menu) return false
+  const tab = tabs.value.find((tb) => tb.id === menu.tabId)
+  if (!tab || tab.status !== 'disconnected') return false
+  return connections.value.some((c) => c.id === tab.connId)
+})
+
+function openTabMenu(e: MouseEvent, tabId: string) {
+  // 右键即选中，菜单里的「关闭其他」才知道以谁为准
+  activeTabId.value = tabId
+  const MENU_W = 150
+  const MENU_H = 150
+  tabMenu.value = {
+    x: Math.max(8, Math.min(e.clientX, window.innerWidth - MENU_W - 8)),
+    y: Math.max(8, Math.min(e.clientY, window.innerHeight - MENU_H - 8)),
+    tabId,
+  }
+  window.addEventListener('mousedown', dismissTabMenu)
+  window.addEventListener('keydown', onTabMenuKey)
+}
+
+function dismissTabMenu(e?: MouseEvent) {
+  // 菜单内的点击先放行：mousedown 就把菜单卸了，click 落不到条目上
+  if (e && (e.target as HTMLElement | null)?.closest?.('.tab-menu')) return
+  tabMenu.value = null
+  window.removeEventListener('mousedown', dismissTabMenu)
+  window.removeEventListener('keydown', onTabMenuKey)
+}
+
+function onTabMenuKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') dismissTabMenu()
+}
+
+/** 批量关闭只问一次；挨个走 requestCloseTab 会连着弹好几个确认框 */
+async function closeTabsBatch(ids: string[]) {
+  const live = ids.filter((id) => {
+    const tb = tabs.value.find((x) => x.id === id)
+    return tb?.ws && tb.ws.readyState !== WebSocket.CLOSED
+  })
+  if (live.length) {
+    try {
+      await ElMessageBox.confirm(
+        t('terminal.closeTabsConfirm', { n: live.length }),
+        t('common.tip'),
+        {
+          type: 'warning',
+          confirmButtonText: t('common.close'),
+          cancelButtonText: t('common.cancel'),
+        },
+      )
+    } catch {
+      return // 用户取消
+    }
+  }
+  for (const id of ids) closeTab(id)
+}
+
+async function closeFromMenu(kind: 'one' | 'others' | 'all') {
+  const target = tabMenu.value?.tabId
+  dismissTabMenu()
+  if (!target) return
+  const ids = tabs.value
+    .filter((tb) =>
+      kind === 'all' ? true : kind === 'others' ? tb.id !== target : tb.id === target,
+    )
+    .map((tb) => tb.id)
+  await closeTabsBatch(ids)
+}
+
+async function reconnectFromMenu() {
+  const target = tabMenu.value?.tabId
+  dismissTabMenu()
+  const tab = tabs.value.find((tb) => tb.id === target)
+  const conn = tab ? connections.value.find((c) => c.id === tab.connId) : null
+  // openTerminal 里「标签还在但会话已断开 → 复用标签重连」的分支正好接得住
+  if (conn) await openTerminal(conn)
+}
+
 /** 激活标签已断开 → 终端上方横幅给重连入口 */
 const activeDisconnectedTab = computed(() =>
   activeTab.value?.status === 'disconnected' ? activeTab.value : null,
@@ -1642,6 +1927,14 @@ onMounted(() => {
 onActivated(() => {
   const tab = tabs.value.find((t) => t.id === activeTabId.value)
   if (tab?.term) nextTick(() => fitTerminal(tab))
+  // 快捷键只在页面激活时挂：本页 keep-alive 常驻，挂 while mounted 会在别的页面也抢键
+  window.addEventListener('keydown', onTabsKeydown)
+})
+
+// 切走时摘掉，不然在其它页面按 Ctrl+Alt+→ 也会切终端标签
+onDeactivated(() => {
+  window.removeEventListener('keydown', onTabsKeydown)
+  dismissTabMenu()
 })
 
 onBeforeUnmount(() => {
@@ -1658,6 +1951,8 @@ onBeforeUnmount(() => {
     window.removeEventListener('mousemove', onSidebarResize)
     window.removeEventListener('mouseup', endSidebarResize)
   }
+  window.removeEventListener('keydown', onTabsKeydown)
+  dismissTabMenu()
 })
 </script>
 
@@ -1671,7 +1966,9 @@ export default { name: 'Terminal' }
 <style scoped>
 .terminal-page {
   display: flex;
-  height: calc(100vh - 84px - 20px);
+  /* 可用高度由布局下发（见 layout/index.vue 的 --app-content-height）；
+     脱离 Layout 单独渲染时回落到同一套算法，不再各写各的 100vh 减法 */
+  height: var(--app-content-height, calc(100vh - 120px));
   background: var(--el-bg-color);
   border-radius: 4px;
   overflow: hidden;
@@ -2183,6 +2480,67 @@ export default { name: 'Terminal' }
 .tab-close:hover {
   background: rgba(0, 0, 0, 0.08);
   color: var(--el-text-color-primary);
+}
+
+/* 标签右键菜单：Teleport 到 body，用 fixed 定位，不受父级 overflow 裁剪 */
+.tab-menu {
+  position: fixed;
+  z-index: 3000;
+  min-width: 150px;
+  padding: 4px;
+  font-size: 13px;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  box-shadow: var(--el-box-shadow-light);
+}
+
+.tab-menu-item {
+  padding: 6px 10px;
+  border-radius: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--el-text-color-primary);
+}
+
+.tab-menu-item:hover {
+  background: var(--el-fill-color-light);
+  color: var(--el-color-primary);
+}
+
+.tab-menu-item.danger:hover {
+  color: var(--el-color-danger);
+}
+
+/* 显示设置入口：贴在标签行最右，不参与横滚，也不占标签滚动区宽度 */
+.term-settings-btn {
+  align-self: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  margin: 0 6px;
+  padding: 0;
+  font-size: 16px;
+  border-radius: 6px;
+}
+
+.ts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ts-label {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.ts-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-placeholder);
 }
 
 /* 断开提示条：只占一行高，出现/消失改变容器高度，尺寸监听会自动重新 fit */

@@ -180,6 +180,10 @@ html.dark .sidebar-container {
   position: relative;
   overflow: hidden;
   background-color: var(--el-bg-color-page);
+  /* 需要铺满视口的页面（终端等）取这个可用高度，别各自再算一遍 100vh 减法：
+     顶栏 50 + 上下内边距 20 + 页脚 50。终端原先写的是 -84px-20px，页脚按 34 估的，
+     结果底部被裁掉一截、页面还能上下滚 16px。布局尺寸变了改这一处就够。 */
+  --app-content-height: calc(100vh - 120px);
 }
 
 /* 遮罩层 */

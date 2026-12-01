@@ -83,6 +83,7 @@ import { useUserStore } from '@/stores/user'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { deleteRecording, getRecording, getRecordings, type SessionRecording } from '@/api/terminal'
+import { fontStack, loadFontId, loadFontSize } from '@/utils/termSettings'
 
 const props = defineProps<{ connId?: number | null }>()
 
@@ -193,8 +194,9 @@ function initTerm(cols: number, rows: number) {
   term = new Terminal({
     cols,
     rows,
-    fontSize: 13,
-    fontFamily: 'Menlo, Consolas, "Courier New", monospace',
+    // 字体跟终端页的本地偏好走，回放和实时会话观感一致
+    fontSize: loadFontSize(),
+    fontFamily: fontStack(loadFontId()),
     disableStdin: true,
     convertEol: false,
     scrollback: 10000,
