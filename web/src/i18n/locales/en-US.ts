@@ -5370,6 +5370,7 @@ const enUS: Messages = {
     termFontSize: 'Font Size',
     termScrollback: 'Scrollback',
     termSettingsHint: 'Applies to open and new tabs immediately',
+    clearSearch: 'Clear search',
     placeholder: 'Double-click a connection on the left to start an SSH session',
     editConn: 'Edit Connection',
     addConn: 'Add Connection',

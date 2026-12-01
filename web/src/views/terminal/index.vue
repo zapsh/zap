@@ -188,6 +188,10 @@
         <div v-else-if="filteredConnections.length === 0" class="search-empty">
           <el-icon><Search /></el-icon>
           <span>{{ t('terminal.noMatch') }}</span>
+          <!-- 搜不到时给个一键清空，不然还得把光标挪回输入框删关键字 -->
+          <el-button link type="primary" size="small" @click="connKeyword = ''">
+            {{ t('terminal.clearSearch') }}
+          </el-button>
         </div>
       </div>
 

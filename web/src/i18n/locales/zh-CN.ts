@@ -5227,6 +5227,7 @@ export default {
     termFontSize: '字号',
     termScrollback: '回滚行数',
     termSettingsHint: '对已打开和新开的标签都即时生效',
+    clearSearch: '清空搜索条件',
     placeholder: '双击左侧连接开始 SSH 会话',
     editConn: '编辑连接',
     addConn: '添加连接',
