@@ -3626,6 +3626,10 @@ const enUS: Messages = {
     appstore: 'App Store',
     users: 'User Management',
     certs: 'SSL Certs',
+    // Sites card subtitle: auto-stopped sites (over quota / disabled) matter more than the bare total
+    sitesNone: 'No sites yet',
+    sitesStopped: '{n} site(s) stopped',
+    sitesAllRunning: 'All {n} running',
     // Cert card subtitle: admins need to know whether anything needs action, a bare total says nothing
     sslNone: 'No certs yet',
     sslExpired: '{n} expired',

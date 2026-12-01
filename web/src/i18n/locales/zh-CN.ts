@@ -3536,6 +3536,10 @@ export default {
     appstore: '应用商店',
     users: '用户管理',
     certs: 'SSL 证书',
+    // 站点卡副标题：站点被自动停（超配额 / 被禁用）比总数更该先看到
+    sitesNone: '还没有站点',
+    sitesStopped: '{n} 个站点已停止',
+    sitesAllRunning: '{n} 个全部在运行',
     // 证书卡副标题：管理员要的是「有没有要操心的证书」，光看总数没判断依据
     sslNone: '还没有证书',
     sslExpired: '{n} 张已过期',

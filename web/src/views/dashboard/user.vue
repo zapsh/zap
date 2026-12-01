@@ -59,8 +59,11 @@
             <Icon :icon="c.icon" />
           </el-icon>
           <div class="stat-meta">
-            <div class="stat-value">{{ c.value }}</div>
-            <div class="stat-title">{{ c.title }}</div>
+            <!-- 数字与标题挤到同一行：三行变两行，卡片更紧凑 -->
+            <div class="stat-head">
+              <span class="stat-value">{{ c.value }}</span>
+              <span class="stat-title">{{ c.title }}</span>
+            </div>
             <div class="stat-sub" :style="{ color: c.subColor }">{{ c.sub }}</div>
           </div>
         </div>
@@ -1026,6 +1029,15 @@ const updatedText = computed(() =>
 
 /* KPI 卡可点：给一点可点击反馈 */
 .stat-card {
+  /* 尺度分两档：窄屏卡片窄用小档，宽屏一行四张后整档放大，与管理员首页同一套 */
+  --stat-gap: 12px;
+  --stat-icon-box: 40px;
+  --stat-icon-size: 20px;
+  --stat-icon-radius: 8px;
+  --stat-value-size: 22px;
+  --stat-title-size: 13px;
+  --stat-sub-size: 12px;
+
   cursor: pointer;
   transition:
     transform 0.15s ease,
@@ -1035,33 +1047,66 @@ const updatedText = computed(() =>
   transform: translateY(-1px);
 }
 
+@media (min-width: 992px) {
+  .stat-card {
+    --stat-gap: 16px;
+    --stat-icon-box: 52px;
+    --stat-icon-size: 26px;
+    --stat-icon-radius: 10px;
+    --stat-value-size: 30px;
+    --stat-title-size: 14px;
+    --stat-sub-size: 13px;
+  }
+}
+
 .stat-body {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  /* 顶对齐而非居中：卡片被网格拉到同行最高那张，居中会让带副标题的卡把图标下推近 10px */
+  align-items: flex-start;
+  gap: var(--stat-gap);
 }
 
 .stat-icon {
-  font-size: 22px;
-  padding: 8px;
-  border-radius: 8px;
+  /* 底块尺寸只能写 width/height：el-icon 自带 1em 宽高，全局 border-box 下 padding 撑不开盒子，只会挤掉字形 */
+  width: var(--stat-icon-box);
+  height: var(--stat-icon-box);
+  margin: 0;
+  padding: 0;
+  font-size: var(--stat-icon-size);
+  border-radius: var(--stat-icon-radius);
+}
+
+/* meta 是 flex 子项，不给 min-width: 0 长文案会撑破卡片而不是省略号截断 */
+.stat-meta {
+  min-width: 0;
+}
+
+/* 数字与标题同一行、baseline 对齐：卡片由三行压成两行 */
+.stat-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .stat-value {
-  font-size: 22px;
+  font-size: var(--stat-value-size);
   font-weight: 600;
   line-height: 1.2;
 }
 
 .stat-title {
-  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--el-text-color-secondary);
+  font-size: var(--stat-title-size);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* 副行：数量之外的结论（运行中 / 即将到期 / 不限） */
 .stat-sub {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--stat-sub-size);
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;

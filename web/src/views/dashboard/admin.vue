@@ -41,8 +41,11 @@
               <Icon :icon="c.icon" />
             </el-icon>
             <div class="stat-meta">
-              <div class="stat-value">{{ c.value }}</div>
-              <div class="stat-title">{{ c.title }}</div>
+              <!-- 数字与标题挤到同一行：三行变两行，卡片不再被副标题撑高一档 -->
+              <div class="stat-head">
+                <span class="stat-value">{{ c.value }}</span>
+                <span class="stat-title">{{ c.title }}</span>
+              </div>
               <div v-if="c.sub" class="stat-sub" :style="{ color: c.subColor }">
                 {{ c.sub }}
               </div>
@@ -476,7 +479,7 @@ const navGroups = computed(() => {
     .filter((g) => g.entries.length > 0)
 })
 
-/** 概览卡：sub 是可选的一句结论，只有证书卡带（总数本身不说明有没有风险） */
+/** 概览卡：sub 是可选的一句结论，站点与证书卡带（光看总数判断不了有没有要处理的事） */
 interface OverviewCard {
   key: string
   title: string
@@ -495,6 +498,8 @@ const overviewCards = computed<OverviewCard[]>(() => {
   const num = (v: number) => (countsReady.value ? String(v) : '-')
   // 过期优先于即将到期：已经失效的证书比快要失效的更需要立刻看到
   const certBad = c.certs_expired > 0 || c.certs_expiring > 0
+  // 站点被自动停（超配额 / 被禁用）在管理员视角同样是第一眼的事，口径与用户 / 经销商首页一致
+  const sitesBad = countsReady.value && c.sites > 0 && c.sites_running < c.sites
   const certSub = !countsReady.value
     ? '-'
     : c.certs === 0
@@ -518,6 +523,14 @@ const overviewCards = computed<OverviewCard[]>(() => {
       key: 'sites',
       title: t('dashboardAdmin.sites'),
       value: num(c.sites),
+      sub: !countsReady.value
+        ? '-'
+        : c.sites === 0
+          ? t('dashboardAdmin.sitesNone')
+          : sitesBad
+            ? t('dashboardAdmin.sitesStopped', { n: c.sites - c.sites_running })
+            : t('dashboardAdmin.sitesAllRunning', { n: c.sites }),
+      subColor: sitesBad ? '#f56c6c' : 'var(--el-text-color-secondary)',
       icon: 'material-symbols:public',
       color: '#409eff',
       bg: '#ecf5ff',
@@ -963,11 +976,36 @@ onMounted(async () => {
 }
 
 .stat-card {
+  /*
+   * 尺度分两档：窄屏一行两张、卡片只有 180px 上下，用小档；
+   * 宽屏卡片摊到 300px 以上，22px 的图标和数字压不住那片空白，整档放大。
+   * 见下方 992px 覆盖——和 .kpis 换列数的断点保持同一个宽度。
+   */
+  --stat-gap: 12px;
+  --stat-icon-box: 40px;
+  --stat-icon-size: 20px;
+  --stat-icon-radius: 8px;
+  --stat-value-size: 22px;
+  --stat-title-size: 13px;
+  --stat-sub-size: 12px;
+
   cursor: pointer;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06) !important;
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease;
+}
+
+@media (min-width: 992px) {
+  .stat-card {
+    --stat-gap: 16px;
+    --stat-icon-box: 52px;
+    --stat-icon-size: 26px;
+    --stat-icon-radius: 10px;
+    --stat-value-size: 30px;
+    --stat-title-size: 14px;
+    --stat-sub-size: 13px;
+  }
 }
 
 .stat-card:hover {
@@ -981,32 +1019,57 @@ onMounted(async () => {
 
 .stat-body {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  /* 顶对齐而非居中：卡片被网格拉到同行最高那张，居中会让带副标题的卡把图标下推近 10px */
+  align-items: flex-start;
+  gap: var(--stat-gap);
 }
 
 .stat-icon {
-  font-size: 22px;
-  padding: 8px;
-  border-radius: 8px;
+  /*
+   * 底块尺寸只能写 width/height：el-icon 自带 width/height: 1em，全局又是 border-box，
+   * 用 padding 撑不开盒子，反而把字形从 1em 里挤掉（26px 盒子塞 11px padding，图标只剩 4px）。
+   * margin 归零是抵消 el-icon 默认的 0 6px，间距统一交给 --stat-gap。
+   */
+  width: var(--stat-icon-box);
+  height: var(--stat-icon-box);
+  margin: 0;
+  padding: 0;
+  font-size: var(--stat-icon-size);
+  border-radius: var(--stat-icon-radius);
+}
+
+/* meta 是 flex 子项，不给 min-width: 0 长文案会撑破卡片而不是省略号截断 */
+.stat-meta {
+  min-width: 0;
+}
+
+/* 数字与标题同一行、baseline 对齐：卡片由三行压成两行 */
+.stat-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .stat-value {
-  font-size: 22px;
+  font-size: var(--stat-value-size);
   font-weight: 600;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
 .stat-title {
-  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--el-text-color-secondary);
+  font-size: var(--stat-title-size);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* 卡片副标题：目前只有证书卡带一句风险结论，窄列下省略号收尾，不撑破卡片 */
 .stat-sub {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--stat-sub-size);
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
