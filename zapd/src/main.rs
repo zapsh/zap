@@ -55,6 +55,22 @@ const DEFAULT_LOG: &str = "zapd=info,tower_http=info";
 /// TLS ClientHello
 const PEEK_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 访问日志用的请求 span：只记 path，不带 query。
+///
+/// tower-http 默认的 span 字段是 `uri = %request.uri()`，即完整 URI（含 query）。
+/// 而 WebSocket 类接口的凭证就挂在 query 上——浏览器建 WS 不能自定义请求头，只能这么传
+/// （见 routers/access.rs 对 query token 的支持，以及 ssh_terminal / docker / local_terminal）。
+/// 默认日志级别 `tower_http=info` 下，长效 JWT 会随访问日志落到 stdout / 日志文件，
+/// 能读日志就等于拿到可复用的登录态。字段名沿用默认的 method/uri/version，日志格式不变。
+fn request_span<B>(req: &Request<B>) -> tracing::Span {
+    tracing::info_span!(
+        "request",
+        method = %req.method(),
+        uri = %req.uri().path(),
+        version = ?req.version(),
+    )
+}
+
 #[tokio::main]
 async fn main() {
     // rustls ring
@@ -184,7 +200,7 @@ async fn main() {
         form-action 'self'; \
         object-src 'none'";
     let app = Router::new().merge(routers::routers()).layer((
-        TraceLayer::new_for_http(),
+        TraceLayer::new_for_http().make_span_with(request_span),
         // `TimeoutLayer::new` 已废弃，`with_status_code` 是它的等价写法（超时返回 408）
         TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(1800)),
         CompressionLayer::new(),
