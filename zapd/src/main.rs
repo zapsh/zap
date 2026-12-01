@@ -44,24 +44,18 @@ struct Cli {
     admin_password: Option<String>,
 }
 
-/// Default Log Level（ENV `RUST_LOG` Override）：
-/// - debug ：tower_http、axum rejection
-/// - release ：info+
+/// 默认日志级别，可被 `RUST_LOG` 覆盖；debug 构建额外打开 tower_http 与 axum rejection
 #[cfg(debug_assertions)]
 const DEFAULT_LOG: &str = "zapd=debug,tower_http=debug,axum::rejection=trace";
 #[cfg(not(debug_assertions))]
 const DEFAULT_LOG: &str = "zapd=info,tower_http=info";
 
-/// TLS ClientHello
+/// 首字节探测（区分 TLS 与明文）的等待上限
 const PEEK_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 访问日志用的请求 span：只记 path，不带 query。
-///
-/// tower-http 默认的 span 字段是 `uri = %request.uri()`，即完整 URI（含 query）。
-/// 而 WebSocket 类接口的凭证就挂在 query 上——浏览器建 WS 不能自定义请求头，只能这么传
-/// （见 routers/access.rs 对 query token 的支持，以及 ssh_terminal / docker / local_terminal）。
-/// 默认日志级别 `tower_http=info` 下，长效 JWT 会随访问日志落到 stdout / 日志文件，
-/// 能读日志就等于拿到可复用的登录态。字段名沿用默认的 method/uri/version，日志格式不变。
+/// 访问日志的请求 span：字段同 tower-http 默认，但 uri 只记 path。
+/// WS 类接口的 token 挂在 query 上（浏览器建 WS 带不了自定义头），
+/// 按默认记完整 URI 等于把长效 JWT 写进日志。
 fn request_span<B>(req: &Request<B>) -> tracing::Span {
     tracing::info_span!(
         "request",
@@ -73,7 +67,7 @@ fn request_span<B>(req: &Request<B>) -> tracing::Span {
 
 #[tokio::main]
 async fn main() {
-    // rustls ring
+    // 必须早于任何 rustls 用法（原因见 create_tls_acceptor）
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let cli = Cli::parse();
@@ -106,7 +100,6 @@ async fn main() {
             cfg.server.port,
         )
     };
-    // server.url_prefix
     let url_prefix = config::url_prefix();
 
     // `zapd --init-admin <用户> [--admin-password <密码>]`：建库 + 写初始管理员后退出，
@@ -141,10 +134,9 @@ async fn main() {
     info!("listening on https://{}:{}", primary_ip, web_port);
     info!("Zap server listening on https://{}/{}.", bind, url_prefix);
 
-    // `zapd --init-admin` , init admin account if not exist, admin / 123456
+    // 兜底：一个 admin 都没有时补一个（默认 admin/123456）；--init-admin 走上面提前退出的分支
     db::init_db::ensure_initial_admin().await;
-    // 会话版本号全量入内存：否则老库里已「下线过所有设备」的用户会被当成 0，
-    // 签发出立刻失效的 token（见 zap::session）
+    // 会话版本号全量入内存，否则老库里已下线过设备的用户被当成 0，签出的 token 立刻失效
     zap::session::load_all().await;
 
     // 日志目录命名自检：历史 {name}-{id} → {id}-{name}（含目录 rename 与 vhost 重同步）
@@ -183,12 +175,8 @@ async fn main() {
     // SSL 证书自动续期：扫描临近到期的 ACME 证书 → 自动续签 → 部署到站点 → 通知结果
     zap::cert_renew::start();
 
-    // 全局请求超时：文件上传/下载、云存储与本地互传都属于「一口气传完」的长任务，
-    // 10 秒会误杀（响应还没生成就被判超时）。这里放宽到 30 分钟只做兜底，
-    // 具体服务的连接/读取超时交给各自客户端（zapexec、opendal/reqwest）。
-    // 全局安全响应头：防点击劫持 / MIME 嗅探 / 传输降级 / XSS 注入。
-    // CSP 此处保留 `unsafe-inline`/`unsafe-eval` 以兼容 Vue SPA 的内联脚本与部分
-    // 运行时库；要更严格需先对前端做内联脚本审计（改用 nonce），否则会搞崩面板。
+    // 安全响应头：防点击劫持 / MIME 嗅探 / 传输降级 / XSS。CSP 留着 unsafe-inline 与
+    // unsafe-eval 是兼容 Vue SPA 内联脚本的代价，收紧前得先审计前端改走 nonce。
     const SECURITY_CSP: &str = "default-src 'self'; \
         script-src 'self' 'unsafe-inline' 'unsafe-eval'; \
         style-src 'self' 'unsafe-inline'; \
@@ -201,7 +189,9 @@ async fn main() {
         object-src 'none'";
     let app = Router::new().merge(routers::routers()).layer((
         TraceLayer::new_for_http().make_span_with(request_span),
-        // `TimeoutLayer::new` 已废弃，`with_status_code` 是它的等价写法（超时返回 408）
+        // 全局超时只做兜底，给到 30 分钟：上传下载、云存储与节点互传都是长任务，秒级会误杀，
+        // 细粒度超时交给各自客户端（zapexec、opendal/reqwest）。
+        // TimeoutLayer::new 已废弃，with_status_code 是等价写法（超时返回 408）
         TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(1800)),
         CompressionLayer::new(),
         SetResponseHeaderLayer::overriding(
@@ -235,7 +225,7 @@ async fn main() {
             }
         };
 
-        // SO_LINGER
+        // set_linger 被 tokio 标记废弃（SO_LINGER 会让线程在 drop 时阻塞），故显式 allow
         #[allow(deprecated)]
         stream.set_linger(Some(Duration::from_secs(30))).ok();
 
@@ -253,8 +243,7 @@ async fn serve_connection(
     acceptor: Arc<TlsAcceptor>,
     app: Router,
 ) {
-    // A TLS ClientHello always starts with byte 0x16.
-    // Peek one byte to tell HTTPS from plain HTTP on the same port.
+    // TLS ClientHello 首字节恒为 0x16：peek 一个字节即可在同一端口上区分 HTTPS 与明文 HTTP
     let mut buf = [0; 1];
     let n = match tokio::time::timeout(PEEK_TIMEOUT, stream.peek(&mut buf)).await {
         Ok(Ok(n)) => n,
@@ -307,10 +296,8 @@ async fn serve_tls_connection(
     }
 }
 
-/// Serve a plain HTTP connection: redirect every request to HTTPS (301),
-/// preserving the host, path and query string. Uses hyper's standard HTTP/1.1
-/// parser instead of manual parsing, so oversized headers and odd requests
-/// are handled correctly.
+/// Serve a plain HTTP connection: 301 everything to HTTPS, keeping host, path and query.
+/// Parsed by hyper rather than by hand, so oversized headers and odd requests behave correctly.
 async fn serve_plain_http(
     stream: tokio::net::TcpStream,
     _client_addr: std::net::SocketAddr,
@@ -356,13 +343,10 @@ async fn serve_plain_http(
 }
 
 /// Build a rustls TLS acceptor from the PEM cert/key files.
-///
-/// ALPN 通告 h2 + http/1.1：浏览器/客户端协商 h2 时使用 HTTP/2，
-/// 否则回落到 HTTP/1.1（与 hyper_util auto 的前言探测配合）。
+/// ALPN 通告 h2 + http/1.1，协商不上就回落 1.1（配合 hyper_util auto 的前言探测）。
 fn create_tls_acceptor(cert: &str, key: &str) -> Arc<TlsAcceptor> {
-    // rustls 要求显式选定进程级加密后端：统一使用 ring（纯 Rust 侧依赖，
-    // 避免 aws-lc-rs 的 C 工具链）。依赖树里若同时引入了 aws-lc-rs，
-    // 不显式安装会在构造 ServerConfig 时 panic。install_default 重复调用无害。
+    // 显式装 ring（纯 Rust，省掉 aws-lc-rs 的 C 工具链）：依赖树里同时有 aws-lc-rs 时，
+    // 不选定后端会在构造 ServerConfig 时 panic。重复 install_default 无害。
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let certs = load_certs(cert).expect("failed to load TLS certificate chain");
