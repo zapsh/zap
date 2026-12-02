@@ -1874,7 +1874,7 @@ fn store_check_inner() -> Result<String, String> {
         .map(|d| format!("，摘要 {}", &d[..12.min(d.len())]))
         .unwrap_or_default();
     Ok(format!(
-        "发现新版本: {} → {}（通道 {}{digest}）",
+        "发现新版本: {} → {}(通道 {}{digest})",
         cur.ref_name, target.ref_name, target.channel
     ))
 }

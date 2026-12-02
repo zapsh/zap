@@ -81,7 +81,7 @@
           </el-upload>
         </el-form-item>
         <el-form-item :label="t('appstore.storeUploadRef')">
-          <el-input v-model="uploadForm.ref" placeholder="v1.2.3" maxlength="64" />
+          <el-input v-model="uploadForm.ref" placeholder="v1.2.3（可留空）" maxlength="64" />
         </el-form-item>
         <el-form-item :label="t('appstore.storeUploadDigest')">
           <el-input v-model="uploadForm.digest" placeholder="sha256（可留空）" maxlength="64" />
