@@ -730,9 +730,6 @@ pub fn read_store() -> StoreState {
 }
 
 /// 写商店状态：flock 互斥 + 临时文件 rename 原子落盘。
-///
-/// 裸 `fs::write` 在并发下会留下半截 yaml（zapd 与 zapexec 都可能读它），
-/// 读方一旦吃到半截内容就把商店渲染成空的。
 fn write_store(state: &StoreState) -> Result<(), String> {
     let dir = appstore_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -740,6 +737,8 @@ fn write_store(state: &StoreState) -> Result<(), String> {
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
+        // 纯锁文件：内容从不读取，无需截断
+        .truncate(false)
         .open(&lock_path)
         .map_err(|e| format!("打开商店锁失败: {e}"))?;
     // 排他锁：同步与上传可能并发触发，状态文件与 official/ 必须成对换入
@@ -1809,11 +1808,10 @@ fn install_store_tree(archive: &Path, expect: Option<&str>) -> Result<(String, u
     let result = (|| -> Result<(String, usize), String> {
         let pkgs = validate_store_tree(&raw)?;
         let digest = zap_proto::catalog::store_digest(&raw)?;
-        if let Some(expect) = expect {
-            if digest != expect {
+        if let Some(expect) = expect
+            && digest != expect {
                 return Err(format!("内容摘要不符: 期望 {expect} 实际 {digest}"));
             }
-        }
         normalize_tree(&raw)?;
         swap_official(&raw)?;
         Ok((digest, pkgs))
@@ -1976,11 +1974,10 @@ pub async fn store_check(run_id: String) -> Response {
 
 /// 同步商店源（后台执行）。
 pub async fn store_sync(force_ref: Option<String>, run_id: String) -> Response {
-    if let Some(r) = &force_ref {
-        if !valid_ref(r) {
+    if let Some(r) = &force_ref
+        && !valid_ref(r) {
             return Response::err(-1, format!("ref 非法: {r}"));
         }
-    }
     let title = match &force_ref {
         Some(r) => format!("同步商店源: {r}"),
         None => "同步商店源".into(),
@@ -3595,9 +3592,9 @@ mod tests {
             raw.extend_from_slice(&h);
             raw.extend_from_slice(data);
             let pad = (512 - data.len() % 512) % 512;
-            raw.extend(std::iter::repeat(0u8).take(pad));
+            raw.extend(std::iter::repeat_n(0u8, pad));
         }
-        raw.extend(std::iter::repeat(0u8).take(1024)); // 结束块
+        raw.extend(std::iter::repeat_n(0u8, 1024)); // 结束块
         let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         enc.write_all(&raw).unwrap();
         enc.finish().unwrap()

@@ -1598,7 +1598,7 @@ mod tests {
 
         // 2) 明确 --insecure 才允许按摘要安装
         sync(
-            &unsigned.to_str().unwrap().to_string(),
+            unsigned.to_str().unwrap(),
             "unit",
             &dest,
             None,
@@ -1617,7 +1617,7 @@ mod tests {
         raw[0] ^= 0x01;
         fs::write(&victim, &raw).unwrap();
         let err = sync(
-            &cat.to_str().unwrap().to_string(),
+            cat.to_str().unwrap(),
             "unit",
             &dest,
             None,
