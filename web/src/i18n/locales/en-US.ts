@@ -5827,6 +5827,7 @@ const enUS: Messages = {
     appRunning: 'Running',
     appStopped: 'Stopped',
     appDown: 'Crashed',
+    appStateStatic: 'Static files',
     appRemoveConfirm:
       'Delete app "{name}"? The process is stopped and its unit removed (project files stay)',
     appActionDone: 'Action submitted',
@@ -5837,6 +5838,7 @@ const enUS: Messages = {
     stepRuntime: 'Runtime',
     stepCode: 'Code',
     stepRun: 'Run',
+    stepBuild: 'Build',
     stepAccess: 'Review',
     wizardPrev: 'Previous',
     wizardNext: 'Next',
@@ -5866,7 +5868,9 @@ const enUS: Messages = {
     appAutoPort: 'Assign automatically',
     appPortEnv: 'The port is injected as the PORT env var — read it from your app',
     appEnvVars: 'Environment variables',
-    appEnvVarsHint: 'One KEY=VALUE per line',
+    appEnvVarsHint: 'One KEY=VALUE per line; visible to the build command and the running process',
+    appEnvVarsStaticHint:
+      'One KEY=VALUE per line; a static site has no process, so these only affect the build command',
     appDeployOk: 'App {name} deployed',
     appDeployFailed: 'Deployment failed',
     appDeployStarted: 'Deploy task submitted — watch progress in the log window',

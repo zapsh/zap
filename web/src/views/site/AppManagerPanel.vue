@@ -70,7 +70,11 @@
       </el-table-column>
       <el-table-column :label="t('site.appColState')" width="120" align="center">
         <template #default="{ row }">
-          <span class="dot" :class="row.active ? 'dot-green' : 'dot-gray'" />
+          <span
+            v-if="!isStaticApp(row)"
+            class="dot"
+            :class="row.active ? 'dot-green' : 'dot-gray'"
+          />
           {{ stateLabel(row) }}
         </template>
       </el-table-column>
@@ -83,15 +87,18 @@
       </el-table-column>
       <el-table-column :label="t('common.operation')" width="260" fixed="right">
         <template #default="{ row }">
-          <el-button link type="success" :disabled="row.active" @click="act(row, 'start')">
-            {{ t('site.appStart') }}
-          </el-button>
-          <el-button link type="warning" :disabled="!row.active" @click="act(row, 'stop')">
-            {{ t('site.appStop') }}
-          </el-button>
-          <el-button link type="primary" @click="act(row, 'restart')">
-            {{ t('site.appRestart') }}
-          </el-button>
+          <!-- 静态站点没有服务可启停，只留「重新部署」（重新构建产物并换目录） -->
+          <template v-if="!isStaticApp(row)">
+            <el-button link type="success" :disabled="row.active" @click="act(row, 'start')">
+              {{ t('site.appStart') }}
+            </el-button>
+            <el-button link type="warning" :disabled="!row.active" @click="act(row, 'stop')">
+              {{ t('site.appStop') }}
+            </el-button>
+            <el-button link type="primary" @click="act(row, 'restart')">
+              {{ t('site.appRestart') }}
+            </el-button>
+          </template>
           <el-button link type="primary" @click="updateRow(row)">
             {{ t('site.appRedeploy') }}
           </el-button>
@@ -134,7 +141,7 @@ import { http } from '@/utils/request'
 import { getAppRuntimes, gitUpdateSiteApp, listAllApps, removeSiteApp, siteAppAction } from '@/api/site'
 import type { AllAppItem } from '@/api/site'
 import AppDeployWizard from './AppDeployWizard.vue'
-import { appTypeLabel } from '@/utils/appTypeMeta'
+import { appTypeLabel, appTypeMeta } from '@/utils/appTypeMeta'
 import AppStoreLogDrawer from '@/components/AppStoreLogDrawer.vue'
 
 const { t } = useI18n()
@@ -189,7 +196,13 @@ function mountLabel(r: AllAppItem) {
   return r.mount_path
 }
 
+/** 静态站点只产出文件、由 nginx 直接发，没有 systemd 单元也就没有「运行中」这回事 */
+function isStaticApp(r: AllAppItem) {
+  return appTypeMeta(r.app_type).isStatic
+}
+
 function stateLabel(r: AllAppItem) {
+  if (isStaticApp(r)) return t('site.appStateStatic')
   if (r.active) return t('site.appRunning')
   if (r.running) return t('site.appDown')
   return t('site.appStopped')

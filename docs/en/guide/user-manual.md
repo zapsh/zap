@@ -95,8 +95,9 @@ Key points:
 
 ## Application deployment (Application Manager)
 
-Entry point: **Sites → Applications**. It hosts a long-running process (from a Git repository or a directory
-inside the site) as a systemd service and reverse-proxies it under the site's domain.
+Entry point: **Sites → Applications**. It hosts what lives in a Git repository or a directory inside the
+site: Python / Node.js / Generic run as a systemd service reverse-proxied under the site's domain, while a
+static site is only built — Nginx serves the artifact directory, no process is involved.
 Supported types: **Python / Node.js / Static site / Generic**.
 
 ### General flow
@@ -108,6 +109,24 @@ Supported types: **Python / Node.js / Static site / Generic**.
 3. Fill in the **start command / entry point**: how the process is launched at runtime.
 4. The application must listen on the **`PORT` environment variable**: the panel allocates a port, injects
    `PORT=xxxx`, and Nginx reverse-proxies to `127.0.0.1:PORT`.
+
+### Static sites: no process, so no start/stop and no autostart
+
+Plain HTML, or a site that is **built once into static files** (VitePress / Vite / Hugo …) should choose
+"Static site". The fundamental difference from the other three types: **Nginx serves the artifact files, the
+panel manages no process at all**. That is why the wizard hides the fields that would be meaningless —
+port, start command, autostart — and the application list offers no start / stop / restart either; the state
+column reads "Static files", and updating content goes through "Redeploy" (rebuild, then swap the directory).
+
+A static site only needs two pieces of information:
+
+| Field          | Purpose                                                                 |
+| -------------- | ----------------------------------------------------------------------- |
+| Build command  | Produces the static files, e.g. `npm run build`, `docs:build`; empty for plain HTML |
+| Output dir     | Directory used as the site's web_root after the build; if empty, the panel looks for `dist` / `build` / `public` / `_site` / `out` |
+
+"Environment variables" apply at **build time only** for a static site (`VITE_*`, `NODE_ENV`, `BASE_URL`
+and friends), because there is no running process to read them later.
 
 ### Installing dependencies
 
@@ -136,6 +155,9 @@ installed) → `uv.lock` (`uv sync`) → `pyproject.toml` (`uv pip install -r py
   `pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements-prod.txt`.
 - Like the build command, it runs as the **site user** in the working directory, with the common toolchain
   directories already merged into `PATH`.
+- The **environment variables** from the form are injected into both the deps command and the build command
+  (private-registry tokens, `NODE_ENV` and other install/build-time values); a long-running process also sees
+  them at runtime. Platform-owned names such as `HOME` / `PATH` are ignored.
 
 ### Compiled apps (Go / Rust / Java etc.): choose "Generic"
 

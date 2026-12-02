@@ -184,9 +184,12 @@
           :rows="5"
           placeholder="DEBUG=false&#10;DATABASE_URL=sqlite:///app.db"
         />
-        <div class="wz-tip">{{ t('site.appEnvVarsHint') }}</div>
+        <div class="wz-tip">
+          {{ meta.isStatic ? t('site.appEnvVarsStaticHint') : t('site.appEnvVarsHint') }}
+        </div>
       </el-form-item>
-      <el-form-item :label="t('site.appAutostart')">
+      <!-- 静态站点没有常驻进程（产物由 nginx 直接发文件），自启开关无从谈起 -->
+      <el-form-item v-if="!meta.isStatic" :label="t('site.appAutostart')">
         <el-switch v-model="form.autostart" />
       </el-form-item>
     </el-form>
@@ -221,7 +224,7 @@
             {{ meta.isStatic ? t('site.appMountStaticAt') : t('site.appMountAt') }}
           </span>
         </el-descriptions-item>
-        <el-descriptions-item :label="t('site.appPort')">
+        <el-descriptions-item v-if="!meta.isStatic" :label="t('site.appPort')">
           {{ form.auto_port ? t('site.appAutoPort') : form.port || '-' }}
         </el-descriptions-item>
         <el-descriptions-item v-if="form.deps_cmd.trim()" :label="t('site.appDepsCmd')">
@@ -421,7 +424,8 @@ function versionLabel(v: string) {
 const stepTitles = computed(() => [
   t('site.stepRuntime'),
   t('site.stepCode'),
-  t('site.stepRun'),
+  // 静态型这一步没有「运行」可言：只有构建命令和产物目录
+  meta.value.isStatic ? t('site.stepBuild') : t('site.stepRun'),
   t('site.stepAccess'),
 ])
 
@@ -543,10 +547,12 @@ async function submit() {
       // 带个旧入口进去，用户只填了启动命令也会看到一条莫名其妙的相对路径生效
       entry: meta.value.needsEntry ? form.value.entry.trim() : '',
       command: form.value.command.trim(),
-      port: form.value.auto_port ? 0 : form.value.port,
-      auto_port: form.value.auto_port,
+      // 静态型没有反代目标，端口纯属占位：别让它在套餐端口段里白占一个空闲端口
+      port: meta.value.isStatic || form.value.auto_port ? 0 : form.value.port,
+      auto_port: !meta.value.isStatic && form.value.auto_port,
       env: form.value.env,
-      autostart: form.value.autostart,
+      // 静态型不起 systemd 服务，存成自启只会让列表里的状态看着像坏了
+      autostart: meta.value.isStatic ? false : form.value.autostart,
       // 填了自定义依赖命令就等于要装依赖：别让「开关没拨」把用户写的命令静默吞掉。
       // 类型切换后的残留值也别带过去：通用型不装依赖，构建命令已经覆盖了这件事
       install_deps: meta.value.hasDeps && (form.value.install_deps || !!form.value.deps_cmd.trim()),

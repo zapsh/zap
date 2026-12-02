@@ -258,6 +258,29 @@ fn unit_path(site_id: i64, name: &str) -> PathBuf {
 
 // 以站点用户身份执行命令
 
+/// 解析表单「环境变量」（每行 `KEY=VALUE`，空行与 `#` 开头视为注释）。
+/// 只收合法变量名，值原样保留；平台自己占用的几个名字忽略——一行 `HOME=` 会把
+/// 切身份和 uv 找解释器全带偏，`ZAP_RUN_*` 是命令传递通道，更不能被覆盖。
+fn env_pairs(env: &str) -> Vec<(String, String)> {
+    env.lines()
+        .filter_map(|line| {
+            let t = line.trim();
+            if t.is_empty() || t.starts_with('#') {
+                return None;
+            }
+            let (k, v) = t.split_once('=')?;
+            let k = k.trim();
+            let valid = !k.is_empty()
+                && k.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !valid || matches!(k, "HOME" | "PATH" | "ZAP_RUN_USER" | "ZAP_RUN_CMD") {
+                return None;
+            }
+            Some((k.to_string(), v.to_string()))
+        })
+        .collect()
+}
+
 /// 以 `user` 身份在 `workdir` 下执行一条 shell。root 端只负责切身份，不留 shell 注入面
 /// （命令通过环境变量传递，不做字符串拼接）。
 fn run_as(user: &str, workdir: &Path, cmd: &str) -> Result<(bool, String), String> {
@@ -368,6 +391,7 @@ fn run_as_stream(
     workdir: &Path,
     cmd: &str,
     pid_path: &str,
+    env: &str,
 ) -> Result<bool, String> {
     let bash = if Path::new("/bin/bash").exists() {
         "/bin/bash"
@@ -391,6 +415,11 @@ fn run_as_stream(
         .env("HOME", format!("/home/{user}"))
         .env("UV_PYTHON_INSTALL_DIR", UV_PYTHON_INSTALL_DIR)
         .current_dir(workdir);
+    // 表单里的环境变量也带进依赖安装与构建命令：静态站点不起进程，env 只有在这一步
+    // 才有意义（VitePress / vite 构建期读 VITE_*、NODE_ENV）。
+    for (k, v) in env_pairs(env) {
+        c.env(k, v);
+    }
     // 自立进程组（setsid）：取消时 `kill(-pid)` 才能精准只杀本步的子树，
     // 不会误伤 zapexec 主进程或其它并发任务。
     unsafe {
@@ -652,9 +681,10 @@ fn run_deps_cmd(
     workdir: &Path,
     pid_path: &str,
     cmd: &str,
+    env: &str,
 ) -> Result<(), String> {
     log_line(task_log, &format!("开始安装依赖（{cmd}）…\n"));
-    if !run_as_stream(task_log, owner, workdir, cmd, pid_path)? {
+    if !run_as_stream(task_log, owner, workdir, cmd, pid_path, env)? {
         if deploy_canceled(task_log) {
             return Err(DEPLOY_CANCELED.to_string());
         }
@@ -675,6 +705,8 @@ struct PrepareDepsArgs<'a> {
     deps_cmd: &'a str,
     entry: &'a str,
     pid_path: &'a str,
+    /// 表单「环境变量」原文，透传给依赖安装命令
+    env: &'a str,
 }
 
 fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
@@ -689,6 +721,7 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
         deps_cmd,
         entry,
         pid_path,
+        env,
     } = a;
     let mut log = String::new();
     // 写了自定义依赖命令就等于要装依赖：别让「开关没拨」把用户的输入静默吞掉
@@ -725,7 +758,7 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
                         (format!("{py} -m venv .venv"), format!("{py} -m venv"))
                     }
                 };
-                if !run_as_stream(task_log, owner, workdir, &cmd, pid_path)? {
+                if !run_as_stream(task_log, owner, workdir, &cmd, pid_path, env)? {
                     if deploy_canceled(task_log) {
                         return Err(DEPLOY_CANCELED.to_string());
                     }
@@ -736,7 +769,7 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
             if install {
                 if custom {
                     let cmd = custom_deps_cmd(deps_cmd, owner);
-                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd, env)?;
                     log.push_str("依赖安装完成（自定义依赖命令）\n");
                 } else if req.exists() {
                     // 装依赖：uv pip > .venv/bin/pip > ensurepip 兜底。
@@ -764,7 +797,7 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
                             ".venv/bin/pip install -r requirements.txt".to_string()
                         }
                     };
-                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd, env)?;
                     log.push_str(if uv.is_some() {
                         "依赖安装完成（uv pip install -r requirements.txt）\n"
                     } else {
@@ -774,7 +807,7 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
                 {
                     // uv 项目：认 uv.lock，装进项目内的 .venv
                     let cmd = format!("{uv} sync");
-                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd, env)?;
                     log.push_str("依赖安装完成（uv sync，依据 uv.lock）\n");
                 } else if let Some(uv) = uv
                     .as_deref()
@@ -786,7 +819,7 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
                         "VIRTUAL_ENV={} {uv} pip install -r pyproject.toml",
                         venv.to_string_lossy()
                     );
-                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                    run_deps_cmd(task_log, owner, workdir, pid_path, &cmd, env)?;
                     log.push_str("依赖安装完成（uv pip install -r pyproject.toml）\n");
                 } else {
                     log.push_str(
@@ -847,7 +880,7 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
             if !note.is_empty() {
                 log.push_str(&format!("{note}\n"));
             }
-            run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+            run_deps_cmd(task_log, owner, workdir, pid_path, &cmd, env)?;
             log.push_str("依赖安装完成\n");
         }
         "generic" => {
@@ -856,7 +889,7 @@ fn prepare_deps(a: PrepareDepsArgs) -> Result<String, String> {
             // 只是多一处会猜错的代码。例外：用户明确写了自定义依赖命令，那就照办。
             if custom {
                 let cmd = custom_deps_cmd(deps_cmd, owner);
-                run_deps_cmd(task_log, owner, workdir, pid_path, &cmd)?;
+                run_deps_cmd(task_log, owner, workdir, pid_path, &cmd, env)?;
                 log.push_str("依赖安装完成（自定义依赖命令）\n");
             }
             return Ok(log);
@@ -1175,6 +1208,7 @@ fn git_clone(a: GitCloneArgs) -> Result<(PathBuf, String), String> {
             dest,
             "git fetch --progress --all --tags",
             pid_path,
+            "",
         )?;
         let target = if !branch.is_empty() {
             format!("origin/{branch}")
@@ -1188,6 +1222,7 @@ fn git_clone(a: GitCloneArgs) -> Result<(PathBuf, String), String> {
             dest,
             &format!("git reset --hard {target}"),
             pid_path,
+            "",
         )?
     } else {
         let mut cmd = String::from("git clone --progress");
@@ -1198,7 +1233,7 @@ fn git_clone(a: GitCloneArgs) -> Result<(PathBuf, String), String> {
             cmd.push_str(&format!(" --branch {branch}"));
         }
         cmd.push_str(&format!(" {repo_url} ."));
-        run_as_stream(log, owner, dest, &cmd, pid_path)?
+        run_as_stream(log, owner, dest, &cmd, pid_path, "")?
     };
     if !ok {
         if deploy_canceled(log) {
@@ -1213,6 +1248,7 @@ fn git_clone(a: GitCloneArgs) -> Result<(PathBuf, String), String> {
             dest,
             &format!("git checkout {git_ref}"),
             pid_path,
+            "",
         )?
     {
         if deploy_canceled(log) {
@@ -1410,6 +1446,7 @@ pub async fn deploy(
                 deps_cmd: &deps_cmd,
                 entry: &entry,
                 pid_path: &pid_path,
+                env: &env,
             })?,
         );
 
@@ -1424,7 +1461,7 @@ pub async fn deploy(
             // 日志里只打用户写的那条命令，PATH 前缀是实现细节。
             let full = format!("{}{}", build_path_prefix(&owner_user), bc);
             log_line(&task_log, &format!("== 构建：{bc} =="));
-            if !run_as_stream(&task_log, &owner_user, &wd, &full, &pid_path)? {
+            if !run_as_stream(&task_log, &owner_user, &wd, &full, &pid_path, &env)? {
                 if deploy_canceled(&task_log) {
                     return Ok(Response::err(-130, DEPLOY_CANCELED));
                 }
@@ -1564,6 +1601,13 @@ pub async fn action(site_id: i64, name: &str, action: &str) -> Response {
         let unit = unit_name(site_id, &name);
         match action.as_str() {
             "start" | "stop" | "restart" | "enable" | "disable" | "mask" | "unmask" => {
+                // 静态站点压根没写 unit（只构建产物、由 nginx 发文件）：给一句人话，
+                // 而不是让 systemctl 的 "Unit xxx.service not found" 直接冒到前端
+                if !unit_path(site_id, &name).exists() {
+                    return Err(format!(
+                        "未找到服务单元 {unit}：静态站点没有常驻进程，无需启停；要更新内容请用「重新部署」"
+                    ));
+                }
                 let (ok, out) = systemctl(&[action.as_str(), &unit])?;
                 if !ok {
                     return Err(format!("{action} 失败：{out}"));
@@ -2058,5 +2102,34 @@ mod deps_tests {
         let cmd = custom_deps_cmd("  npx pnpm@latest install  ", "someuser");
         assert!(cmd.ends_with("npx pnpm@latest install"), "{cmd}");
         assert!(!cmd.ends_with(' '), "{cmd}");
+    }
+
+    #[test]
+    fn env_pairs_keeps_valid_names_and_drops_platform_owned_ones() {
+        let pairs = env_pairs(
+            "# 注释行\n\
+             \n  \n\
+             NODE_ENV=production\n\
+             VITE_API_BASE=https://api.example.com/v1\n\
+             DATABASE_URL=sqlite:///app.db\n\
+             HOME=/tmp\n\
+             PATH=/evil\n\
+             bad-key=1\n\
+             1ABC=2\n\
+             =novalue\n\
+             A=,\n",
+        );
+        assert_eq!(
+            pairs,
+            vec![
+                ("NODE_ENV".to_string(), "production".to_string()),
+                (
+                    "VITE_API_BASE".to_string(),
+                    "https://api.example.com/v1".to_string()
+                ),
+                ("DATABASE_URL".to_string(), "sqlite:///app.db".to_string()),
+                ("A".to_string(), ",".to_string()),
+            ]
+        );
     }
 }
