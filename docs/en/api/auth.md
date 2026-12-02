@@ -4,11 +4,11 @@ title: Authentication
 
 # Authentication
 
-> 登录 / 登出 / 修改密码 / 两步验证（TOTP）
+> Login / logout / change password / two-factor authentication (TOTP)
 
 ## POST `/auth/login`
 
-账号密码登录，成功后返回 JWT（含用户信息）
+Log in with a username and password; returns a JWT carrying the user profile on success
 
 ```bash
 curl -X POST "https://<host>/api/auth/login" \
@@ -23,13 +23,13 @@ curl -X POST "https://<host>/api/auth/login" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| username | string | Yes | 用户名 |
-| password | string | Yes | 密码 |
-| totp_code | string | No | 已开启 2FA 时必填的六位验证码 |
+| username | string | Yes | Username |
+| password | string | Yes | Password |
+| totp_code | string | No | Six-digit code, required once 2FA is enabled |
 
 ## GET `/auth/logout`
 
-退出登录
+Log out
 
 ```bash
 curl -X GET "https://<host>/api/auth/logout" \
@@ -38,7 +38,7 @@ curl -X GET "https://<host>/api/auth/logout" \
 
 ## POST `/auth/reflash_token`
 
-用现有 JWT 换取新的 JWT
+Exchange the current JWT for a new one
 
 ```bash
 curl -X POST "https://<host>/api/auth/reflash_token" \
@@ -47,7 +47,7 @@ curl -X POST "https://<host>/api/auth/reflash_token" \
 
 ## POST `/auth/change_password`
 
-修改当前账号密码
+Change the current account password
 
 ```bash
 curl -X POST "https://<host>/api/auth/change_password" \
@@ -61,12 +61,12 @@ curl -X POST "https://<host>/api/auth/change_password" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| old_password | string | Yes | 原密码 |
-| new_password | string | Yes | 新密码（长度至少 6 位） |
+| old_password | string | Yes | Current password |
+| new_password | string | Yes | New password (at least 6 characters) |
 
 ## GET `/auth/totp/setup`
 
-获取 TOTP 密钥、二维码 URI 与人工输入密钥
+Get the TOTP secret, the QR code URI and the manual-entry key
 
 ```bash
 curl -X GET "https://<host>/api/auth/totp/setup" \
@@ -75,7 +75,7 @@ curl -X GET "https://<host>/api/auth/totp/setup" \
 
 ## POST `/auth/totp/verify`
 
-校验验证码并开启两步验证
+Verify the code and enable two-factor authentication
 
 ```bash
 curl -X POST "https://<host>/api/auth/totp/verify" \
@@ -88,11 +88,11 @@ curl -X POST "https://<host>/api/auth/totp/verify" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| code | string | Yes | 认证器 App 上显示的六位验证码 |
+| code | string | Yes | Six-digit code shown in the authenticator app |
 
 ## POST `/auth/totp/disable`
 
-关闭两步验证
+Disable two-factor authentication
 
 ```bash
 curl -X POST "https://<host>/api/auth/totp/disable" \
@@ -101,7 +101,7 @@ curl -X POST "https://<host>/api/auth/totp/disable" \
 
 ## GET `/auth/totp/status`
 
-查询两步验证是否已开启
+Report whether two-factor authentication is enabled
 
 ```bash
 curl -X GET "https://<host>/api/auth/totp/status" \
@@ -110,7 +110,7 @@ curl -X GET "https://<host>/api/auth/totp/status" \
 
 ## GET `/user/info`
 
-当前登录用户资料
+Profile of the currently logged-in user
 
 ```bash
 curl -X GET "https://<host>/api/user/info" \

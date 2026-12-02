@@ -4,11 +4,11 @@ title: Menus
 
 # Menus
 
-> admin 专属；前端导航 / 路由由该数据动态生成
+> Admin only; the front-end navigation and routes are generated from this data
 
 ## GET `/system/menus/tree`
 
-菜单树（登录后用于渲染侧边栏）
+Menu tree (rendered into the sidebar after login)
 
 ```bash
 curl -X GET "https://<host>/api/system/menus/tree" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/system/menus/tree" \
 
 ## GET `/system/menus/list`
 
-菜单列表
+List menus
 
 ```bash
 curl -X GET "https://<host>/api/system/menus/list" \
@@ -26,7 +26,7 @@ curl -X GET "https://<host>/api/system/menus/list" \
 
 ## POST `/system/menus/add`
 
-新增菜单
+Create a menu
 
 ```bash
 curl -X POST "https://<host>/api/system/menus/add" \
@@ -35,7 +35,7 @@ curl -X POST "https://<host>/api/system/menus/add" \
 
 ## POST `/system/menus/update`
 
-修改菜单
+Update a menu
 
 ```bash
 curl -X POST "https://<host>/api/system/menus/update" \
@@ -44,7 +44,7 @@ curl -X POST "https://<host>/api/system/menus/update" \
 
 ## POST `/system/menus/delete`
 
-删除菜单
+Delete a menu
 
 ```bash
 curl -X POST "https://<host>/api/system/menus/delete" \
@@ -53,7 +53,7 @@ curl -X POST "https://<host>/api/system/menus/delete" \
 
 ## POST `/system/menus/status`
 
-启用 / 停用菜单
+Enable / disable a menu
 
 ```bash
 curl -X POST "https://<host>/api/system/menus/status" \

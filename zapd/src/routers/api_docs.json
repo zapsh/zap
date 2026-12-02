@@ -1,5 +1,6 @@
 {
   "title": "Zap 管理后台 API 文档",
+  "title_en": "ZAP Control Panel API Reference",
   "version": "0.1.1",
   "base_path": "/api",
   "auth_intro": [
@@ -9,172 +10,179 @@
     "统一响应结构：{\"code\": 0, \"message\": \"OK\", \"data\": ...}；code 非 0 表示失败，message 为错误说明。",
     "路径变量用 {name} 表示，调用时替换为实际值。"
   ],
+  "auth_intro_en": [
+    "Every business endpoint carries its credential in a request header: Authorization: Bearer <token>",
+    "Two kinds of credential are accepted: 1) the JWT from /api/auth/login (short-lived; log in again or call /api/auth/reflash_token once it expires); 2) a long-lived API token (created under \"Development → Manage API Tokens\", prefixed with zap_, optionally expiring and revocable at any time).",
+    "What a caller may reach depends on the role: admin has every permission; reseller manages its own customers; user manages its own resources; demo (read-only demo) may only browse with GET and every write returns 403.",
+    "Uniform response shape: {\"code\": 0, \"message\": \"OK\", \"data\": ...}; any code other than 0 means failure and message explains it.",
+    "Path variables are written {name} and must be replaced with real values when calling."
+  ],
   "groups": [
     {
       "name": "健康检查",
-      "description": "无需认证",
+      "description": "无需认证", "description_en": "No authentication required",
       "endpoints": [
-        { "method": "GET", "path": "/health", "summary": "服务健康检查，返回版本与时间戳" }
+        { "method": "GET", "path": "/health", "summary": "服务健康检查，返回版本与时间戳", "summary_en": "Health check; returns the version and a timestamp" }
       ]
     },
     {
       "name": "认证 Auth",
-      "description": "登录 / 登出 / 修改密码 / 两步验证（TOTP）",
+      "description": "登录 / 登出 / 修改密码 / 两步验证（TOTP）", "description_en": "Login / logout / change password / two-factor authentication (TOTP)",
       "endpoints": [
-        { "method": "POST", "path": "/auth/login", "summary": "账号密码登录，成功后返回 JWT（含用户信息）", "params": [
-          { "name": "username", "type": "string", "required": true, "desc": "用户名" },
-          { "name": "password", "type": "string", "required": true, "desc": "密码" },
-          { "name": "totp_code", "type": "string", "required": false, "desc": "已开启 2FA 时必填的六位验证码" }
+        { "method": "POST", "path": "/auth/login", "summary": "账号密码登录，成功后返回 JWT（含用户信息）", "summary_en": "Log in with a username and password; returns a JWT carrying the user profile on success", "params": [
+          { "name": "username", "type": "string", "required": true, "desc": "用户名", "desc_en": "Username" },
+          { "name": "password", "type": "string", "required": true, "desc": "密码", "desc_en": "Password" },
+          { "name": "totp_code", "type": "string", "required": false, "desc": "已开启 2FA 时必填的六位验证码", "desc_en": "Six-digit code, required once 2FA is enabled" }
         ] },
-        { "method": "GET", "path": "/auth/logout", "summary": "退出登录" },
-        { "method": "POST", "path": "/auth/reflash_token", "summary": "用现有 JWT 换取新的 JWT" },
-        { "method": "POST", "path": "/auth/change_password", "summary": "修改当前账号密码", "params": [
-          { "name": "old_password", "type": "string", "required": true, "desc": "原密码" },
-          { "name": "new_password", "type": "string", "required": true, "desc": "新密码（长度至少 6 位）" }
+        { "method": "GET", "path": "/auth/logout", "summary": "退出登录", "summary_en": "Log out" },
+        { "method": "POST", "path": "/auth/reflash_token", "summary": "用现有 JWT 换取新的 JWT", "summary_en": "Exchange the current JWT for a new one" },
+        { "method": "POST", "path": "/auth/change_password", "summary": "修改当前账号密码", "summary_en": "Change the current account password", "params": [
+          { "name": "old_password", "type": "string", "required": true, "desc": "原密码", "desc_en": "Current password" },
+          { "name": "new_password", "type": "string", "required": true, "desc": "新密码（长度至少 6 位）", "desc_en": "New password (at least 6 characters)" }
         ] },
-        { "method": "GET", "path": "/auth/totp/setup", "summary": "获取 TOTP 密钥、二维码 URI 与人工输入密钥" },
-        { "method": "POST", "path": "/auth/totp/verify", "summary": "校验验证码并开启两步验证", "params": [
-          { "name": "code", "type": "string", "required": true, "desc": "认证器 App 上显示的六位验证码" }
+        { "method": "GET", "path": "/auth/totp/setup", "summary": "获取 TOTP 密钥、二维码 URI 与人工输入密钥", "summary_en": "Get the TOTP secret, the QR code URI and the manual-entry key" },
+        { "method": "POST", "path": "/auth/totp/verify", "summary": "校验验证码并开启两步验证", "summary_en": "Verify the code and enable two-factor authentication", "params": [
+          { "name": "code", "type": "string", "required": true, "desc": "认证器 App 上显示的六位验证码", "desc_en": "Six-digit code shown in the authenticator app" }
         ] },
-        { "method": "POST", "path": "/auth/totp/disable", "summary": "关闭两步验证" },
-        { "method": "GET", "path": "/auth/totp/status", "summary": "查询两步验证是否已开启" },
-        { "method": "GET", "path": "/user/info", "summary": "当前登录用户资料" }
+        { "method": "POST", "path": "/auth/totp/disable", "summary": "关闭两步验证", "summary_en": "Disable two-factor authentication" },
+        { "method": "GET", "path": "/auth/totp/status", "summary": "查询两步验证是否已开启", "summary_en": "Report whether two-factor authentication is enabled" },
+        { "method": "GET", "path": "/user/info", "summary": "当前登录用户资料", "summary_en": "Profile of the currently logged-in user" }
       ]
     },
     {
       "name": "用户管理",
-      "description": "admin / reseller 创建与管理客户账号",
+      "description": "admin / reseller 创建与管理客户账号", "description_en": "Create and manage customer accounts (admin / reseller)",
       "endpoints": [
-        { "method": "GET", "path": "/system/user/list", "summary": "用户分页列表", "params": [
-          { "name": "page", "type": "int", "required": false, "desc": "页码，默认 1" },
-          { "name": "page_size", "type": "int", "required": false, "desc": "每页条数，默认 20" },
-          { "name": "keyword", "type": "string", "required": false, "desc": "按用户名 / 昵称模糊搜索" }
+        { "method": "GET", "path": "/system/user/list", "summary": "用户分页列表", "summary_en": "Paginated user list", "params": [
+          { "name": "page", "type": "int", "required": false, "desc": "页码，默认 1", "desc_en": "Page number, defaults to 1" },
+          { "name": "page_size", "type": "int", "required": false, "desc": "每页条数，默认 20", "desc_en": "Rows per page, defaults to 20" },
+          { "name": "keyword", "type": "string", "required": false, "desc": "按用户名 / 昵称模糊搜索", "desc_en": "Fuzzy search by username / nickname" }
         ] },
-        { "method": "POST", "path": "/system/user/add", "summary": "新增用户", "params": [
-          { "name": "username", "type": "string", "required": true, "desc": "用户名" },
-          { "name": "password", "type": "string", "required": true, "desc": "初始密码" },
-          { "name": "role", "type": "string", "required": true, "desc": "角色：admin / reseller / user" }
+        { "method": "POST", "path": "/system/user/add", "summary": "新增用户", "summary_en": "Create a user", "params": [
+          { "name": "username", "type": "string", "required": true, "desc": "用户名", "desc_en": "Username" },
+          { "name": "password", "type": "string", "required": true, "desc": "初始密码", "desc_en": "Initial password" },
+          { "name": "role", "type": "string", "required": true, "desc": "角色：admin / reseller / user", "desc_en": "Role: admin / reseller / user" }
         ] },
-        { "method": "POST", "path": "/system/user/update", "summary": "修改用户（昵称 / 状态 / 角色 / 重置密码等）" },
-        { "method": "POST", "path": "/system/user/delete", "summary": "删除用户" },
-        { "method": "GET", "path": "/system/user/resellers", "summary": "经销商账号列表（用于选择上级）" }
+        { "method": "POST", "path": "/system/user/update", "summary": "修改用户（昵称 / 状态 / 角色 / 重置密码等）", "summary_en": "Update a user (nickname / status / role / password reset, etc.)" },
+        { "method": "POST", "path": "/system/user/delete", "summary": "删除用户", "summary_en": "Delete a user" },
+        { "method": "GET", "path": "/system/user/resellers", "summary": "经销商账号列表（用于选择上级）", "summary_en": "List reseller accounts (used when picking a parent account)" }
       ]
     },
     {
       "name": "角色管理",
-      "description": "admin 专属",
+      "description": "admin 专属", "description_en": "Admin only",
       "endpoints": [
-        { "method": "GET", "path": "/system/role/list", "summary": "角色列表" },
-        { "method": "POST", "path": "/system/role/add", "summary": "新增角色" },
-        { "method": "POST", "path": "/system/role/update", "summary": "修改角色" },
-        { "method": "POST", "path": "/system/role/delete", "summary": "删除角色" },
-        { "method": "GET", "path": "/system/role/permissions", "summary": "查询角色已分配权限（菜单）" },
-        { "method": "POST", "path": "/system/role/permissions/set", "summary": "给角色分配权限（菜单 ID 列表）" }
+        { "method": "GET", "path": "/system/role/list", "summary": "角色列表", "summary_en": "List roles" },
+        { "method": "POST", "path": "/system/role/add", "summary": "新增角色", "summary_en": "Create a role" },
+        { "method": "POST", "path": "/system/role/update", "summary": "修改角色", "summary_en": "Update a role" },
+        { "method": "POST", "path": "/system/role/delete", "summary": "删除角色", "summary_en": "Delete a role" },
+        { "method": "GET", "path": "/system/role/permissions", "summary": "查询角色已分配权限（菜单）", "summary_en": "List the permissions (menus) granted to a role" },
+        { "method": "POST", "path": "/system/role/permissions/set", "summary": "给角色分配权限（菜单 ID 列表）", "summary_en": "Assign permissions to a role (list of menu IDs)" }
       ]
     },
     {
       "name": "菜单管理",
-      "description": "admin 专属；前端导航 / 路由由该数据动态生成",
+      "description": "admin 专属；前端导航 / 路由由该数据动态生成", "description_en": "Admin only; the front-end navigation and routes are generated from this data",
       "endpoints": [
-        { "method": "GET", "path": "/system/menus/tree", "summary": "菜单树（登录后用于渲染侧边栏）" },
-        { "method": "GET", "path": "/system/menus/list", "summary": "菜单列表" },
-        { "method": "POST", "path": "/system/menus/add", "summary": "新增菜单" },
-        { "method": "POST", "path": "/system/menus/update", "summary": "修改菜单" },
-        { "method": "POST", "path": "/system/menus/delete", "summary": "删除菜单" },
-        { "method": "POST", "path": "/system/menus/status", "summary": "启用 / 停用菜单" }
+        { "method": "GET", "path": "/system/menus/tree", "summary": "菜单树（登录后用于渲染侧边栏）", "summary_en": "Menu tree (rendered into the sidebar after login)" },
+        { "method": "GET", "path": "/system/menus/list", "summary": "菜单列表", "summary_en": "List menus" },
+        { "method": "POST", "path": "/system/menus/add", "summary": "新增菜单", "summary_en": "Create a menu" },
+        { "method": "POST", "path": "/system/menus/update", "summary": "修改菜单", "summary_en": "Update a menu" },
+        { "method": "POST", "path": "/system/menus/delete", "summary": "删除菜单", "summary_en": "Delete a menu" },
+        { "method": "POST", "path": "/system/menus/status", "summary": "启用 / 停用菜单", "summary_en": "Enable / disable a menu" }
       ]
     },
     {
       "name": "服务器时间 / 网络",
-      "description": "admin 专属",
+      "description": "admin 专属", "description_en": "Admin only",
       "endpoints": [
-        { "method": "GET", "path": "/system/config/time", "summary": "查询系统当前时间与时区" },
-        { "method": "POST", "path": "/system/config/time/sync", "summary": "NTP 时间同步" },
-        { "method": "POST", "path": "/system/config/time/timezone", "summary": "设置时区" },
-        { "method": "GET", "path": "/system/config/time/timezones", "summary": "可用时区列表" },
-        { "method": "GET", "path": "/system/config/network", "summary": "查询主机名 / DNS 配置" },
-        { "method": "POST", "path": "/system/config/network/hostname", "summary": "修改主机名" },
-        { "method": "POST", "path": "/system/config/network/resolver", "summary": "修改 DNS 解析器" }
+        { "method": "GET", "path": "/system/config/time", "summary": "查询系统当前时间与时区", "summary_en": "Read the system time and time zone" },
+        { "method": "POST", "path": "/system/config/time/sync", "summary": "NTP 时间同步", "summary_en": "Synchronise the clock via NTP" },
+        { "method": "POST", "path": "/system/config/time/timezone", "summary": "设置时区", "summary_en": "Set the time zone" },
+        { "method": "GET", "path": "/system/config/time/timezones", "summary": "可用时区列表", "summary_en": "List available time zones" },
+        { "method": "GET", "path": "/system/config/network", "summary": "查询主机名 / DNS 配置", "summary_en": "Read the hostname / DNS configuration" },
+        { "method": "POST", "path": "/system/config/network/hostname", "summary": "修改主机名", "summary_en": "Change the hostname" },
+        { "method": "POST", "path": "/system/config/network/resolver", "summary": "修改 DNS 解析器", "summary_en": "Change the DNS resolvers" }
       ]
     },
     {
       "name": "IP 池管理",
-      "description": "admin 专属；维护可分配 / 保留的 IP 资源",
+      "description": "admin 专属；维护可分配 / 保留的 IP 资源", "description_en": "Admin only; maintain assignable / reserved IP resources",
       "endpoints": [
-        { "method": "GET", "path": "/system/ip/list", "summary": "IP 池分页列表" },
-        { "method": "POST", "path": "/system/ip/add", "summary": "批量新增 IP（支持网段/范围展开）", "params": [
-          { "name": "addresses", "type": "string[]", "required": true, "desc": "IP 或 网段（如 1.1.1.0/24）" },
-          { "name": "remark", "type": "string", "required": false, "desc": "备注" }
+        { "method": "GET", "path": "/system/ip/list", "summary": "IP 池分页列表", "summary_en": "Paginated IP pool" },
+        { "method": "POST", "path": "/system/ip/add", "summary": "批量新增 IP（支持网段/范围展开）", "summary_en": "Add IPs in bulk (CIDR blocks and ranges are expanded)", "params": [
+          { "name": "addresses", "type": "string[]", "required": true, "desc": "IP 或 网段（如 1.1.1.0/24）", "desc_en": "An IP or a CIDR block (e.g. 1.1.1.0/24)" },
+          { "name": "remark", "type": "string", "required": false, "desc": "备注", "desc_en": "Remark" }
         ] },
-        { "method": "POST", "path": "/system/ip/delete", "summary": "删除 IP" },
-        { "method": "POST", "path": "/system/ip/update", "summary": "修改 IP（备注等）" },
-        { "method": "POST", "path": "/system/ip/batch-reserved", "summary": "批量设置保留 / 取消保留" }
+        { "method": "POST", "path": "/system/ip/delete", "summary": "删除 IP", "summary_en": "Delete an IP" },
+        { "method": "POST", "path": "/system/ip/update", "summary": "修改 IP（备注等）", "summary_en": "Update an IP (remark, etc.)" },
+        { "method": "POST", "path": "/system/ip/batch-reserved", "summary": "批量设置保留 / 取消保留", "summary_en": "Reserve / unreserve IPs in bulk" }
       ]
     },
     {
       "name": "系统服务与进程",
-      "description": "admin 专属",
+      "description": "admin 专属", "description_en": "Admin only",
       "endpoints": [
-        { "method": "GET", "path": "/system/config/services", "summary": "systemd 服务列表与状态" },
-        { "method": "POST", "path": "/system/config/services/action", "summary": "服务操作：start / stop / restart / enable / disable" },
-        { "method": "GET", "path": "/system/config/processes", "summary": "进程列表（含 CPU / 内存）" },
-        { "method": "POST", "path": "/system/config/processes/kill", "summary": "结束进程", "params": [
-          { "name": "pid", "type": "int", "required": true, "desc": "进程 PID" }
+        { "method": "GET", "path": "/system/config/services", "summary": "systemd 服务列表与状态", "summary_en": "List systemd services with their status" },
+        { "method": "POST", "path": "/system/config/services/action", "summary": "服务操作：start / stop / restart / enable / disable", "summary_en": "Service actions: start / stop / restart / enable / disable" },
+        { "method": "GET", "path": "/system/config/processes", "summary": "进程列表（含 CPU / 内存）", "summary_en": "List processes (with CPU / memory)" },
+        { "method": "POST", "path": "/system/config/processes/kill", "summary": "结束进程", "summary_en": "Kill a process", "params": [
+          { "name": "pid", "type": "int", "required": true, "desc": "进程 PID", "desc_en": "Process PID" }
         ] }
       ]
     },
     {
       "name": "SSH 服务与密钥",
-      "description": "admin 专属",
+      "description": "admin 专属", "description_en": "Admin only",
       "endpoints": [
-        { "method": "GET", "path": "/system/config/ssh/status", "summary": "SSH 服务状态与端口" },
-        { "method": "POST", "path": "/system/config/ssh/restart", "summary": "重启 SSH 服务" },
-        { "method": "POST", "path": "/system/config/ssh/install", "summary": "安装 / 配置 SSH（密钥登录等）" },
-        { "method": "GET", "path": "/system/config/ssh/install/log/{run_id}", "summary": "安装任务日志" },
-        { "method": "GET", "path": "/system/config/ssh/keys", "summary": "本机 SSH 密钥对列表" },
-        { "method": "GET", "path": "/system/config/ssh/keys/content", "summary": "查看密钥对公钥 / 私钥内容" },
-        { "method": "POST", "path": "/system/config/ssh/keys/generate", "summary": "生成新的密钥对" },
-        { "method": "POST", "path": "/system/config/ssh/keys/import", "summary": "导入密钥对" },
-        { "method": "POST", "path": "/system/config/ssh/keys/delete", "summary": "删除密钥对" },
-        { "method": "GET", "path": "/system/config/ssh/authorized_keys", "summary": "authorized_keys 授权列表" },
-        { "method": "POST", "path": "/system/config/ssh/authorize", "summary": "将公钥加入 authorized_keys" },
-        { "method": "POST", "path": "/system/config/ssh/deauthorize", "summary": "从 authorized_keys 移除公钥" }
+        { "method": "GET", "path": "/system/config/ssh/status", "summary": "SSH 服务状态与端口", "summary_en": "SSH service status and port" },
+        { "method": "POST", "path": "/system/config/ssh/restart", "summary": "重启 SSH 服务", "summary_en": "Restart the SSH service" },
+        { "method": "POST", "path": "/system/config/ssh/install", "summary": "安装 / 配置 SSH（密钥登录等）", "summary_en": "Install / configure SSH (key-based login, etc.)" },
+        { "method": "GET", "path": "/system/config/ssh/install/log/{run_id}", "summary": "安装任务日志", "summary_en": "Installation task log" },
+        { "method": "GET", "path": "/system/config/ssh/keys", "summary": "本机 SSH 密钥对列表", "summary_en": "List local SSH key pairs" },
+        { "method": "GET", "path": "/system/config/ssh/keys/content", "summary": "查看密钥对公钥 / 私钥内容", "summary_en": "Read a key pair's public / private key" },
+        { "method": "POST", "path": "/system/config/ssh/keys/generate", "summary": "生成新的密钥对", "summary_en": "Generate a new key pair" },
+        { "method": "POST", "path": "/system/config/ssh/keys/import", "summary": "导入密钥对", "summary_en": "Import a key pair" },
+        { "method": "POST", "path": "/system/config/ssh/keys/delete", "summary": "删除密钥对", "summary_en": "Delete a key pair" },
+        { "method": "GET", "path": "/system/config/ssh/authorized_keys", "summary": "authorized_keys 授权列表", "summary_en": "List authorized_keys entries" },
+        { "method": "POST", "path": "/system/config/ssh/authorize", "summary": "将公钥加入 authorized_keys", "summary_en": "Add a public key to authorized_keys" },
+        { "method": "POST", "path": "/system/config/ssh/deauthorize", "summary": "从 authorized_keys 移除公钥", "summary_en": "Remove a public key from authorized_keys" }
       ]
     },
     {
       "name": "SSH 终端（连接管理）",
-      "description": "保存的主机连接；页面内嵌 Web 终端",
+      "description": "保存的主机连接；页面内嵌 Web 终端", "description_en": "Saved host connections; the page embeds a web terminal",
       "endpoints": [
-        { "method": "GET", "path": "/terminal/connections", "summary": "已保存的连接列表" },
-        { "method": "GET", "path": "/terminal/connections/{id}", "summary": "连接详情" },
-        { "method": "POST", "path": "/terminal/connections/create", "summary": "新增连接（主机 / 端口 / 认证方式等）" },
-        { "method": "POST", "path": "/terminal/connections/{id}/update", "summary": "修改连接" },
-        { "method": "POST", "path": "/terminal/connections/{id}/delete", "summary": "删除连接" },
-        { "method": "GET", "path": "/terminal/connections/test", "summary": "测试连接连通性" },
-        { "method": "POST", "path": "/terminal/connections/{id}/push-key", "summary": "推送本机公钥到目标主机" },
-        { "method": "POST", "path": "/terminal/push-key", "summary": "按表单参数直推公钥（连接无需先保存）" },
-        { "method": "WS", "path": "/terminal/ws/{id}", "summary": "WebSocket 终端通道（使用 query 携带 JWT；record=0 可关闭会话录制）" },
-        { "method": "GET", "path": "/terminal/sftp/list", "summary": "SFTP 列目录（复用终端连接）" },
-        { "method": "GET", "path": "/terminal/sftp/download", "summary": "SFTP 下载文件（base64）" },
-        { "method": "POST", "path": "/terminal/sftp/upload", "summary": "SFTP 上传文件（base64）" },
-        { "method": "POST", "path": "/terminal/sftp/mkdir", "summary": "SFTP 新建目录" },
-        { "method": "POST", "path": "/terminal/sftp/remove", "summary": "SFTP 删除文件/目录" },
-        { "method": "POST", "path": "/terminal/sftp/rename", "summary": "SFTP 重命名/移动" },
-        { "method": "GET", "path": "/terminal/recordings", "summary": "会话录制列表（按用户隔离）" },
-        { "method": "GET", "path": "/terminal/recordings/{id}", "summary": "取回一条录制（asciinema cast 文本，供回放）" },
-        { "method": "POST", "path": "/terminal/recordings/{id}/delete", "summary": "删除一条会话录制" }
+        { "method": "GET", "path": "/terminal/connections", "summary": "已保存的连接列表", "summary_en": "List saved connections" },
+        { "method": "GET", "path": "/terminal/connections/{id}", "summary": "连接详情", "summary_en": "Connection details" },
+        { "method": "POST", "path": "/terminal/connections/create", "summary": "新增连接（主机 / 端口 / 认证方式等）", "summary_en": "Create a connection (host / port / authentication method, etc.)" },
+        { "method": "POST", "path": "/terminal/connections/{id}/update", "summary": "修改连接", "summary_en": "Update a connection" },
+        { "method": "POST", "path": "/terminal/connections/{id}/delete", "summary": "删除连接", "summary_en": "Delete a connection" },
+        { "method": "GET", "path": "/terminal/connections/test", "summary": "测试连接连通性", "summary_en": "Test connectivity" },
+        { "method": "POST", "path": "/terminal/connections/{id}/push-key", "summary": "推送本机公钥到目标主机", "summary_en": "Push the local public key to the target host" },
+        { "method": "POST", "path": "/terminal/push-key", "summary": "按表单参数直推公钥（连接无需先保存）", "summary_en": "Push a public key straight from the form (no saved connection needed)" },
+        { "method": "WS", "path": "/terminal/ws/{id}", "summary": "WebSocket 终端通道（使用 query 携带 JWT；record=0 可关闭会话录制）", "summary_en": "WebSocket terminal channel (the JWT travels in the query string; record=0 disables session recording)" },
+        { "method": "GET", "path": "/terminal/sftp/list", "summary": "SFTP 列目录（复用终端连接）", "summary_en": "List an SFTP directory (reuses the terminal connection)" },
+        { "method": "GET", "path": "/terminal/sftp/download", "summary": "SFTP 下载文件（base64）", "summary_en": "Download a file over SFTP (base64)" },
+        { "method": "POST", "path": "/terminal/sftp/upload", "summary": "SFTP 上传文件（base64）", "summary_en": "Upload a file over SFTP (base64)" },
+        { "method": "POST", "path": "/terminal/sftp/mkdir", "summary": "SFTP 新建目录", "summary_en": "Create an SFTP directory" },
+        { "method": "POST", "path": "/terminal/sftp/remove", "summary": "SFTP 删除文件/目录", "summary_en": "Delete a file / directory over SFTP" },
+        { "method": "POST", "path": "/terminal/sftp/rename", "summary": "SFTP 重命名/移动", "summary_en": "Rename / move over SFTP" },
+        { "method": "GET", "path": "/terminal/recordings", "summary": "会话录制列表（按用户隔离）", "summary_en": "List session recordings (isolated per user)" },
+        { "method": "GET", "path": "/terminal/recordings/{id}", "summary": "取回一条录制（asciinema cast 文本，供回放）", "summary_en": "Fetch one recording (asciinema cast text, for playback)" },
+        { "method": "POST", "path": "/terminal/recordings/{id}/delete", "summary": "删除一条会话录制", "summary_en": "Delete a session recording" }
       ]
     },
     {
       "name": "系统状态与审计",
-      "description": "监控大盘 / 操作审计",
+      "description": "监控大盘 / 操作审计", "description_en": "Monitoring dashboard / operation audit",
       "endpoints": [
-        { "method": "GET", "path": "/system/info", "summary": "主机基础信息（CPU / 内存 / 磁盘 / 网络等）" },
-        { "method": "GET", "path": "/system/status", "summary": "运行状态快照与历史曲线数据", "params": [{ "name": "range", "type": "string", "required": false, "desc": "时间范围：live（默认，近 5 分钟原始点）/ 1h / 6h / 24h / 7d / 30d（按时间桶 AVG 降采样，返回 ~120-180 点）" } ] },
-        { "method": "GET", "path": "/system/overview", "summary": "大盘概览（图表数据源）" },
-        { "method": "GET", "path": "/system/job/stop", "summary": "停止监控采集任务" },
-        { "method": "GET", "path": "/system/job/start", "summary": "启动监控采集任务" },
-        { "method": "GET", "path": "/system/audit/list", "summary": "操作审计日志（分页 / 按动作与用户过滤）" }
+        { "method": "GET", "path": "/system/info", "summary": "主机基础信息（CPU / 内存 / 磁盘 / 网络等）", "summary_en": "Basic host information (CPU / memory / disk / network, etc.)" },
+        { "method": "GET", "path": "/system/status", "summary": "运行状态快照与历史曲线数据", "summary_en": "Runtime snapshot and historical curve data", "params": [{ "name": "range", "type": "string", "required": false, "desc": "时间范围：live（默认，近 5 分钟原始点）/ 1h / 6h / 24h / 7d / 30d（按时间桶 AVG 降采样，返回 ~120-180 点）", "desc_en": "Time range: live (default, raw points from the last 5 minutes) / 1h / 6h / 24h / 7d / 30d (downsampled with AVG per time bucket, returns roughly 120-180 points)" } ] },
+        { "method": "GET", "path": "/system/overview", "summary": "大盘概览（图表数据源）", "summary_en": "Dashboard overview (chart data source)" },
+        { "method": "GET", "path": "/system/job/stop", "summary": "停止监控采集任务", "summary_en": "Stop the monitoring collector" },
+        { "method": "GET", "path": "/system/job/start", "summary": "启动监控采集任务", "summary_en": "Start the monitoring collector" },
+        { "method": "GET", "path": "/system/audit/list", "summary": "操作审计日志（分页 / 按动作与用户过滤）", "summary_en": "Operation audit log (paginated / filtered by action and user)" }
       ]
     },
     {
@@ -279,318 +287,322 @@
     },
     {
       "name": "文件管理",
-      "description": "浏览服务器文件系统",
+      "description": "浏览服务器文件系统", "description_en": "Browse the server file system",
       "endpoints": [
-        { "method": "GET", "path": "/system/files/list", "summary": "目录列表", "params": [
-          { "name": "path", "type": "string", "required": true, "desc": "目录绝对路径" }
+        { "method": "GET", "path": "/system/files/list", "summary": "目录列表", "summary_en": "List a directory", "params": [
+          { "name": "path", "type": "string", "required": true, "desc": "目录绝对路径", "desc_en": "Absolute directory path" }
         ] },
-        { "method": "GET", "path": "/system/files/read", "summary": "读取文本文件内容" },
-        { "method": "POST", "path": "/system/files/write", "summary": "写入文本文件" },
-        { "method": "POST", "path": "/system/files/delete", "summary": "删除文件 / 目录" },
-        { "method": "POST", "path": "/system/files/mkdir", "summary": "新建目录" },
-        { "method": "POST", "path": "/system/files/rename", "summary": "重命名 / 移动" },
-        { "method": "GET", "path": "/system/files/download", "summary": "下载文件（二进制流）" },
-        { "method": "POST", "path": "/system/files/upload", "summary": "上传文件（multipart）" },
-        { "method": "GET", "path": "/system/files/info", "summary": "单个文件详情" },
-        { "method": "GET", "path": "/system/files/dir_size", "summary": "计算目录（递归）大小", "params": [
-          { "name": "path", "type": "string", "required": true, "desc": "目录绝对路径" }
+        { "method": "GET", "path": "/system/files/read", "summary": "读取文本文件内容", "summary_en": "Read a text file" },
+        { "method": "POST", "path": "/system/files/write", "summary": "写入文本文件", "summary_en": "Write a text file" },
+        { "method": "POST", "path": "/system/files/delete", "summary": "删除文件 / 目录", "summary_en": "Delete a file / directory" },
+        { "method": "POST", "path": "/system/files/mkdir", "summary": "新建目录", "summary_en": "Create a directory" },
+        { "method": "POST", "path": "/system/files/rename", "summary": "重命名 / 移动", "summary_en": "Rename / move" },
+        { "method": "GET", "path": "/system/files/download", "summary": "下载文件（二进制流）", "summary_en": "Download a file (binary stream)" },
+        { "method": "POST", "path": "/system/files/upload", "summary": "上传文件（multipart）", "summary_en": "Upload a file (multipart)" },
+        { "method": "GET", "path": "/system/files/info", "summary": "单个文件详情", "summary_en": "Details of a single file" },
+        { "method": "GET", "path": "/system/files/dir_size", "summary": "计算目录（递归）大小", "summary_en": "Compute a directory size (recursively)", "params": [
+          { "name": "path", "type": "string", "required": true, "desc": "目录绝对路径", "desc_en": "Absolute directory path" }
         ] }
       ]
     },
     {
       "name": "应用商店 AppStore",
-      "description": "Git 源应用 / 脚本安装、运行与日志",
+      "description": "Git 源应用 / 脚本安装、运行与日志", "description_en": "Install, run and inspect Git-sourced apps and scripts",
       "endpoints": [
-        { "method": "GET", "path": "/appstore/repos", "summary": "Git 仓库源列表" },
-        { "method": "POST", "path": "/appstore/repos/add", "summary": "新增仓库源" },
-        { "method": "POST", "path": "/appstore/repos/remove", "summary": "移除仓库源" },
-        { "method": "POST", "path": "/appstore/repos/update", "summary": "更新仓库源配置" },
-        { "method": "GET", "path": "/appstore/packages", "summary": "可安装应用 / 包列表" },
-        { "method": "POST", "path": "/appstore/install", "summary": "安装应用" },
-        { "method": "POST", "path": "/appstore/uninstall", "summary": "卸载应用" },
-        { "method": "POST", "path": "/appstore/upgrade", "summary": "升级应用" },
-        { "method": "GET", "path": "/appstore/scripts/tree", "summary": "脚本文件树" },
-        { "method": "GET", "path": "/appstore/script/read", "summary": "读取脚本内容" },
-        { "method": "POST", "path": "/appstore/script/write", "summary": "保存脚本" },
-        { "method": "POST", "path": "/appstore/script/run", "summary": "运行脚本 / 安装任务" },
-        { "method": "POST", "path": "/appstore/script/stop", "summary": "停止运行中的任务" },
-        { "method": "GET", "path": "/appstore/runs", "summary": "历史运行记录" },
-        { "method": "GET", "path": "/appstore/log/{run_id}", "summary": "运行日志" },
-        { "method": "WS", "path": "/appstore/ws/{run_id}", "summary": "WebSocket 实时日志流" }
+        { "method": "GET", "path": "/appstore/repos", "summary": "Git 仓库源列表", "summary_en": "List Git repository sources" },
+        { "method": "POST", "path": "/appstore/repos/add", "summary": "新增仓库源", "summary_en": "Add a repository source" },
+        { "method": "POST", "path": "/appstore/repos/remove", "summary": "移除仓库源", "summary_en": "Remove a repository source" },
+        { "method": "POST", "path": "/appstore/repos/update", "summary": "更新仓库源配置", "summary_en": "Update a repository source" },
+        { "method": "GET", "path": "/appstore/packages", "summary": "可安装应用 / 包列表", "summary_en": "List installable apps / packages" },
+        { "method": "POST", "path": "/appstore/install", "summary": "安装应用", "summary_en": "Install an app" },
+        { "method": "POST", "path": "/appstore/uninstall", "summary": "卸载应用", "summary_en": "Uninstall an app" },
+        { "method": "POST", "path": "/appstore/upgrade", "summary": "升级应用", "summary_en": "Upgrade an app" },
+        { "method": "GET", "path": "/appstore/scripts/tree", "summary": "脚本文件树", "summary_en": "Script file tree" },
+        { "method": "GET", "path": "/appstore/script/read", "summary": "读取脚本内容", "summary_en": "Read a script" },
+        { "method": "POST", "path": "/appstore/script/write", "summary": "保存脚本", "summary_en": "Save a script" },
+        { "method": "POST", "path": "/appstore/script/run", "summary": "运行脚本 / 安装任务", "summary_en": "Run a script / install task" },
+        { "method": "POST", "path": "/appstore/script/stop", "summary": "停止运行中的任务", "summary_en": "Stop a running task" },
+        { "method": "GET", "path": "/appstore/runs", "summary": "历史运行记录", "summary_en": "Past runs" },
+        { "method": "GET", "path": "/appstore/log/{run_id}", "summary": "运行日志", "summary_en": "Run log" },
+        { "method": "WS", "path": "/appstore/ws/{run_id}", "summary": "WebSocket 实时日志流", "summary_en": "WebSocket live log stream" }
       ]
     },
     {
       "name": "插件 Plugin",
-      "description": "Lua 插件的安装 / 卸载、列表与运行；权限点 plugin:view / run / install / uninstall",
+      "description": "Lua 插件的安装 / 卸载、列表与运行；权限点 plugin:view / run / install / uninstall", "description_en": "Install, uninstall, list and run Lua plugins; permission points plugin:view / run / install / uninstall",
       "endpoints": [
-        { "method": "GET", "path": "/plugin/list", "summary": "插件列表（统一在系统级 $ZAP_PATH/plugins）", "params": [
-          { "name": "slot", "type": "string", "required": false, "desc": "按 ui.placement 槽位过滤，如 site.detail；留空返回全部" },
-          { "name": "scope", "type": "string", "required": false, "desc": "按运行作用域过滤：site / system" }
+        { "method": "GET", "path": "/plugin/list", "summary": "插件列表（统一在系统级 $ZAP_PATH/plugins）", "summary_en": "List plugins (all under the system-level $ZAP_PATH/plugins)", "params": [
+          { "name": "slot", "type": "string", "required": false, "desc": "按 ui.placement 槽位过滤，如 site.detail；留空返回全部", "desc_en": "Filter by ui.placement slot, e.g. site.detail; empty returns everything" },
+          { "name": "scope", "type": "string", "required": false, "desc": "按运行作用域过滤：site / system", "desc_en": "Filter by run scope: site / system" }
         ] },
-        { "method": "GET", "path": "/plugin/ui", "summary": "读取插件自带的 HTML 界面内容（前端塞进沙箱 iframe 渲染）", "params": [
-          { "name": "name", "type": "string", "required": true, "desc": "插件名" },
-          { "name": "level", "type": "string", "required": false, "desc": "user（默认）/ system" }
+        { "method": "GET", "path": "/plugin/ui", "summary": "读取插件自带的 HTML 界面内容（前端塞进沙箱 iframe 渲染）", "summary_en": "Read the plugin's own HTML UI (rendered by the front end inside a sandboxed iframe)", "params": [
+          { "name": "name", "type": "string", "required": true, "desc": "插件名", "desc_en": "Plugin name" },
+          { "name": "level", "type": "string", "required": false, "desc": "user（默认）/ system", "desc_en": "user (default) / system" }
         ] },
-        { "method": "POST", "path": "/plugin/run", "summary": "运行插件（异步插件返回 task_id + log_path）", "params": [
-          { "name": "name", "type": "string", "required": true, "desc": "插件名（目录名）" },
-          { "name": "action", "type": "string", "required": false, "desc": "manifest.actions 里的动作键，缺省 run" },
-          { "name": "site_id", "type": "number", "required": false, "desc": "scope=site 插件必填，用于解析站点 root 与 Linux 账号" },
-          { "name": "options", "type": "object", "required": false, "desc": "运行选项，键为 manifest.options 里的 name" }
+        { "method": "POST", "path": "/plugin/run", "summary": "运行插件（异步插件返回 task_id + log_path）", "summary_en": "Run a plugin (asynchronous plugins return task_id + log_path)", "params": [
+          { "name": "name", "type": "string", "required": true, "desc": "插件名（目录名）", "desc_en": "Plugin name (directory name)" },
+          { "name": "action", "type": "string", "required": false, "desc": "manifest.actions 里的动作键，缺省 run", "desc_en": "Action key from manifest.actions, defaults to run" },
+          { "name": "site_id", "type": "number", "required": false, "desc": "scope=site 插件必填，用于解析站点 root 与 Linux 账号", "desc_en": "Required for scope=site plugins; used to resolve the site root and Linux account" },
+          { "name": "options", "type": "object", "required": false, "desc": "运行选项，键为 manifest.options 里的 name", "desc_en": "Run options, keyed by the name entries in manifest.options" }
         ] },
-        { "method": "POST", "path": "/plugin/install", "summary": "上传插件包安装（multipart：level / force / name / file）", "params": [
-          { "name": "level", "type": "string", "required": false, "desc": "user（默认，登录用户可装）/ system（仅管理员）" },
-          { "name": "force", "type": "string", "required": false, "desc": "true 时覆盖同名插件" },
-          { "name": "name", "type": "string", "required": false, "desc": "插件名，留空取 manifest 里的 name" },
-          { "name": "file", "type": "file", "required": true, "desc": "插件包：.zip / .tar.gz / .tgz / .tar" }
+        { "method": "POST", "path": "/plugin/install", "summary": "上传插件包安装（multipart：level / force / name / file）", "summary_en": "Install an uploaded plugin package (multipart: level / force / name / file)", "params": [
+          { "name": "level", "type": "string", "required": false, "desc": "user（默认，登录用户可装）/ system（仅管理员）", "desc_en": "user (default, any logged-in user) / system (admin only)" },
+          { "name": "force", "type": "string", "required": false, "desc": "true 时覆盖同名插件", "desc_en": "Overwrite a plugin with the same name when true" },
+          { "name": "name", "type": "string", "required": false, "desc": "插件名，留空取 manifest 里的 name", "desc_en": "Plugin name; falls back to the manifest name when empty" },
+          { "name": "file", "type": "file", "required": true, "desc": "插件包：.zip / .tar.gz / .tgz / .tar", "desc_en": "Plugin package: .zip / .tar.gz / .tgz / .tar" }
         ] },
-        { "method": "POST", "path": "/plugin/install-git", "summary": "从 Git 仓库安装插件", "params": [
-          { "name": "url", "type": "string", "required": true, "desc": "仓库地址：http(s):// / ssh:// / git@" },
-          { "name": "level", "type": "string", "required": false, "desc": "user（默认）/ system（仅管理员）" },
-          { "name": "git_ref", "type": "string", "required": false, "desc": "分支 / 标签，留空用默认分支" },
-          { "name": "name", "type": "string", "required": false, "desc": "插件名，留空取 manifest 里的 name" },
-          { "name": "force", "type": "bool", "required": false, "desc": "覆盖同名插件" }
+        { "method": "POST", "path": "/plugin/install-git", "summary": "从 Git 仓库安装插件", "summary_en": "Install a plugin from a Git repository", "params": [
+          { "name": "url", "type": "string", "required": true, "desc": "仓库地址：http(s):// / ssh:// / git@", "desc_en": "Repository URL: http(s):// / ssh:// / git@" },
+          { "name": "level", "type": "string", "required": false, "desc": "user（默认）/ system（仅管理员）", "desc_en": "user (default) / system (admin only)" },
+          { "name": "git_ref", "type": "string", "required": false, "desc": "分支 / 标签，留空用默认分支", "desc_en": "Branch / tag; empty uses the default branch" },
+          { "name": "name", "type": "string", "required": false, "desc": "插件名，留空取 manifest 里的 name", "desc_en": "Plugin name; falls back to the manifest name when empty" },
+          { "name": "force", "type": "bool", "required": false, "desc": "覆盖同名插件", "desc_en": "Overwrite a plugin with the same name" }
         ] },
-        { "method": "POST", "path": "/plugin/uninstall", "summary": "卸载插件（删除整个插件目录）", "params": [
-          { "name": "name", "type": "string", "required": true, "desc": "插件名" },
-          { "name": "level", "type": "string", "required": false, "desc": "user（默认）/ system（仅管理员）" }
+        { "method": "POST", "path": "/plugin/uninstall", "summary": "卸载插件（删除整个插件目录）", "summary_en": "Uninstall a plugin (removes the whole plugin directory)", "params": [
+          { "name": "name", "type": "string", "required": true, "desc": "插件名", "desc_en": "Plugin name" },
+          { "name": "level", "type": "string", "required": false, "desc": "user（默认）/ system（仅管理员）", "desc_en": "user (default) / system (admin only)" }
         ] },
-        { "method": "GET", "path": "/plugin/watch", "summary": "异步插件日志流（SSE，?token=&log_path=）" },
-        { "method": "POST", "path": "/plugin/cancel", "summary": "取消运行中的异步插件（写取消哨兵文件）", "params": [
-          { "name": "token", "type": "string", "required": true, "desc": "JWT（EventSource 不能带自定义头，故走参数）" },
-          { "name": "task_id", "type": "string", "required": true, "desc": "plugin/run 返回的 task_id" }
+        { "method": "GET", "path": "/plugin/watch", "summary": "异步插件日志流（SSE，?token=&log_path=）", "summary_en": "Asynchronous plugin log stream (SSE, ?token=&log_path=)" },
+        { "method": "POST", "path": "/plugin/cancel", "summary": "取消运行中的异步插件（写取消哨兵文件）", "summary_en": "Cancel a running asynchronous plugin (writes a cancellation sentinel file)", "params": [
+          { "name": "token", "type": "string", "required": true, "desc": "JWT（EventSource 不能带自定义头，故走参数）", "desc_en": "JWT (EventSource cannot set custom headers, so it goes in the query)" },
+          { "name": "task_id", "type": "string", "required": true, "desc": "plugin/run 返回的 task_id", "desc_en": "The task_id returned by plugin/run" }
         ] }
       ]
     },
     {
       "name": "站点管理",
-      "description": "一个站点可绑定多个域名与多个 IP；含站点同步、启停、安全（WAF / 限速）、日志与流量分析",
+      "description": "一个站点可绑定多个域名与多个 IP；含站点同步、启停、安全（WAF / 限速）、日志与流量分析", "description_en": "A site can bind several domains and IPs; covers site synchronisation, start / stop, security (WAF / rate limiting), logs and traffic analytics",
       "endpoints": [
-        { "method": "GET", "path": "/site/list", "summary": "站点列表（可按关键词搜索域名 / IP）", "params": [
-          { "name": "search", "type": "string", "required": false, "desc": "关键词，匹配域名或 IP" },
-          { "name": "status", "type": "int", "required": false, "desc": "按启用状态过滤（0 / 1）" },
-          { "name": "user_id", "type": "int", "required": false, "desc": "按归属用户过滤（admin / reseller 用）" }
+        { "method": "GET", "path": "/site/list", "summary": "站点列表（可按关键词搜索域名 / IP）", "summary_en": "List sites (search domains / IPs by keyword)", "params": [
+          { "name": "search", "type": "string", "required": false, "desc": "关键词，匹配域名或 IP", "desc_en": "Keyword matching a domain or an IP" },
+          { "name": "status", "type": "int", "required": false, "desc": "按启用状态过滤（0 / 1）", "desc_en": "Filter by enabled state (0 / 1)" },
+          { "name": "user_id", "type": "int", "required": false, "desc": "按归属用户过滤（admin / reseller 用）", "desc_en": "Filter by owning user (for admin / reseller)" }
         ] },
-        { "method": "GET", "path": "/site/users", "summary": "可选归属用户列表（admin / reseller 建站时选归属用户用）" },
-        { "method": "GET", "path": "/site/feature", "summary": "当前账号的站点能力：是否可用反代（proxy）、WAF、自定义目录" },
-        { "method": "GET", "path": "/site/loc-directives", "summary": "location 附加指令白名单（面板下拉项，与执行端校验同源）" },
-        { "method": "POST", "path": "/site/add", "summary": "新增站点", "params": [
-          { "name": "user_id", "type": "int", "required": false, "desc": "归属用户 ID；admin / reseller 必填，普通用户忽略（恒为自己）" },
-          { "name": "name", "type": "string", "required": false, "desc": "站点名称，留空默认取第一个域名" },
-          { "name": "domains", "type": "string[]", "required": true, "desc": "绑定的域名列表（可多个）" },
-          { "name": "ips", "type": "string[]", "required": false, "desc": "绑定的 IP 列表（可多个）" },
-          { "name": "site_type", "type": "string", "required": false, "desc": "站点类型：php（默认）/ static（纯静态）/ proxy（反向代理）" },
-          { "name": "php_instance", "type": "string", "required": false, "desc": "PHP 实例标识（appstore 已安装 PHP 应用的 instance，如 php74）；空 = 不绑定" },
-          { "name": "web_root_custom", "type": "bool", "required": false, "desc": "true = 使用归属用户家目录下已有自定义目录（需同时给 web_root）" },
-          { "name": "web_root", "type": "string", "required": false, "desc": "自定义站点目录绝对路径（web_root_custom=true 时必填）" },
-          { "name": "web_root_sub", "type": "string", "required": false, "desc": "自动目录自定义子路径（相对归属用户家目录，如 www/blog；空 = 面板默认规划）" },
-          { "name": "ssl_cert_id", "type": "int", "required": false, "desc": "绑定证书库证书 id；0 = 不启用 HTTPS" },
-          { "name": "force_https", "type": "bool", "required": false, "desc": "允许 HTTP 跳转 HTTPS（仅绑定证书后生效）" },
-          { "name": "remark", "type": "string", "required": false, "desc": "备注" }
+        { "method": "GET", "path": "/site/users", "summary": "可选归属用户列表（admin / reseller 建站时选归属用户用）", "summary_en": "List users that can own a site (used by admin / reseller when creating one)" },
+        { "method": "GET", "path": "/site/feature", "summary": "当前账号的站点能力：是否可用反代（proxy）、WAF、自定义目录", "summary_en": "The current account's site capabilities: reverse proxy (proxy), WAF and custom directories" },
+        { "method": "GET", "path": "/site/loc-directives", "summary": "location 附加指令白名单（面板下拉项，与执行端校验同源）", "summary_en": "Whitelist of extra location directives (the panel dropdown, validated against the same source as the executor)" },
+        { "method": "POST", "path": "/site/add", "summary": "新增站点", "summary_en": "Create a site", "params": [
+          { "name": "user_id", "type": "int", "required": false, "desc": "归属用户 ID；admin / reseller 必填，普通用户忽略（恒为自己）", "desc_en": "Owning user ID; required for admin / reseller, ignored for regular users (always themselves)" },
+          { "name": "name", "type": "string", "required": false, "desc": "站点名称，留空默认取第一个域名", "desc_en": "Site name; defaults to the first domain when empty" },
+          { "name": "domains", "type": "string[]", "required": true, "desc": "绑定的域名列表（可多个）", "desc_en": "Domains to bind (several allowed)" },
+          { "name": "ips", "type": "string[]", "required": false, "desc": "绑定的 IP 列表（可多个）", "desc_en": "IPs to bind (several allowed)" },
+          { "name": "site_type", "type": "string", "required": false, "desc": "站点类型：php（默认）/ static（纯静态）/ proxy（反向代理）", "desc_en": "Site type: php (default) / static / proxy (reverse proxy)" },
+          { "name": "php_instance", "type": "string", "required": false, "desc": "PHP 实例标识（appstore 已安装 PHP 应用的 instance，如 php74）；空 = 不绑定", "desc_en": "PHP instance identifier (the instance of a PHP app installed from the app store, e.g. php74); empty means no binding" },
+          { "name": "web_root_custom", "type": "bool", "required": false, "desc": "true = 使用归属用户家目录下已有自定义目录（需同时给 web_root）", "desc_en": "true reuses an existing custom directory under the owner's home (web_root must be given too)" },
+          { "name": "web_root", "type": "string", "required": false, "desc": "自定义站点目录绝对路径（web_root_custom=true 时必填）", "desc_en": "Absolute path of the custom site directory (required when web_root_custom=true)" },
+          { "name": "web_root_sub", "type": "string", "required": false, "desc": "自动目录自定义子路径（相对归属用户家目录，如 www/blog；空 = 面板默认规划）", "desc_en": "Custom sub-path of the automatic directory, relative to the owner's home (e.g. www/blog); empty uses the panel's default layout" },
+          { "name": "ssl_cert_id", "type": "int", "required": false, "desc": "绑定证书库证书 id；0 = 不启用 HTTPS", "desc_en": "Certificate store id to bind; 0 disables HTTPS" },
+          { "name": "force_https", "type": "bool", "required": false, "desc": "允许 HTTP 跳转 HTTPS（仅绑定证书后生效）", "desc_en": "Allow the HTTP to HTTPS redirect (only applies once a certificate is bound)" },
+          { "name": "remark", "type": "string", "required": false, "desc": "备注", "desc_en": "Remark" }
         ] },
-        { "method": "POST", "path": "/site/update", "summary": "修改站点（字段不传则保持原样，传入则整体覆盖；domains / ips / ssl_cert_id 传空或 0 表示清空 / 解绑）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "name", "type": "string", "required": false, "desc": "站点名称" },
-          { "name": "domains", "type": "string[]", "required": false, "desc": "整体覆盖域名；不传 = 不变；传空数组 = 清空" },
-          { "name": "ips", "type": "string[]", "required": false, "desc": "整体覆盖 IP" },
-          { "name": "run_state", "type": "string", "required": false, "desc": "运行状态：running / stopped / maintenance（与 status 同时传时以此为准）" },
-          { "name": "status", "type": "int", "required": false, "desc": "启用状态（0 / 1）" },
-          { "name": "php_instance", "type": "string", "required": false, "desc": "None = 不变；空串 = 清除 PHP 实例绑定" },
-          { "name": "site_type", "type": "string", "required": false, "desc": "站点类型（None = 不变）" },
-          { "name": "web_root_custom", "type": "bool", "required": false, "desc": "Some(true)=切到「选择已有目录」；Some(false)=切回面板自动目录" },
-          { "name": "web_root", "type": "string", "required": false, "desc": "自定义站点目录绝对路径（web_root_custom=true 且首次指定时必填）" },
-          { "name": "web_root_sub", "type": "string", "required": false, "desc": "自动目录自定义子路径（Some(非空) 时刷新为 {home}/{sub}）" },
-          { "name": "ssl_cert_id", "type": "int", "required": false, "desc": "None = 不变；Some(0) = 解绑证书；Some(id) = 绑定证书" },
-          { "name": "force_https", "type": "bool", "required": false, "desc": "允许 HTTP 跳转 HTTPS（None = 不变）" },
-          { "name": "sec", "type": "object", "required": false, "desc": "安全配置（WAF / 限速 / 限并发）；None = 不改动。结构见 /site/security/save" },
-          { "name": "remark", "type": "string", "required": false, "desc": "备注" }
+        { "method": "POST", "path": "/site/update", "summary": "修改站点（字段不传则保持原样，传入则整体覆盖；domains / ips / ssl_cert_id 传空或 0 表示清空 / 解绑）", "summary_en": "Update a site (omitted fields stay as they are, supplied ones replace the whole value; an empty domains / ips list or ssl_cert_id 0 clears / unbinds them)", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "name", "type": "string", "required": false, "desc": "站点名称", "desc_en": "Site name" },
+          { "name": "domains", "type": "string[]", "required": false, "desc": "整体覆盖域名；不传 = 不变；传空数组 = 清空", "desc_en": "Replaces the domains; omitted leaves them unchanged, an empty array clears them" },
+          { "name": "ips", "type": "string[]", "required": false, "desc": "整体覆盖 IP", "desc_en": "Replaces the IPs" },
+          { "name": "run_state", "type": "string", "required": false, "desc": "运行状态：running / stopped / maintenance（与 status 同时传时以此为准）", "desc_en": "Runtime state: running / stopped / maintenance (takes precedence when sent together with status)" },
+          { "name": "status", "type": "int", "required": false, "desc": "启用状态（0 / 1）", "desc_en": "Enabled state (0 / 1)" },
+          { "name": "php_instance", "type": "string", "required": false, "desc": "None = 不变；空串 = 清除 PHP 实例绑定", "desc_en": "None leaves it unchanged; an empty string clears the PHP instance binding" },
+          { "name": "site_type", "type": "string", "required": false, "desc": "站点类型（None = 不变）", "desc_en": "Site type (None leaves it unchanged)" },
+          { "name": "web_root_custom", "type": "bool", "required": false, "desc": "Some(true)=切到「选择已有目录」；Some(false)=切回面板自动目录", "desc_en": "Some(true) switches to an existing directory; Some(false) switches back to the panel's automatic directory" },
+          { "name": "web_root", "type": "string", "required": false, "desc": "自定义站点目录绝对路径（web_root_custom=true 且首次指定时必填）", "desc_en": "Absolute path of the custom site directory (required when web_root_custom=true and it is set for the first time)" },
+          { "name": "web_root_sub", "type": "string", "required": false, "desc": "自动目录自定义子路径（Some(非空) 时刷新为 {home}/{sub}）", "desc_en": "Custom sub-path of the automatic directory (Some(non-empty) refreshes it to {home}/{sub})" },
+          { "name": "ssl_cert_id", "type": "int", "required": false, "desc": "None = 不变；Some(0) = 解绑证书；Some(id) = 绑定证书", "desc_en": "None leaves it unchanged; Some(0) unbinds the certificate, Some(id) binds it" },
+          { "name": "force_https", "type": "bool", "required": false, "desc": "允许 HTTP 跳转 HTTPS（None = 不变）", "desc_en": "Allow the HTTP to HTTPS redirect (None leaves it unchanged)" },
+          { "name": "sec", "type": "object", "required": false, "desc": "安全配置（WAF / 限速 / 限并发）；None = 不改动。结构见 /site/security/save", "desc_en": "Security configuration (WAF / rate limiting / connection limiting); None leaves it untouched. See /site/security/save for the shape" },
+          { "name": "remark", "type": "string", "required": false, "desc": "备注", "desc_en": "Remark" }
         ] },
-        { "method": "POST", "path": "/site/delete", "summary": "删除站点（级联清理域名 / IP 绑定；可选删除网站数据）", "params": [
-          { "name": "ids", "type": "int[]", "required": true, "desc": "站点 ID 列表（支持批量）" },
-          { "name": "remove_data", "type": "bool", "required": false, "desc": "true = 同时删除站点文档根（网站文件）与日志目录；false / 不传 = 只删配置，保留数据" }
+        { "method": "POST", "path": "/site/delete", "summary": "删除站点（级联清理域名 / IP 绑定；可选删除网站数据）", "summary_en": "Delete sites (cascades to domain / IP bindings; deleting the site data is optional)", "params": [
+          { "name": "ids", "type": "int[]", "required": true, "desc": "站点 ID 列表（支持批量）", "desc_en": "Site IDs (batch supported)" },
+          { "name": "remove_data", "type": "bool", "required": false, "desc": "true = 同时删除站点文档根（网站文件）与日志目录；false / 不传 = 只删配置，保留数据", "desc_en": "true also removes the document root (site files) and the log directory; false or omitted deletes only the configuration and keeps the data" }
         ] },
-        { "method": "POST", "path": "/site/sync", "summary": "同步单个站点 vhost 配置（改完配置后让执行端生效）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" }
+        { "method": "POST", "path": "/site/sync", "summary": "同步单个站点 vhost 配置（改完配置后让执行端生效）", "summary_en": "Synchronise one site's vhost configuration so the executor picks up the change", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
-        { "method": "POST", "path": "/site/sync_all", "summary": "同步全部站点 vhost 配置（部署 / 迁移后批量生效用）" },
-        { "method": "POST", "path": "/site/state", "summary": "切换站点运行三态（同步 vhost：停止撤软链、维护发维护页）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "state", "type": "string", "required": true, "desc": "running（启动）/ stopped（停止）/ maintenance（维护页）" }
+        { "method": "POST", "path": "/site/sync_all", "summary": "同步全部站点 vhost 配置（部署 / 迁移后批量生效用）", "summary_en": "Synchronise every site's vhost configuration (bulk apply after a deploy or migration)" },
+        { "method": "POST", "path": "/site/state", "summary": "切换站点运行三态（同步 vhost：停止撤软链、维护发维护页）", "summary_en": "Switch the site's three runtime states (synchronises the vhost: stopping removes the symlink, maintenance publishes the maintenance page)", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "state", "type": "string", "required": true, "desc": "running（启动）/ stopped（停止）/ maintenance（维护页）", "desc_en": "running (start) / stopped (stop) / maintenance (maintenance page)" }
         ] },
-        { "method": "POST", "path": "/site/dirs", "summary": "浏览归属用户家目录下的子目录（供「选择已有目录」用）", "params": [
-          { "name": "user_id", "type": "int", "required": false, "desc": "归属用户 id；admin / reseller 可指定他人，普通用户忽略（恒为自己）" },
-          { "name": "path", "type": "string", "required": false, "desc": "当前浏览目录（不传 = 家目录根），返回其下子目录" }
+        { "method": "POST", "path": "/site/dirs", "summary": "浏览归属用户家目录下的子目录（供「选择已有目录」用）", "summary_en": "Browse sub-directories of the owner's home (for picking an existing directory)", "params": [
+          { "name": "user_id", "type": "int", "required": false, "desc": "归属用户 id；admin / reseller 可指定他人，普通用户忽略（恒为自己）", "desc_en": "Owning user id; admin / reseller may name someone else, regular users have it ignored (always themselves)" },
+          { "name": "path", "type": "string", "required": false, "desc": "当前浏览目录（不传 = 家目录根），返回其下子目录", "desc_en": "Directory being browsed (omitted = the home root); returns its sub-directories" }
         ] },
-        { "method": "GET", "path": "/site/security", "summary": "读取站点安全配置（WAF / 限速 / 限并发）+ 两项能力可用性", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" }
+        { "method": "GET", "path": "/site/security", "summary": "读取站点安全配置（WAF / 限速 / 限并发）+ 两项能力可用性", "summary_en": "Read the site's security configuration (WAF / rate limiting / connection limiting) plus both capability flags", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
-        { "method": "POST", "path": "/site/security/save", "summary": "保存站点安全配置并立即同步 vhost（安全片段随配置生效）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "sec", "type": "object", "required": true, "desc": "安全配置对象：waf_enable(bool), waf_mode(0跟随全局/1拦截/2仅检测), waf_rules(string), waf_audit(bool), whitelist(string,IP/CIDR), limit_dry_run(bool), limit_req_enable(bool), limit_req_rate(u32每秒请求上限), limit_req_burst(u32突发放行), limit_conn_enable(bool), limit_conn_num(u32单IP并发上限)" }
+        { "method": "POST", "path": "/site/security/save", "summary": "保存站点安全配置并立即同步 vhost（安全片段随配置生效）", "summary_en": "Save the site's security configuration and synchronise the vhost immediately (the security snippet applies with it)", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "sec", "type": "object", "required": true, "desc": "安全配置对象：waf_enable(bool), waf_mode(0跟随全局/1拦截/2仅检测), waf_rules(string), waf_audit(bool), whitelist(string,IP/CIDR), limit_dry_run(bool), limit_req_enable(bool), limit_req_rate(u32每秒请求上限), limit_req_burst(u32突发放行), limit_conn_enable(bool), limit_conn_num(u32单IP并发上限)", "desc_en": "Security object: waf_enable(bool), waf_mode (0 follow the global setting / 1 block / 2 detect only), waf_rules(string), waf_audit(bool), whitelist (string, IP / CIDR), limit_dry_run(bool), limit_req_enable(bool), limit_req_rate (u32, request ceiling per second), limit_req_burst (u32, burst allowance), limit_conn_enable(bool), limit_conn_num (u32, concurrent connections per IP)" }
         ] },
-        { "method": "GET", "path": "/site/security/caps", "summary": "站点级 WAF 能力：全局是否就绪（waf_ready）、套餐是否允许（waf_allowed）与阻塞原因" },
-        { "method": "GET", "path": "/site/logs", "summary": "站点日志尾部行（当前日志或归档，支持关键词 / 状态码过滤）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "kind", "type": "string", "required": false, "desc": "日志类型：access / error；空 = 默认" },
-          { "name": "archive", "type": "string", "required": false, "desc": "归档文件名（来自 /site/logs/archives）；空 = 当前日志" },
-          { "name": "lines", "type": "int", "required": false, "desc": "返回行数，默认 200" },
-          { "name": "keyword", "type": "string", "required": false, "desc": "关键词过滤" },
-          { "name": "status", "type": "string", "required": false, "desc": "按 HTTP 状态码过滤（如 404 / 500）" }
+        { "method": "GET", "path": "/site/security/caps", "summary": "站点级 WAF 能力：全局是否就绪（waf_ready）、套餐是否允许（waf_allowed）与阻塞原因", "summary_en": "Site-level WAF capability: whether the global setup is ready (waf_ready), whether the plan allows it (waf_allowed) and what blocks it" },
+        { "method": "GET", "path": "/site/logs", "summary": "站点日志尾部行（当前日志或归档，支持关键词 / 状态码过滤）", "summary_en": "Tail of a site log (the current file or an archive, with keyword / status code filters)", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "kind", "type": "string", "required": false, "desc": "日志类型：access / error；空 = 默认", "desc_en": "Log type: access / error; empty uses the default" },
+          { "name": "archive", "type": "string", "required": false, "desc": "归档文件名（来自 /site/logs/archives）；空 = 当前日志", "desc_en": "Archive file name (from /site/logs/archives); empty means the current log" },
+          { "name": "lines", "type": "int", "required": false, "desc": "返回行数，默认 200", "desc_en": "Number of lines to return, defaults to 200" },
+          { "name": "keyword", "type": "string", "required": false, "desc": "关键词过滤", "desc_en": "Keyword filter" },
+          { "name": "status", "type": "string", "required": false, "desc": "按 HTTP 状态码过滤（如 404 / 500）", "desc_en": "Filter by HTTP status code (e.g. 404 / 500)" }
         ] },
-        { "method": "GET", "path": "/site/logs/archives", "summary": "当前日志与历史归档列表（供查看 / 下载历史）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" }
+        { "method": "GET", "path": "/site/logs/archives", "summary": "当前日志与历史归档列表（供查看 / 下载历史）", "summary_en": "List the current log and its archives (for viewing / downloading history)", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
-        { "method": "POST", "path": "/site/logs/clear", "summary": "清空站点当前日志", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "kind", "type": "string", "required": false, "desc": "access / error；空 = 两者都清空" }
+        { "method": "POST", "path": "/site/logs/clear", "summary": "清空站点当前日志", "summary_en": "Truncate the site's current logs", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "kind", "type": "string", "required": false, "desc": "access / error；空 = 两者都清空", "desc_en": "access / error; empty clears both" }
         ] },
-        { "method": "POST", "path": "/site/logs/rotate", "summary": "手动轮转该站点日志（按天切割 + 归档）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" }
+        { "method": "POST", "path": "/site/logs/rotate", "summary": "手动轮转该站点日志（按天切割 + 归档）", "summary_en": "Rotate this site's logs manually (daily split plus archive)", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
-        { "method": "GET", "path": "/site/logs/audit", "summary": "按 unique_id 反查该站点 WAF 审计明细", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "unique_id", "type": "string", "required": true, "desc": "WAF 审计日志里的 unique_id（高熵随机串）" }
+        { "method": "GET", "path": "/site/logs/audit", "summary": "按 unique_id 反查该站点 WAF 审计明细", "summary_en": "Look up this site's WAF audit details by unique_id", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "unique_id", "type": "string", "required": true, "desc": "WAF 审计日志里的 unique_id（高熵随机串）", "desc_en": "The unique_id in the WAF audit log (a high-entropy random string)" }
         ] },
-        { "method": "GET", "path": "/site/traffic", "summary": "站点流量分析（按天曲线 + Top URL + 汇总）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "days", "type": "int", "required": false, "desc": "统计天数，默认 30（0 视为 30，最大 365）" }
+        { "method": "GET", "path": "/site/traffic", "summary": "站点流量分析（按天曲线 + Top URL + 汇总）", "summary_en": "Site traffic analytics (daily curve + top URLs + totals)", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "days", "type": "int", "required": false, "desc": "统计天数，默认 30（0 视为 30，最大 365）", "desc_en": "Number of days to analyse, defaults to 30 (0 counts as 30, maximum 365)" }
         ] }
       ]
     },
     {
       "name": "域名站点应用管理",
-      "description": "域名站点下的应用（Application Manager）：能力 / 运行时查询、部署、重新部署、启停、移除与日志。均需 Bearer 鉴权且调用者对 site_id 有访问权",
+      "description": "域名站点下的应用（Application Manager）：能力 / 运行时查询、部署、重新部署、启停、移除与日志。均需 Bearer 鉴权且调用者对 site_id 有访问权", "description_en": "Applications under a domain site (Application Manager): capability and runtime lookups, deploy, redeploy, start / stop, remove and logs. All of them require Bearer authentication and access to the site_id",
       "endpoints": [
-        { "method": "GET", "path": "/site/app/caps", "summary": "站点可部署的应用能力（套餐允许的 app_type 列表与端口段等）", "params": [
-          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID" }
+        { "method": "GET", "path": "/site/app/caps", "summary": "站点可部署的应用能力（套餐允许的 app_type 列表与端口段等）", "summary_en": "What this site may deploy (the app_type list and port range allowed by the plan)", "params": [
+          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
-        { "method": "GET", "path": "/site/app/runtimes", "summary": "可用的运行时版本列表（python / nodejs / go 等及其可选项）" },
-        { "method": "GET", "path": "/site/app/list_all", "summary": "全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir），用于两级下拉" },
-        { "method": "GET", "path": "/site/app/list", "summary": "某个站点的应用列表", "params": [
-          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID" }
+        { "method": "GET", "path": "/site/app/runtimes", "summary": "可用的运行时版本列表（python / nodejs / go 等及其可选项）", "summary_en": "Available runtime versions (python / nodejs / go and their choices)" },
+        { "method": "GET", "path": "/site/app/list_all", "summary": "全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir），用于两级下拉", "summary_en": "Every site with its applications (site_id / site_name / name / app_type / workdir), for the two-level dropdown" },
+        { "method": "GET", "path": "/site/app/list", "summary": "某个站点的应用列表", "summary_en": "List the applications of one site", "params": [
+          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
-        { "method": "POST", "path": "/site/app/deploy", "summary": "部署应用（创建 / 更新并构建；参数较多，适合首次上线或复杂配置）", "params": [
-          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID（与 domain 二选一）" },
-          { "name": "name", "type": "string", "required": true, "desc": "应用名（站点内唯一），仅字母数字 -_. 且 ≤48" },
-          { "name": "app_type", "type": "string", "required": true, "desc": "python / nodejs / go / static / generic 等（受套餐 caps.types 限制）" },
-          { "name": "runtime_version", "type": "string", "required": false, "desc": "运行时版本（如 3.11 / 20），空 = 系统默认" },
-          { "name": "build_cmd", "type": "string", "required": false, "desc": "部署时先执行的构建命令，空 = 不构建" },
-          { "name": "create_venv", "type": "bool", "required": false, "desc": "python：是否生成 .venv（默认开启）" },
-          { "name": "workdir", "type": "string", "required": false, "desc": "工作目录，空 = 站点 web_root" },
-          { "name": "entry", "type": "string", "required": false, "desc": "入口" },
-          { "name": "command", "type": "string", "required": false, "desc": "自定义启动命令（非空则覆盖类型默认模板；generic 必填）" },
-          { "name": "port", "type": "int", "required": false, "desc": "端口；配合 auto_port 可自动分配" },
-          { "name": "env", "type": "string", "required": false, "desc": "环境变量，每行一条 KEY=VALUE" },
-          { "name": "autostart", "type": "bool", "required": false, "desc": "是否开机 / 部署后自启（默认 true）" },
-          { "name": "install_deps", "type": "bool", "required": false, "desc": "是否安装依赖（pip / npm）" },
-          { "name": "auto_port", "type": "bool", "required": false, "desc": "自动分配端口（true 时忽略 port）" },
-          { "name": "domain", "type": "string", "required": false, "desc": "公开仓库地址（空 = 使用现有 workdir）；也可填域名自动建反向代理站点" },
-          { "name": "mount_path", "type": "string", "required": false, "desc": "站点上反代挂载前缀，默认 /" },
-          { "name": "match_mode", "type": "string", "required": false, "desc": "匹配方式：空=前缀 / exact=精确 / prefer=优先前缀" },
-          { "name": "strip_prefix", "type": "bool", "required": false, "desc": "是否剥离挂载前缀再转发" },
-          { "name": "repo_url", "type": "string", "required": false, "desc": "源代码公开仓库（空 = 使用现有 workdir）" },
-          { "name": "branch", "type": "string", "required": false, "desc": "分支（空 = 探测默认分支）" },
-          { "name": "git_ref", "type": "string", "required": false, "desc": "指定提交 / 标签（可选）" },
-          { "name": "git_subdir", "type": "string", "required": false, "desc": "仓库内子目录（应用根不在仓库根时用）" },
-          { "name": "git_depth", "type": "int", "required": false, "desc": "浅克隆深度（0 = 不浅克隆）" },
-          { "name": "build_output", "type": "string", "required": false, "desc": "静态型构建产物目录（相对 workdir；空 = 执行端自动探测）" }
+        { "method": "POST", "path": "/site/app/deploy", "summary": "部署应用（创建 / 更新并构建；参数较多，适合首次上线或复杂配置）", "summary_en": "Deploy an application (create / update and build; many parameters, meant for a first release or a complex setup)", "params": [
+          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID（与 domain 二选一）", "desc_en": "Site ID (either this or domain)" },
+          { "name": "name", "type": "string", "required": true, "desc": "应用名（站点内唯一），仅字母数字 -_. 且 ≤48", "desc_en": "Application name (unique within the site), letters, digits and -_. only, at most 48 characters" },
+          { "name": "app_type", "type": "string", "required": true, "desc": "python / nodejs / go / static / generic 等（受套餐 caps.types 限制）", "desc_en": "python / nodejs / go / static / generic, etc. (restricted by the plan's caps.types)" },
+          { "name": "runtime_version", "type": "string", "required": false, "desc": "运行时版本（如 3.11 / 20），空 = 系统默认", "desc_en": "Runtime version (e.g. 3.11 / 20); empty uses the system default" },
+          { "name": "build_cmd", "type": "string", "required": false, "desc": "部署时先执行的构建命令，空 = 不构建", "desc_en": "Build command to run first during deployment; empty skips the build" },
+          { "name": "create_venv", "type": "bool", "required": false, "desc": "python：是否生成 .venv（默认开启）", "desc_en": "python: whether to create a .venv (on by default)" },
+          { "name": "workdir", "type": "string", "required": false, "desc": "工作目录，空 = 站点 web_root", "desc_en": "Working directory; empty uses the site's web_root" },
+          { "name": "entry", "type": "string", "required": false, "desc": "入口", "desc_en": "Entry point" },
+          { "name": "command", "type": "string", "required": false, "desc": "自定义启动命令（非空则覆盖类型默认模板；generic 必填）", "desc_en": "Custom start command (overrides the per-type template when set; required for generic)" },
+          { "name": "port", "type": "int", "required": false, "desc": "端口；配合 auto_port 可自动分配", "desc_en": "Port; combined with auto_port it can be assigned automatically" },
+          { "name": "env", "type": "string", "required": false, "desc": "环境变量，每行一条 KEY=VALUE", "desc_en": "Environment variables, one KEY=VALUE per line" },
+          { "name": "autostart", "type": "bool", "required": false, "desc": "是否开机 / 部署后自启（默认 true）", "desc_en": "Whether to start it automatically on boot / after deployment (default true)" },
+          { "name": "install_deps", "type": "bool", "required": false, "desc": "是否安装依赖（pip / npm）", "desc_en": "Whether to install dependencies (pip / npm)" },
+          { "name": "auto_port", "type": "bool", "required": false, "desc": "自动分配端口（true 时忽略 port）", "desc_en": "Assign the port automatically (ignores port when true)" },
+          { "name": "domain", "type": "string", "required": false, "desc": "公开仓库地址（空 = 使用现有 workdir）；也可填域名自动建反向代理站点", "desc_en": "Public repository URL (empty reuses the existing workdir); a domain instead creates a reverse-proxy site automatically" },
+          { "name": "mount_path", "type": "string", "required": false, "desc": "站点上反代挂载前缀，默认 /", "desc_en": "Mount prefix of the reverse proxy on the site, defaults to /" },
+          { "name": "match_mode", "type": "string", "required": false, "desc": "匹配方式：空=前缀 / exact=精确 / prefer=优先前缀", "desc_en": "Match mode: empty = prefix, exact = exact, prefer = prefer prefix" },
+          { "name": "strip_prefix", "type": "bool", "required": false, "desc": "是否剥离挂载前缀再转发", "desc_en": "Whether to strip the mount prefix before forwarding" },
+          { "name": "repo_url", "type": "string", "required": false, "desc": "源代码公开仓库（空 = 使用现有 workdir）", "desc_en": "Source code repository (empty reuses the existing workdir)" },
+          { "name": "branch", "type": "string", "required": false, "desc": "分支（空 = 探测默认分支）", "desc_en": "Branch (empty detects the default branch)" },
+          { "name": "git_ref", "type": "string", "required": false, "desc": "指定提交 / 标签（可选）", "desc_en": "Specific commit / tag (optional)" },
+          { "name": "git_subdir", "type": "string", "required": false, "desc": "仓库内子目录（应用根不在仓库根时用）", "desc_en": "Sub-directory inside the repository (when the application root is not the repository root)" },
+          { "name": "git_depth", "type": "int", "required": false, "desc": "浅克隆深度（0 = 不浅克隆）", "desc_en": "Shallow clone depth (0 clones the full history)" },
+          { "name": "build_output", "type": "string", "required": false, "desc": "静态型构建产物目录（相对 workdir；空 = 执行端自动探测）", "desc_en": "Build output directory for static sites, relative to the workdir (empty lets the executor detect it)" }
         ] },
-        { "method": "POST", "path": "/site/app/git-update", "summary": "拉取最新代码 + 重建 + 重启（即「应用重新部署」），最适合自动化", "params": [
-          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "name", "type": "string", "required": true, "desc": "应用名（站点内唯一）" }
+        { "method": "POST", "path": "/site/app/git-update", "summary": "拉取最新代码 + 重建 + 重启（即「应用重新部署」），最适合自动化", "summary_en": "Pull the latest code, rebuild and restart (that is, redeploy the application); the best fit for automation", "params": [
+          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "name", "type": "string", "required": true, "desc": "应用名（站点内唯一）", "desc_en": "Application name (unique within the site)" }
         ] },
-        { "method": "POST", "path": "/site/app/action", "summary": "对应用执行启停动作", "params": [
-          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "name", "type": "string", "required": true, "desc": "应用名" },
-          { "name": "action", "type": "string", "required": true, "desc": "start / stop / restart / enable / disable" }
+        { "method": "POST", "path": "/site/app/action", "summary": "对应用执行启停动作", "summary_en": "Run a start / stop action on an application", "params": [
+          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "name", "type": "string", "required": true, "desc": "应用名", "desc_en": "Application name" },
+          { "name": "action", "type": "string", "required": true, "desc": "start / stop / restart / enable / disable", "desc_en": "start / stop / restart / enable / disable" }
         ] },
-        { "method": "POST", "path": "/site/app/remove", "summary": "移除应用（停止并删除进程配置；可选删数据）", "params": [
-          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "name", "type": "string", "required": true, "desc": "应用名" }
+        { "method": "POST", "path": "/site/app/remove", "summary": "移除应用（停止并删除进程配置；可选删数据）", "summary_en": "Remove an application (stops it and deletes the process configuration; deleting the data is optional)", "params": [
+          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "name", "type": "string", "required": true, "desc": "应用名", "desc_en": "Application name" }
         ] },
-        { "method": "GET", "path": "/site/app/log", "summary": "应用运行日志尾部（stdout / stderr）", "params": [
-          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID" },
-          { "name": "name", "type": "string", "required": true, "desc": "应用名" },
-          { "name": "lines", "type": "int", "required": false, "desc": "返回行数，默认 200" }
+        { "method": "GET", "path": "/site/app/log", "summary": "应用运行日志尾部（stdout / stderr）", "summary_en": "Tail of the application log (stdout / stderr)", "params": [
+          { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" },
+          { "name": "name", "type": "string", "required": true, "desc": "应用名", "desc_en": "Application name" },
+          { "name": "lines", "type": "int", "required": false, "desc": "返回行数，默认 200", "desc_en": "Number of lines to return, defaults to 200" }
         ] }
       ]
     },
     {
       "name": "开发（API Token）",
-      "description": "本组接口即本页面数据来源",
+      "description": "本组接口即本页面数据来源", "description_en": "These endpoints are the data source of this page",
       "endpoints": [
-        { "method": "GET", "path": "/dev/api-token/list", "summary": "当前账号的 API Token 列表（只含前缀，不返回完整值）" },
-        { "method": "POST", "path": "/dev/api-token/create", "summary": "新建 API Token；完整值仅创建响应中返回一次", "params": [
-          { "name": "name", "type": "string", "required": false, "desc": "备注名称" },
-          { "name": "expire_days", "type": "int", "required": false, "desc": "有效期天数，缺省 / 0 表示永不过期" }
+        { "method": "GET", "path": "/dev/api-token/list", "summary": "当前账号的 API Token 列表（只含前缀，不返回完整值）", "summary_en": "List the current account's API tokens (prefix only, never the full value)" },
+        { "method": "POST", "path": "/dev/api-token/create", "summary": "新建 API Token；完整值仅创建响应中返回一次", "summary_en": "Create an API token; the full value is returned once, in the creation response", "params": [
+          { "name": "name", "type": "string", "required": false, "desc": "备注名称", "desc_en": "Display name" },
+          { "name": "expire_days", "type": "int", "required": false, "desc": "有效期天数，缺省 / 0 表示永不过期", "desc_en": "Validity in days; omitted or 0 means it never expires" }
         ] },
-        { "method": "POST", "path": "/dev/api-token/update", "summary": "修改备注或启停用", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "Token ID" },
-          { "name": "name", "type": "string", "required": false, "desc": "新备注" },
-          { "name": "status", "type": "int", "required": false, "desc": "1 启用 / 0 停用" }
+        { "method": "POST", "path": "/dev/api-token/update", "summary": "修改备注或启停用", "summary_en": "Change the remark or the enabled state", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "Token ID", "desc_en": "Token ID" },
+          { "name": "name", "type": "string", "required": false, "desc": "新备注", "desc_en": "New remark" },
+          { "name": "status", "type": "int", "required": false, "desc": "1 启用 / 0 停用", "desc_en": "1 enables, 0 disables" }
         ] },
-        { "method": "POST", "path": "/dev/api-token/delete", "summary": "吊销（删除）API Token", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "Token ID" }
+        { "method": "POST", "path": "/dev/api-token/delete", "summary": "吊销（删除）API Token", "summary_en": "Revoke (delete) an API token", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "Token ID", "desc_en": "Token ID" }
         ] },
-        { "method": "GET", "path": "/dev/api-docs", "summary": "API 文档数据（当前页面）" }
+        { "method": "GET", "path": "/dev/api-docs", "summary": "API 文档数据（当前页面）", "summary_en": "API documentation data (this very page)" }
       ]
     },
     {
       "name": "SSL/TLS（证书管理）",
-      "description": "SSL 证书（crt / key / ca-bundle / csr）的导入、自签名生成与 Let's Encrypt 自动申请",
+      "description": "SSL 证书（crt / key / ca-bundle / csr）的导入、自签名生成与 Let's Encrypt 自动申请", "description_en": "Import SSL certificates (crt / key / ca-bundle / csr), generate self-signed ones and request them from Let's Encrypt",
       "endpoints": [
-        { "method": "GET", "path": "/ssl/cert/list", "summary": "证书列表（不含私钥等内容，只含元信息）" },
-        { "method": "GET", "path": "/ssl/cert/detail", "summary": "证书详情（含 crt / key / ca-bundle / csr 明文）", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "证书 ID" }
+        { "method": "GET", "path": "/ssl/cert/list", "summary": "证书列表（不含私钥等内容，只含元信息）", "summary_en": "List certificates (metadata only, never the key material)" },
+        { "method": "GET", "path": "/ssl/cert/detail", "summary": "证书详情（含 crt / key / ca-bundle / csr 明文）", "summary_en": "Certificate details, including the crt / key / ca-bundle / csr in plain text", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "证书 ID", "desc_en": "Certificate ID" }
         ] },
-        { "method": "POST", "path": "/ssl/cert/parse", "summary": "解析证书 / CSR：自动读取域名（SAN + CN）、有效期、签发者、公钥、指纹；传 key_pem 时一并校验两者是否配对", "params": [
-          { "name": "pem", "type": "string", "required": true, "desc": "PEM 文本（证书 crt 或 CSR；多张证书时只解析第一张叶子证书）" },
-          { "name": "key_pem", "type": "string", "required": false, "desc": "私钥 PEM；提供时返回 key_match（true/false）或 key_error（私钥无法解析）" }
+        { "method": "POST", "path": "/ssl/cert/parse", "summary": "解析证书 / CSR：自动读取域名（SAN + CN）、有效期、签发者、公钥、指纹；传 key_pem 时一并校验两者是否配对", "summary_en": "Parse a certificate / CSR: reads the domains (SAN + CN), validity, issuer, public key and fingerprints; when key_pem is supplied it also checks that the two match", "params": [
+          { "name": "pem", "type": "string", "required": true, "desc": "PEM 文本（证书 crt 或 CSR；多张证书时只解析第一张叶子证书）", "desc_en": "PEM text (a certificate or a CSR; with several certificates only the first leaf is parsed)" },
+          { "name": "key_pem", "type": "string", "required": false, "desc": "私钥 PEM；提供时返回 key_match（true/false）或 key_error（私钥无法解析）", "desc_en": "Private key PEM; when provided the response carries key_match (true/false) or key_error (the key could not be parsed)" }
         ] },
-        { "method": "POST", "path": "/ssl/cert/add", "summary": "手动添加证书（至少提供 cert / key / csr 之一；域名留空时自动从证书解析；cert 与 key 同时提供时会校验配对，不匹配则拒绝）", "params": [
-          { "name": "name", "type": "string", "required": true, "desc": "证书名称" },
-          { "name": "domains", "type": "string", "required": false, "desc": "覆盖域名，逗号分隔" },
-          { "name": "cert_content", "type": "string", "required": false, "desc": "证书 PEM（crt）" },
-          { "name": "key_content", "type": "string", "required": false, "desc": "私钥 PEM（key）" },
-          { "name": "ca_bundle", "type": "string", "required": false, "desc": "CA 中间链 PEM" },
-          { "name": "csr", "type": "string", "required": false, "desc": "CSR PEM" },
-          { "name": "remark", "type": "string", "required": false, "desc": "备注" }
+        { "method": "POST", "path": "/ssl/cert/add", "summary": "手动添加证书（至少提供 cert / key / csr 之一；域名留空时自动从证书解析；cert 与 key 同时提供时会校验配对，不匹配则拒绝）", "summary_en": "Add a certificate manually (at least one of cert / key / csr; domains are parsed from the certificate when left empty; cert and key are checked against each other and a mismatch is rejected)", "params": [
+          { "name": "name", "type": "string", "required": true, "desc": "证书名称", "desc_en": "Certificate name" },
+          { "name": "domains", "type": "string", "required": false, "desc": "覆盖域名，逗号分隔", "desc_en": "Domains to record, comma separated" },
+          { "name": "cert_content", "type": "string", "required": false, "desc": "证书 PEM（crt）", "desc_en": "Certificate PEM (crt)" },
+          { "name": "key_content", "type": "string", "required": false, "desc": "私钥 PEM（key）", "desc_en": "Private key PEM (key)" },
+          { "name": "ca_bundle", "type": "string", "required": false, "desc": "CA 中间链 PEM", "desc_en": "CA intermediate chain PEM" },
+          { "name": "csr", "type": "string", "required": false, "desc": "CSR PEM", "desc_en": "CSR PEM" },
+          { "name": "remark", "type": "string", "required": false, "desc": "备注", "desc_en": "Remark" }
         ] },
-        { "method": "POST", "path": "/ssl/cert/update", "summary": "修改证书（名称 / 内容 / 备注 / 状态）；PEM 四段未传则保持原值，传空串才清空；key 与 cert 不匹配时拒绝", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "证书 ID" },
-          { "name": "name", "type": "string", "required": true, "desc": "证书名称" },
-          { "name": "status", "type": "int", "required": false, "desc": "1 启用 / 0 停用" }
+        { "method": "POST", "path": "/ssl/cert/update", "summary": "修改证书（名称 / 内容 / 备注 / 状态）；PEM 四段未传则保持原值，传空串才清空；key 与 cert 不匹配时拒绝", "summary_en": "Update a certificate (name / content / remark / status); omitted PEM sections keep their value and only an empty string clears them; a key that does not match the certificate is rejected", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "证书 ID", "desc_en": "Certificate ID" },
+          { "name": "name", "type": "string", "required": true, "desc": "证书名称", "desc_en": "Certificate name" },
+          { "name": "status", "type": "int", "required": false, "desc": "1 启用 / 0 停用", "desc_en": "1 enables, 0 disables" }
         ] },
-        { "method": "POST", "path": "/ssl/cert/delete", "summary": "删除证书", "params": [
-          { "name": "id", "type": "int", "required": true, "desc": "证书 ID" }
+        { "method": "POST", "path": "/ssl/cert/delete", "summary": "删除证书", "summary_en": "Delete a certificate", "params": [
+          { "name": "id", "type": "int", "required": true, "desc": "证书 ID", "desc_en": "Certificate ID" }
         ] },
-        { "method": "POST", "path": "/ssl/cert/self-sign", "summary": "生成自签名证书（rcgen，支持域名与 IP，保存 crt/key/csr）", "params": [
-          { "name": "name", "type": "string", "required": true, "desc": "证书名称" },
-          { "name": "domains", "type": "string", "required": true, "desc": "域名 / IP，逗号分隔" },
-          { "name": "days", "type": "int", "required": false, "desc": "有效天数，默认 365" },
-          { "name": "remark", "type": "string", "required": false, "desc": "备注" }
+        { "method": "POST", "path": "/ssl/cert/self-sign", "summary": "生成自签名证书（rcgen，支持域名与 IP，保存 crt/key/csr）", "summary_en": "Generate a self-signed certificate (rcgen; accepts domains and IPs, stores crt/key/csr)", "params": [
+          { "name": "name", "type": "string", "required": true, "desc": "证书名称", "desc_en": "Certificate name" },
+          { "name": "domains", "type": "string", "required": true, "desc": "域名 / IP，逗号分隔", "desc_en": "Domains / IPs, comma separated" },
+          { "name": "days", "type": "int", "required": false, "desc": "有效天数，默认 365", "desc_en": "Validity in days, defaults to 365" },
+          { "name": "remark", "type": "string", "required": false, "desc": "备注", "desc_en": "Remark" }
         ] },
-        { "method": "POST", "path": "/ssl/cert/letsencrypt", "summary": "向 Let's Encrypt 申请证书（ACME HTTP-01，需 80 端口可达）", "params": [
-          { "name": "domains", "type": "string", "required": true, "desc": "域名（不可为 IP），逗号分隔，首个为主域名" },
-          { "name": "email", "type": "string", "required": true, "desc": "ACME 账户邮箱" },
-          { "name": "name", "type": "string", "required": false, "desc": "证书名称，缺省用主域名" },
-          { "name": "staging", "type": "bool", "required": false, "desc": "true 使用 Let's Encrypt 测试环境" },
-          { "name": "remark", "type": "string", "required": false, "desc": "备注" }
+        { "method": "POST", "path": "/ssl/cert/letsencrypt", "summary": "向 Let's Encrypt 申请证书（ACME HTTP-01，需 80 端口可达）", "summary_en": "Request a certificate from Let's Encrypt (ACME HTTP-01, port 80 must be reachable)", "params": [
+          { "name": "domains", "type": "string", "required": true, "desc": "域名（不可为 IP），逗号分隔，首个为主域名", "desc_en": "Domains (IPs not allowed), comma separated; the first is the primary domain" },
+          { "name": "email", "type": "string", "required": true, "desc": "ACME 账户邮箱", "desc_en": "ACME account e-mail" },
+          { "name": "name", "type": "string", "required": false, "desc": "证书名称，缺省用主域名", "desc_en": "Certificate name; defaults to the primary domain" },
+          { "name": "staging", "type": "bool", "required": false, "desc": "true 使用 Let's Encrypt 测试环境", "desc_en": "true uses the Let's Encrypt staging environment" },
+          { "name": "remark", "type": "string", "required": false, "desc": "备注", "desc_en": "Remark" }
         ] }
       ]
     },
     {
       "name": "Zap 设置（面板自身配置）",
-      "description": "动态修改 zap.yaml 的 server.*：绑定 IP / 监听端口 / 面板 HTTPS 证书 / URL 前缀；仅 admin，保存后需重启 zapd 生效；其中「功能开关」是运行期开关，保存即生效，不需要重启面板",
+      "description": "动态修改 zap.yaml 的 server.*：绑定 IP / 监听端口 / 面板 HTTPS 证书 / URL 前缀；仅 admin，保存后需重启 zapd 生效；其中「功能开关」是运行期开关，保存即生效，不需要重启面板", "description_en": "Modify server.* in zap.yaml: bind address / listening port / panel HTTPS certificate / URL prefix; admin only, and saving takes effect after zapd restarts. The feature switches on this page are different — they are runtime switches and apply immediately, without restarting the panel",
       "endpoints": [
-        { "method": "GET", "path": "/system/config/zap", "summary": "读取 Zap 设置：server 配置、当前面板证书信息（CN / 域名 / 有效期 / 是否与私钥匹配）、证书库可选证书、zap.yaml 路径与加载状态" },
-        { "method": "POST", "path": "/system/config/zap", "summary": "保存 Zap 设置，按 Tab 部分提交（只传本次修改的部分，未传字段保持不变）", "params": [
-          { "name": "server", "type": "object", "required": false, "desc": "服务设置：address（绑定 IP，如 0.0.0.0）、port（1-65535）、url_prefix（留空表示不启用前缀）" },
-          { "name": "ssl", "type": "object", "required": false, "desc": "证书设置：source（self-signed / library / manual）、cert_id（library 时必填）、cert_file、key_file、cert_content、key_content（manual 时必填，PEM 且需与证书匹配）" }
+        { "method": "GET", "path": "/system/config/zap", "summary": "读取 Zap 设置：server 配置、当前面板证书信息（CN / 域名 / 有效期 / 是否与私钥匹配）、证书库可选证书、zap.yaml 路径与加载状态", "summary_en": "Read ZAP settings: the server block, the current panel certificate (CN / domains / validity / whether it matches the key), the certificates available from the certificate store, and the zap.yaml path and load status" },
+        { "method": "POST", "path": "/system/config/zap", "summary": "保存 Zap 设置，按 Tab 部分提交（只传本次修改的部分，未传字段保持不变）", "summary_en": "Save ZAP settings, submitted per tab: send only the section you changed, omitted fields keep their current value", "params": [
+          { "name": "server", "type": "object", "required": false, "desc": "服务设置：address（绑定 IP，如 0.0.0.0）、port（1-65535）、url_prefix（留空表示不启用前缀）", "desc_en": "Server settings: address (bind IP, e.g. 0.0.0.0), port (1-65535), url_prefix (empty means no prefix)" },
+          { "name": "ssl", "type": "object", "required": false, "desc": "证书设置：source（self-signed / library / manual）、cert_id（library 时必填）、cert_file、key_file、cert_content、key_content（manual 时必填，PEM 且需与证书匹配）", "desc_en": "Certificate settings: source (self-signed / library / manual), cert_id (required for library), cert_file, key_file, cert_content, key_content (required for manual, PEM and matching the certificate)" }
         ] },
-        { "method": "POST", "path": "/system/config/zap/ssl/self-sign", "summary": "删除现有证书文件并重新签发自签证书（重启 zapd 后生效）" },
+        { "method": "POST", "path": "/system/config/zap/ssl/self-sign", "summary": "删除现有证书文件并重新签发自签证书（重启 zapd 后生效）", "summary_en": "Delete the existing certificate files and issue a fresh self-signed certificate (takes effect after zapd restarts)" },
         { "method": "GET", "path": "/system/config/cluster", "summary": "读取集群功能开关：enabled 当前生效值、manual 管理员是否显式设置过（false = 按是否已纳管节点自动判定）、node_count 现有节点数", "summary_en": "Read the cluster feature switch: enabled, manual (false = derived from whether any node is managed), node_count" },
-        { "method": "POST", "path": "/system/config/cluster", "summary": "保存集群功能开关，保存即生效：关闭后侧栏「集群」菜单与动态路由消失、节点采集与告警巡检停止、集群接口返回 403，但节点配置与历史数据原样保留（仅 admin）", "params": [
-          { "name": "enabled", "type": "bool", "required": true, "desc": "true 开启 / false 关闭；写入即为显式值，此后不再跟随节点数量自动变化" }
+        { "method": "POST", "path": "/system/config/cluster", "summary": "保存集群功能开关，保存即生效：关闭后侧栏「集群」菜单与动态路由消失、节点采集与告警巡检停止、集群接口返回 403，但节点配置与历史数据原样保留（仅 admin）", "summary_en": "Save the cluster feature switch; takes effect immediately. Closing it removes the Cluster menu and its dynamic routes from the sidebar, stops node sampling and the alert sweep, and makes cluster endpoints return 403, while node configuration and historical data are kept as they are (admin only)", "params": [
+          { "name": "enabled", "type": "bool", "required": true, "desc": "true 开启 / false 关闭；写入即为显式值，此后不再跟随节点数量自动变化", "desc_en": "true turns it on, false turns it off; writing it pins the value, so it no longer follows the number of nodes" }
+        ] },
+        { "method": "GET", "path": "/system/config/reseller", "summary": "读取客户管理（多租户）功能开关：enabled 当前生效值、manual 管理员是否显式设置过（false = 按是否已有客户账号自动判定）、tenant_count 现有客户 / 经销商账号数", "summary_en": "Read the customer management (multi-tenancy) feature switch: enabled, manual (false = derived from whether any customer account exists), tenant_count" },
+        { "method": "POST", "path": "/system/config/reseller", "summary": "保存客户管理功能开关，保存即生效：关闭后侧栏「客户管理」整组菜单（客户列表 / 套餐 / 通知模板 / 群发通知 / 账号能力）与对应动态路由一起消失，客户账号、套餐与授权关系原样保留。与集群不同，这里不给接口加守卫——`/system/user/*` 与「个人中心 → 团队成员」共用，拒了会连带打断成员子账号管理（仅 admin）", "summary_en": "Save the customer management feature switch; takes effect immediately. Closing it removes the whole Customer management group from the sidebar (customer accounts, packages, notification templates, mass mailing, account capabilities) together with its dynamic routes, while accounts, packages and grants are kept as they are. Unlike the cluster switch there is no API guard here: `/system/user/*` is shared with \"Profile → Team members\", so rejecting it would break member sub-accounts too (admin only)", "params": [
+          { "name": "enabled", "type": "bool", "required": true, "desc": "true 开启 / false 关闭；写入即为显式值，此后不再跟随客户账号数量自动变化", "desc_en": "true turns it on, false turns it off; writing it pins the value, so it no longer follows the number of customer accounts" }
         ] }
       ]
     }

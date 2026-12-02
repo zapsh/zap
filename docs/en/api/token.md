@@ -4,11 +4,11 @@ title: Development (API Tokens)
 
 # Development (API Tokens)
 
-> 本组接口即本页面数据来源
+> These endpoints are the data source of this page
 
 ## GET `/dev/api-token/list`
 
-当前账号的 API Token 列表（只含前缀，不返回完整值）
+List the current account's API tokens (prefix only, never the full value)
 
 ```bash
 curl -X GET "https://<host>/api/dev/api-token/list" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/dev/api-token/list" \
 
 ## POST `/dev/api-token/create`
 
-新建 API Token；完整值仅创建响应中返回一次
+Create an API token; the full value is returned once, in the creation response
 
 ```bash
 curl -X POST "https://<host>/api/dev/api-token/create" \
@@ -31,12 +31,12 @@ curl -X POST "https://<host>/api/dev/api-token/create" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| name | string | No | 备注名称 |
-| expire_days | int | No | 有效期天数，缺省 / 0 表示永不过期 |
+| name | string | No | Display name |
+| expire_days | int | No | Validity in days; omitted or 0 means it never expires |
 
 ## POST `/dev/api-token/update`
 
-修改备注或启停用
+Change the remark or the enabled state
 
 ```bash
 curl -X POST "https://<host>/api/dev/api-token/update" \
@@ -52,12 +52,12 @@ curl -X POST "https://<host>/api/dev/api-token/update" \
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
 | id | int | Yes | Token ID |
-| name | string | No | 新备注 |
-| status | int | No | 1 启用 / 0 停用 |
+| name | string | No | New remark |
+| status | int | No | 1 enables, 0 disables |
 
 ## POST `/dev/api-token/delete`
 
-吊销（删除）API Token
+Revoke (delete) an API token
 
 ```bash
 curl -X POST "https://<host>/api/dev/api-token/delete" \
@@ -74,7 +74,7 @@ curl -X POST "https://<host>/api/dev/api-token/delete" \
 
 ## GET `/dev/api-docs`
 
-API 文档数据（当前页面）
+API documentation data (this very page)
 
 ```bash
 curl -X GET "https://<host>/api/dev/api-docs" \

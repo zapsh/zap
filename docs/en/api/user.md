@@ -4,11 +4,11 @@ title: Users
 
 # Users
 
-> admin / reseller 创建与管理客户账号
+> Create and manage customer accounts (admin / reseller)
 
 ## GET `/system/user/list`
 
-用户分页列表
+Paginated user list
 
 ```bash
 curl -X GET "https://<host>/api/system/user/list" \
@@ -17,13 +17,13 @@ curl -X GET "https://<host>/api/system/user/list" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| page | int | No | 页码，默认 1 |
-| page_size | int | No | 每页条数，默认 20 |
-| keyword | string | No | 按用户名 / 昵称模糊搜索 |
+| page | int | No | Page number, defaults to 1 |
+| page_size | int | No | Rows per page, defaults to 20 |
+| keyword | string | No | Fuzzy search by username / nickname |
 
 ## POST `/system/user/add`
 
-新增用户
+Create a user
 
 ```bash
 curl -X POST "https://<host>/api/system/user/add" \
@@ -38,13 +38,13 @@ curl -X POST "https://<host>/api/system/user/add" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| username | string | Yes | 用户名 |
-| password | string | Yes | 初始密码 |
-| role | string | Yes | 角色：admin / reseller / user |
+| username | string | Yes | Username |
+| password | string | Yes | Initial password |
+| role | string | Yes | Role: admin / reseller / user |
 
 ## POST `/system/user/update`
 
-修改用户（昵称 / 状态 / 角色 / 重置密码等）
+Update a user (nickname / status / role / password reset, etc.)
 
 ```bash
 curl -X POST "https://<host>/api/system/user/update" \
@@ -53,7 +53,7 @@ curl -X POST "https://<host>/api/system/user/update" \
 
 ## POST `/system/user/delete`
 
-删除用户
+Delete a user
 
 ```bash
 curl -X POST "https://<host>/api/system/user/delete" \
@@ -62,7 +62,7 @@ curl -X POST "https://<host>/api/system/user/delete" \
 
 ## GET `/system/user/resellers`
 
-经销商账号列表（用于选择上级）
+List reseller accounts (used when picking a parent account)
 
 ```bash
 curl -X GET "https://<host>/api/system/user/resellers" \

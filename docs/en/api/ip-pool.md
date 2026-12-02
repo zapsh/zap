@@ -4,11 +4,11 @@ title: IP Pool
 
 # IP Pool
 
-> admin 专属；维护可分配 / 保留的 IP 资源
+> Admin only; maintain assignable / reserved IP resources
 
 ## GET `/system/ip/list`
 
-IP 池分页列表
+Paginated IP pool
 
 ```bash
 curl -X GET "https://<host>/api/system/ip/list" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/system/ip/list" \
 
 ## POST `/system/ip/add`
 
-批量新增 IP（支持网段/范围展开）
+Add IPs in bulk (CIDR blocks and ranges are expanded)
 
 ```bash
 curl -X POST "https://<host>/api/system/ip/add" \
@@ -31,12 +31,12 @@ curl -X POST "https://<host>/api/system/ip/add" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| addresses | string[] | Yes | IP 或 网段（如 1.1.1.0/24） |
-| remark | string | No | 备注 |
+| addresses | string[] | Yes | An IP or a CIDR block (e.g. 1.1.1.0/24) |
+| remark | string | No | Remark |
 
 ## POST `/system/ip/delete`
 
-删除 IP
+Delete an IP
 
 ```bash
 curl -X POST "https://<host>/api/system/ip/delete" \
@@ -45,7 +45,7 @@ curl -X POST "https://<host>/api/system/ip/delete" \
 
 ## POST `/system/ip/update`
 
-修改 IP（备注等）
+Update an IP (remark, etc.)
 
 ```bash
 curl -X POST "https://<host>/api/system/ip/update" \
@@ -54,7 +54,7 @@ curl -X POST "https://<host>/api/system/ip/update" \
 
 ## POST `/system/ip/batch-reserved`
 
-批量设置保留 / 取消保留
+Reserve / unreserve IPs in bulk
 
 ```bash
 curl -X POST "https://<host>/api/system/ip/batch-reserved" \

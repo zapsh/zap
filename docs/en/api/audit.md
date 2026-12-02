@@ -4,11 +4,11 @@ title: System Status & Audit
 
 # System Status & Audit
 
-> 监控大盘 / 操作审计
+> Monitoring dashboard / operation audit
 
 ## GET `/system/info`
 
-主机基础信息（CPU / 内存 / 磁盘 / 网络等）
+Basic host information (CPU / memory / disk / network, etc.)
 
 ```bash
 curl -X GET "https://<host>/api/system/info" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/system/info" \
 
 ## GET `/system/status`
 
-运行状态快照与历史曲线数据
+Runtime snapshot and historical curve data
 
 ```bash
 curl -X GET "https://<host>/api/system/status" \
@@ -26,11 +26,11 @@ curl -X GET "https://<host>/api/system/status" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| range | string | No | 时间范围：live（默认，近 5 分钟原始点）/ 1h / 6h / 24h / 7d / 30d（按时间桶 AVG 降采样，返回 ~120-180 点） |
+| range | string | No | Time range: live (default, raw points from the last 5 minutes) / 1h / 6h / 24h / 7d / 30d (downsampled with AVG per time bucket, returns roughly 120-180 points) |
 
 ## GET `/system/overview`
 
-大盘概览（图表数据源）
+Dashboard overview (chart data source)
 
 ```bash
 curl -X GET "https://<host>/api/system/overview" \
@@ -39,7 +39,7 @@ curl -X GET "https://<host>/api/system/overview" \
 
 ## GET `/system/job/stop`
 
-停止监控采集任务
+Stop the monitoring collector
 
 ```bash
 curl -X GET "https://<host>/api/system/job/stop" \
@@ -48,7 +48,7 @@ curl -X GET "https://<host>/api/system/job/stop" \
 
 ## GET `/system/job/start`
 
-启动监控采集任务
+Start the monitoring collector
 
 ```bash
 curl -X GET "https://<host>/api/system/job/start" \
@@ -57,7 +57,7 @@ curl -X GET "https://<host>/api/system/job/start" \
 
 ## GET `/system/audit/list`
 
-操作审计日志（分页 / 按动作与用户过滤）
+Operation audit log (paginated / filtered by action and user)
 
 ```bash
 curl -X GET "https://<host>/api/system/audit/list" \

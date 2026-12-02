@@ -2,22 +2,17 @@
 title: API Overview
 ---
 
-# Zap 管理后台 API 文档
+# ZAP Control Panel API Reference
 
-::: warning Translation in progress
-Some endpoint descriptions have no English text yet and fall back to the Chinese source.
-Add `summary_en` / `desc_en` fields in `zapd/src/routers/api_docs.json` and re-run `npm run gen:api`.
-:::
-
-> 179 endpoints in total, base path `/api`. The sidebar groups them by feature.
+> 181 endpoints in total, base path `/api`. The sidebar groups them by feature.
 
 ## Authentication
 
-- 所有业务接口需要在请求头携带认证凭据： Authorization: Bearer &lt;token&gt;
-- 支持两种凭据：1) 登录 /api/auth/login 获取的 JWT（短期有效，过期后重新登录或调用 /api/auth/reflash_token 刷新）；2) 长效 API Token（在“开发 → 管理 API Tokens”中创建，形如 zap_ 开头，可设置有效期，随时可吊销）。
-- 不同角色可访问的接口范围不同：admin 拥有全部权限；reseller 管理自己的客户；user 管理自己的资源；demo（只读演示）仅允许 GET 浏览，写操作返回 403。
-- 统一响应结构：{"code": 0, "message": "OK", "data": ...}；code 非 0 表示失败，message 为错误说明。
-- 路径变量用 {name} 表示，调用时替换为实际值。
+- Every business endpoint carries its credential in a request header: Authorization: Bearer &lt;token&gt;
+- Two kinds of credential are accepted: 1) the JWT from /api/auth/login (short-lived; log in again or call /api/auth/reflash_token once it expires); 2) a long-lived API token (created under "Development → Manage API Tokens", prefixed with zap_, optionally expiring and revocable at any time).
+- What a caller may reach depends on the role: admin has every permission; reseller manages its own customers; user manages its own resources; demo (read-only demo) may only browse with GET and every write returns 403.
+- Uniform response shape: {"code": 0, "message": "OK", "data": ...}; any code other than 0 means failure and message explains it.
+- Path variables are written {name} and must be replaced with real values when calling.
 
 ## Unified Response
 
@@ -50,4 +45,4 @@ Any `code` other than 0 means failure; `message` carries a human-readable error 
 | [Site Applications](/en/api/site-app) | 9 |
 | [Development (API Tokens)](/en/api/token) | 5 |
 | [SSL/TLS (Certificates)](/en/api/ssl) | 8 |
-| [ZAP Settings](/en/api/zap-config) | 5 |
+| [ZAP Settings](/en/api/zap-config) | 7 |

@@ -4,11 +4,11 @@ title: Server Time & Network
 
 # Server Time & Network
 
-> admin 专属
+> Admin only
 
 ## GET `/system/config/time`
 
-查询系统当前时间与时区
+Read the system time and time zone
 
 ```bash
 curl -X GET "https://<host>/api/system/config/time" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/system/config/time" \
 
 ## POST `/system/config/time/sync`
 
-NTP 时间同步
+Synchronise the clock via NTP
 
 ```bash
 curl -X POST "https://<host>/api/system/config/time/sync" \
@@ -26,7 +26,7 @@ curl -X POST "https://<host>/api/system/config/time/sync" \
 
 ## POST `/system/config/time/timezone`
 
-设置时区
+Set the time zone
 
 ```bash
 curl -X POST "https://<host>/api/system/config/time/timezone" \
@@ -35,7 +35,7 @@ curl -X POST "https://<host>/api/system/config/time/timezone" \
 
 ## GET `/system/config/time/timezones`
 
-可用时区列表
+List available time zones
 
 ```bash
 curl -X GET "https://<host>/api/system/config/time/timezones" \
@@ -44,7 +44,7 @@ curl -X GET "https://<host>/api/system/config/time/timezones" \
 
 ## GET `/system/config/network`
 
-查询主机名 / DNS 配置
+Read the hostname / DNS configuration
 
 ```bash
 curl -X GET "https://<host>/api/system/config/network" \
@@ -53,7 +53,7 @@ curl -X GET "https://<host>/api/system/config/network" \
 
 ## POST `/system/config/network/hostname`
 
-修改主机名
+Change the hostname
 
 ```bash
 curl -X POST "https://<host>/api/system/config/network/hostname" \
@@ -62,7 +62,7 @@ curl -X POST "https://<host>/api/system/config/network/hostname" \
 
 ## POST `/system/config/network/resolver`
 
-修改 DNS 解析器
+Change the DNS resolvers
 
 ```bash
 curl -X POST "https://<host>/api/system/config/network/resolver" \

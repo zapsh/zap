@@ -4,11 +4,11 @@ title: Site Applications
 
 # Site Applications
 
-> 域名站点下的应用（Application Manager）：能力 / 运行时查询、部署、重新部署、启停、移除与日志。均需 Bearer 鉴权且调用者对 site_id 有访问权
+> Applications under a domain site (Application Manager): capability and runtime lookups, deploy, redeploy, start / stop, remove and logs. All of them require Bearer authentication and access to the site_id
 
 ## GET `/site/app/caps`
 
-站点可部署的应用能力（套餐允许的 app_type 列表与端口段等）
+What this site may deploy (the app_type list and port range allowed by the plan)
 
 ```bash
 curl -X GET "https://<host>/api/site/app/caps" \
@@ -17,11 +17,11 @@ curl -X GET "https://<host>/api/site/app/caps" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| site_id | int | Yes | 站点 ID |
+| site_id | int | Yes | Site ID |
 
 ## GET `/site/app/runtimes`
 
-可用的运行时版本列表（python / nodejs / go 等及其可选项）
+Available runtime versions (python / nodejs / go and their choices)
 
 ```bash
 curl -X GET "https://<host>/api/site/app/runtimes" \
@@ -30,7 +30,7 @@ curl -X GET "https://<host>/api/site/app/runtimes" \
 
 ## GET `/site/app/list_all`
 
-全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir），用于两级下拉
+Every site with its applications (site_id / site_name / name / app_type / workdir), for the two-level dropdown
 
 ```bash
 curl -X GET "https://<host>/api/site/app/list_all" \
@@ -39,7 +39,7 @@ curl -X GET "https://<host>/api/site/app/list_all" \
 
 ## GET `/site/app/list`
 
-某个站点的应用列表
+List the applications of one site
 
 ```bash
 curl -X GET "https://<host>/api/site/app/list" \
@@ -48,11 +48,11 @@ curl -X GET "https://<host>/api/site/app/list" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| site_id | int | Yes | 站点 ID |
+| site_id | int | Yes | Site ID |
 
 ## POST `/site/app/deploy`
 
-部署应用（创建 / 更新并构建；参数较多，适合首次上线或复杂配置）
+Deploy an application (create / update and build; many parameters, meant for a first release or a complex setup)
 
 ```bash
 curl -X POST "https://<host>/api/site/app/deploy" \
@@ -88,34 +88,34 @@ curl -X POST "https://<host>/api/site/app/deploy" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| site_id | int | Yes | 站点 ID（与 domain 二选一） |
-| name | string | Yes | 应用名（站点内唯一），仅字母数字 -_. 且 ≤48 |
-| app_type | string | Yes | python / nodejs / go / static / generic 等（受套餐 caps.types 限制） |
-| runtime_version | string | No | 运行时版本（如 3.11 / 20），空 = 系统默认 |
-| build_cmd | string | No | 部署时先执行的构建命令，空 = 不构建 |
-| create_venv | bool | No | python：是否生成 .venv（默认开启） |
-| workdir | string | No | 工作目录，空 = 站点 web_root |
-| entry | string | No | 入口 |
-| command | string | No | 自定义启动命令（非空则覆盖类型默认模板；generic 必填） |
-| port | int | No | 端口；配合 auto_port 可自动分配 |
-| env | string | No | 环境变量，每行一条 KEY=VALUE |
-| autostart | bool | No | 是否开机 / 部署后自启（默认 true） |
-| install_deps | bool | No | 是否安装依赖（pip / npm） |
-| auto_port | bool | No | 自动分配端口（true 时忽略 port） |
-| domain | string | No | 公开仓库地址（空 = 使用现有 workdir）；也可填域名自动建反向代理站点 |
-| mount_path | string | No | 站点上反代挂载前缀，默认 / |
-| match_mode | string | No | 匹配方式：空=前缀 / exact=精确 / prefer=优先前缀 |
-| strip_prefix | bool | No | 是否剥离挂载前缀再转发 |
-| repo_url | string | No | 源代码公开仓库（空 = 使用现有 workdir） |
-| branch | string | No | 分支（空 = 探测默认分支） |
-| git_ref | string | No | 指定提交 / 标签（可选） |
-| git_subdir | string | No | 仓库内子目录（应用根不在仓库根时用） |
-| git_depth | int | No | 浅克隆深度（0 = 不浅克隆） |
-| build_output | string | No | 静态型构建产物目录（相对 workdir；空 = 执行端自动探测） |
+| site_id | int | Yes | Site ID (either this or domain) |
+| name | string | Yes | Application name (unique within the site), letters, digits and -_. only, at most 48 characters |
+| app_type | string | Yes | python / nodejs / go / static / generic, etc. (restricted by the plan's caps.types) |
+| runtime_version | string | No | Runtime version (e.g. 3.11 / 20); empty uses the system default |
+| build_cmd | string | No | Build command to run first during deployment; empty skips the build |
+| create_venv | bool | No | python: whether to create a .venv (on by default) |
+| workdir | string | No | Working directory; empty uses the site's web_root |
+| entry | string | No | Entry point |
+| command | string | No | Custom start command (overrides the per-type template when set; required for generic) |
+| port | int | No | Port; combined with auto_port it can be assigned automatically |
+| env | string | No | Environment variables, one KEY=VALUE per line |
+| autostart | bool | No | Whether to start it automatically on boot / after deployment (default true) |
+| install_deps | bool | No | Whether to install dependencies (pip / npm) |
+| auto_port | bool | No | Assign the port automatically (ignores port when true) |
+| domain | string | No | Public repository URL (empty reuses the existing workdir); a domain instead creates a reverse-proxy site automatically |
+| mount_path | string | No | Mount prefix of the reverse proxy on the site, defaults to / |
+| match_mode | string | No | Match mode: empty = prefix, exact = exact, prefer = prefer prefix |
+| strip_prefix | bool | No | Whether to strip the mount prefix before forwarding |
+| repo_url | string | No | Source code repository (empty reuses the existing workdir) |
+| branch | string | No | Branch (empty detects the default branch) |
+| git_ref | string | No | Specific commit / tag (optional) |
+| git_subdir | string | No | Sub-directory inside the repository (when the application root is not the repository root) |
+| git_depth | int | No | Shallow clone depth (0 clones the full history) |
+| build_output | string | No | Build output directory for static sites, relative to the workdir (empty lets the executor detect it) |
 
 ## POST `/site/app/git-update`
 
-拉取最新代码 + 重建 + 重启（即「应用重新部署」），最适合自动化
+Pull the latest code, rebuild and restart (that is, redeploy the application); the best fit for automation
 
 ```bash
 curl -X POST "https://<host>/api/site/app/git-update" \
@@ -129,12 +129,12 @@ curl -X POST "https://<host>/api/site/app/git-update" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| site_id | int | Yes | 站点 ID |
-| name | string | Yes | 应用名（站点内唯一） |
+| site_id | int | Yes | Site ID |
+| name | string | Yes | Application name (unique within the site) |
 
 ## POST `/site/app/action`
 
-对应用执行启停动作
+Run a start / stop action on an application
 
 ```bash
 curl -X POST "https://<host>/api/site/app/action" \
@@ -149,13 +149,13 @@ curl -X POST "https://<host>/api/site/app/action" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| site_id | int | Yes | 站点 ID |
-| name | string | Yes | 应用名 |
+| site_id | int | Yes | Site ID |
+| name | string | Yes | Application name |
 | action | string | Yes | start / stop / restart / enable / disable |
 
 ## POST `/site/app/remove`
 
-移除应用（停止并删除进程配置；可选删数据）
+Remove an application (stops it and deletes the process configuration; deleting the data is optional)
 
 ```bash
 curl -X POST "https://<host>/api/site/app/remove" \
@@ -169,12 +169,12 @@ curl -X POST "https://<host>/api/site/app/remove" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| site_id | int | Yes | 站点 ID |
-| name | string | Yes | 应用名 |
+| site_id | int | Yes | Site ID |
+| name | string | Yes | Application name |
 
 ## GET `/site/app/log`
 
-应用运行日志尾部（stdout / stderr）
+Tail of the application log (stdout / stderr)
 
 ```bash
 curl -X GET "https://<host>/api/site/app/log" \
@@ -183,7 +183,7 @@ curl -X GET "https://<host>/api/site/app/log" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| site_id | int | Yes | 站点 ID |
-| name | string | Yes | 应用名 |
-| lines | int | No | 返回行数，默认 200 |
+| site_id | int | Yes | Site ID |
+| name | string | Yes | Application name |
+| lines | int | No | Number of lines to return, defaults to 200 |
 

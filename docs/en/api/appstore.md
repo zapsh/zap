@@ -4,11 +4,11 @@ title: App Store
 
 # App Store
 
-> Git 源应用 / 脚本安装、运行与日志
+> Install, run and inspect Git-sourced apps and scripts
 
 ## GET `/appstore/repos`
 
-Git 仓库源列表
+List Git repository sources
 
 ```bash
 curl -X GET "https://<host>/api/appstore/repos" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/appstore/repos" \
 
 ## POST `/appstore/repos/add`
 
-新增仓库源
+Add a repository source
 
 ```bash
 curl -X POST "https://<host>/api/appstore/repos/add" \
@@ -26,7 +26,7 @@ curl -X POST "https://<host>/api/appstore/repos/add" \
 
 ## POST `/appstore/repos/remove`
 
-移除仓库源
+Remove a repository source
 
 ```bash
 curl -X POST "https://<host>/api/appstore/repos/remove" \
@@ -35,7 +35,7 @@ curl -X POST "https://<host>/api/appstore/repos/remove" \
 
 ## POST `/appstore/repos/update`
 
-更新仓库源配置
+Update a repository source
 
 ```bash
 curl -X POST "https://<host>/api/appstore/repos/update" \
@@ -44,7 +44,7 @@ curl -X POST "https://<host>/api/appstore/repos/update" \
 
 ## GET `/appstore/packages`
 
-可安装应用 / 包列表
+List installable apps / packages
 
 ```bash
 curl -X GET "https://<host>/api/appstore/packages" \
@@ -53,7 +53,7 @@ curl -X GET "https://<host>/api/appstore/packages" \
 
 ## POST `/appstore/install`
 
-安装应用
+Install an app
 
 ```bash
 curl -X POST "https://<host>/api/appstore/install" \
@@ -62,7 +62,7 @@ curl -X POST "https://<host>/api/appstore/install" \
 
 ## POST `/appstore/uninstall`
 
-卸载应用
+Uninstall an app
 
 ```bash
 curl -X POST "https://<host>/api/appstore/uninstall" \
@@ -71,7 +71,7 @@ curl -X POST "https://<host>/api/appstore/uninstall" \
 
 ## POST `/appstore/upgrade`
 
-升级应用
+Upgrade an app
 
 ```bash
 curl -X POST "https://<host>/api/appstore/upgrade" \
@@ -80,7 +80,7 @@ curl -X POST "https://<host>/api/appstore/upgrade" \
 
 ## GET `/appstore/scripts/tree`
 
-脚本文件树
+Script file tree
 
 ```bash
 curl -X GET "https://<host>/api/appstore/scripts/tree" \
@@ -89,7 +89,7 @@ curl -X GET "https://<host>/api/appstore/scripts/tree" \
 
 ## GET `/appstore/script/read`
 
-读取脚本内容
+Read a script
 
 ```bash
 curl -X GET "https://<host>/api/appstore/script/read" \
@@ -98,7 +98,7 @@ curl -X GET "https://<host>/api/appstore/script/read" \
 
 ## POST `/appstore/script/write`
 
-保存脚本
+Save a script
 
 ```bash
 curl -X POST "https://<host>/api/appstore/script/write" \
@@ -107,7 +107,7 @@ curl -X POST "https://<host>/api/appstore/script/write" \
 
 ## POST `/appstore/script/run`
 
-运行脚本 / 安装任务
+Run a script / install task
 
 ```bash
 curl -X POST "https://<host>/api/appstore/script/run" \
@@ -116,7 +116,7 @@ curl -X POST "https://<host>/api/appstore/script/run" \
 
 ## POST `/appstore/script/stop`
 
-停止运行中的任务
+Stop a running task
 
 ```bash
 curl -X POST "https://<host>/api/appstore/script/stop" \
@@ -125,7 +125,7 @@ curl -X POST "https://<host>/api/appstore/script/stop" \
 
 ## GET `/appstore/runs`
 
-历史运行记录
+Past runs
 
 ```bash
 curl -X GET "https://<host>/api/appstore/runs" \
@@ -134,7 +134,7 @@ curl -X GET "https://<host>/api/appstore/runs" \
 
 ## GET `/appstore/log/{run_id}`
 
-运行日志
+Run log
 
 ```bash
 curl -X GET "https://<host>/api/appstore/log/{run_id}" \
@@ -143,7 +143,7 @@ curl -X GET "https://<host>/api/appstore/log/{run_id}" \
 
 ## WS `/appstore/ws/{run_id}`
 
-WebSocket 实时日志流
+WebSocket live log stream
 
 ```bash
 curl -X WS "https://<host>/api/appstore/ws/{run_id}" \

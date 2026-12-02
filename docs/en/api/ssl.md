@@ -4,11 +4,11 @@ title: SSL/TLS (Certificates)
 
 # SSL/TLS (Certificates)
 
-> SSL 证书（crt / key / ca-bundle / csr）的导入、自签名生成与 Let's Encrypt 自动申请
+> Import SSL certificates (crt / key / ca-bundle / csr), generate self-signed ones and request them from Let's Encrypt
 
 ## GET `/ssl/cert/list`
 
-证书列表（不含私钥等内容，只含元信息）
+List certificates (metadata only, never the key material)
 
 ```bash
 curl -X GET "https://<host>/api/ssl/cert/list" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/ssl/cert/list" \
 
 ## GET `/ssl/cert/detail`
 
-证书详情（含 crt / key / ca-bundle / csr 明文）
+Certificate details, including the crt / key / ca-bundle / csr in plain text
 
 ```bash
 curl -X GET "https://<host>/api/ssl/cert/detail" \
@@ -26,11 +26,11 @@ curl -X GET "https://<host>/api/ssl/cert/detail" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 证书 ID |
+| id | int | Yes | Certificate ID |
 
 ## POST `/ssl/cert/parse`
 
-解析证书 / CSR：自动读取域名（SAN + CN）、有效期、签发者、公钥、指纹；传 key_pem 时一并校验两者是否配对
+Parse a certificate / CSR: reads the domains (SAN + CN), validity, issuer, public key and fingerprints; when key_pem is supplied it also checks that the two match
 
 ```bash
 curl -X POST "https://<host>/api/ssl/cert/parse" \
@@ -44,12 +44,12 @@ curl -X POST "https://<host>/api/ssl/cert/parse" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| pem | string | Yes | PEM 文本（证书 crt 或 CSR；多张证书时只解析第一张叶子证书） |
-| key_pem | string | No | 私钥 PEM；提供时返回 key_match（true/false）或 key_error（私钥无法解析） |
+| pem | string | Yes | PEM text (a certificate or a CSR; with several certificates only the first leaf is parsed) |
+| key_pem | string | No | Private key PEM; when provided the response carries key_match (true/false) or key_error (the key could not be parsed) |
 
 ## POST `/ssl/cert/add`
 
-手动添加证书（至少提供 cert / key / csr 之一；域名留空时自动从证书解析；cert 与 key 同时提供时会校验配对，不匹配则拒绝）
+Add a certificate manually (at least one of cert / key / csr; domains are parsed from the certificate when left empty; cert and key are checked against each other and a mismatch is rejected)
 
 ```bash
 curl -X POST "https://<host>/api/ssl/cert/add" \
@@ -68,17 +68,17 @@ curl -X POST "https://<host>/api/ssl/cert/add" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| name | string | Yes | 证书名称 |
-| domains | string | No | 覆盖域名，逗号分隔 |
-| cert_content | string | No | 证书 PEM（crt） |
-| key_content | string | No | 私钥 PEM（key） |
-| ca_bundle | string | No | CA 中间链 PEM |
+| name | string | Yes | Certificate name |
+| domains | string | No | Domains to record, comma separated |
+| cert_content | string | No | Certificate PEM (crt) |
+| key_content | string | No | Private key PEM (key) |
+| ca_bundle | string | No | CA intermediate chain PEM |
 | csr | string | No | CSR PEM |
-| remark | string | No | 备注 |
+| remark | string | No | Remark |
 
 ## POST `/ssl/cert/update`
 
-修改证书（名称 / 内容 / 备注 / 状态）；PEM 四段未传则保持原值，传空串才清空；key 与 cert 不匹配时拒绝
+Update a certificate (name / content / remark / status); omitted PEM sections keep their value and only an empty string clears them; a key that does not match the certificate is rejected
 
 ```bash
 curl -X POST "https://<host>/api/ssl/cert/update" \
@@ -93,13 +93,13 @@ curl -X POST "https://<host>/api/ssl/cert/update" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 证书 ID |
-| name | string | Yes | 证书名称 |
-| status | int | No | 1 启用 / 0 停用 |
+| id | int | Yes | Certificate ID |
+| name | string | Yes | Certificate name |
+| status | int | No | 1 enables, 0 disables |
 
 ## POST `/ssl/cert/delete`
 
-删除证书
+Delete a certificate
 
 ```bash
 curl -X POST "https://<host>/api/ssl/cert/delete" \
@@ -112,11 +112,11 @@ curl -X POST "https://<host>/api/ssl/cert/delete" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 证书 ID |
+| id | int | Yes | Certificate ID |
 
 ## POST `/ssl/cert/self-sign`
 
-生成自签名证书（rcgen，支持域名与 IP，保存 crt/key/csr）
+Generate a self-signed certificate (rcgen; accepts domains and IPs, stores crt/key/csr)
 
 ```bash
 curl -X POST "https://<host>/api/ssl/cert/self-sign" \
@@ -132,14 +132,14 @@ curl -X POST "https://<host>/api/ssl/cert/self-sign" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| name | string | Yes | 证书名称 |
-| domains | string | Yes | 域名 / IP，逗号分隔 |
-| days | int | No | 有效天数，默认 365 |
-| remark | string | No | 备注 |
+| name | string | Yes | Certificate name |
+| domains | string | Yes | Domains / IPs, comma separated |
+| days | int | No | Validity in days, defaults to 365 |
+| remark | string | No | Remark |
 
 ## POST `/ssl/cert/letsencrypt`
 
-向 Let's Encrypt 申请证书（ACME HTTP-01，需 80 端口可达）
+Request a certificate from Let's Encrypt (ACME HTTP-01, port 80 must be reachable)
 
 ```bash
 curl -X POST "https://<host>/api/ssl/cert/letsencrypt" \
@@ -156,9 +156,9 @@ curl -X POST "https://<host>/api/ssl/cert/letsencrypt" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| domains | string | Yes | 域名（不可为 IP），逗号分隔，首个为主域名 |
-| email | string | Yes | ACME 账户邮箱 |
-| name | string | No | 证书名称，缺省用主域名 |
-| staging | bool | No | true 使用 Let's Encrypt 测试环境 |
-| remark | string | No | 备注 |
+| domains | string | Yes | Domains (IPs not allowed), comma separated; the first is the primary domain |
+| email | string | Yes | ACME account e-mail |
+| name | string | No | Certificate name; defaults to the primary domain |
+| staging | bool | No | true uses the Let's Encrypt staging environment |
+| remark | string | No | Remark |
 

@@ -4,11 +4,11 @@ title: File Management
 
 # File Management
 
-> 浏览服务器文件系统
+> Browse the server file system
 
 ## GET `/system/files/list`
 
-目录列表
+List a directory
 
 ```bash
 curl -X GET "https://<host>/api/system/files/list" \
@@ -17,11 +17,11 @@ curl -X GET "https://<host>/api/system/files/list" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| path | string | Yes | 目录绝对路径 |
+| path | string | Yes | Absolute directory path |
 
 ## GET `/system/files/read`
 
-读取文本文件内容
+Read a text file
 
 ```bash
 curl -X GET "https://<host>/api/system/files/read" \
@@ -30,7 +30,7 @@ curl -X GET "https://<host>/api/system/files/read" \
 
 ## POST `/system/files/write`
 
-写入文本文件
+Write a text file
 
 ```bash
 curl -X POST "https://<host>/api/system/files/write" \
@@ -39,7 +39,7 @@ curl -X POST "https://<host>/api/system/files/write" \
 
 ## POST `/system/files/delete`
 
-删除文件 / 目录
+Delete a file / directory
 
 ```bash
 curl -X POST "https://<host>/api/system/files/delete" \
@@ -48,7 +48,7 @@ curl -X POST "https://<host>/api/system/files/delete" \
 
 ## POST `/system/files/mkdir`
 
-新建目录
+Create a directory
 
 ```bash
 curl -X POST "https://<host>/api/system/files/mkdir" \
@@ -57,7 +57,7 @@ curl -X POST "https://<host>/api/system/files/mkdir" \
 
 ## POST `/system/files/rename`
 
-重命名 / 移动
+Rename / move
 
 ```bash
 curl -X POST "https://<host>/api/system/files/rename" \
@@ -66,7 +66,7 @@ curl -X POST "https://<host>/api/system/files/rename" \
 
 ## GET `/system/files/download`
 
-下载文件（二进制流）
+Download a file (binary stream)
 
 ```bash
 curl -X GET "https://<host>/api/system/files/download" \
@@ -75,7 +75,7 @@ curl -X GET "https://<host>/api/system/files/download" \
 
 ## POST `/system/files/upload`
 
-上传文件（multipart）
+Upload a file (multipart)
 
 ```bash
 curl -X POST "https://<host>/api/system/files/upload" \
@@ -84,7 +84,7 @@ curl -X POST "https://<host>/api/system/files/upload" \
 
 ## GET `/system/files/info`
 
-单个文件详情
+Details of a single file
 
 ```bash
 curl -X GET "https://<host>/api/system/files/info" \
@@ -93,7 +93,7 @@ curl -X GET "https://<host>/api/system/files/info" \
 
 ## GET `/system/files/dir_size`
 
-计算目录（递归）大小
+Compute a directory size (recursively)
 
 ```bash
 curl -X GET "https://<host>/api/system/files/dir_size" \
@@ -102,5 +102,5 @@ curl -X GET "https://<host>/api/system/files/dir_size" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| path | string | Yes | 目录绝对路径 |
+| path | string | Yes | Absolute directory path |
 

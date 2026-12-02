@@ -4,11 +4,11 @@ title: Plugins
 
 # Plugins
 
-> Lua 插件的安装 / 卸载、列表与运行；权限点 plugin:view / run / install / uninstall
+> Install, uninstall, list and run Lua plugins; permission points plugin:view / run / install / uninstall
 
 ## GET `/plugin/list`
 
-插件列表（统一在系统级 $ZAP_PATH/plugins）
+List plugins (all under the system-level $ZAP_PATH/plugins)
 
 ```bash
 curl -X GET "https://<host>/api/plugin/list" \
@@ -17,12 +17,12 @@ curl -X GET "https://<host>/api/plugin/list" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| slot | string | No | 按 ui.placement 槽位过滤，如 site.detail；留空返回全部 |
-| scope | string | No | 按运行作用域过滤：site / system |
+| slot | string | No | Filter by ui.placement slot, e.g. site.detail; empty returns everything |
+| scope | string | No | Filter by run scope: site / system |
 
 ## GET `/plugin/ui`
 
-读取插件自带的 HTML 界面内容（前端塞进沙箱 iframe 渲染）
+Read the plugin's own HTML UI (rendered by the front end inside a sandboxed iframe)
 
 ```bash
 curl -X GET "https://<host>/api/plugin/ui" \
@@ -31,12 +31,12 @@ curl -X GET "https://<host>/api/plugin/ui" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| name | string | Yes | 插件名 |
-| level | string | No | user（默认）/ system |
+| name | string | Yes | Plugin name |
+| level | string | No | user (default) / system |
 
 ## POST `/plugin/run`
 
-运行插件（异步插件返回 task_id + log_path）
+Run a plugin (asynchronous plugins return task_id + log_path)
 
 ```bash
 curl -X POST "https://<host>/api/plugin/run" \
@@ -52,14 +52,14 @@ curl -X POST "https://<host>/api/plugin/run" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| name | string | Yes | 插件名（目录名） |
-| action | string | No | manifest.actions 里的动作键，缺省 run |
-| site_id | number | No | scope=site 插件必填，用于解析站点 root 与 Linux 账号 |
-| options | object | No | 运行选项，键为 manifest.options 里的 name |
+| name | string | Yes | Plugin name (directory name) |
+| action | string | No | Action key from manifest.actions, defaults to run |
+| site_id | number | No | Required for scope=site plugins; used to resolve the site root and Linux account |
+| options | object | No | Run options, keyed by the name entries in manifest.options |
 
 ## POST `/plugin/install`
 
-上传插件包安装（multipart：level / force / name / file）
+Install an uploaded plugin package (multipart: level / force / name / file)
 
 ```bash
 curl -X POST "https://<host>/api/plugin/install" \
@@ -75,14 +75,14 @@ curl -X POST "https://<host>/api/plugin/install" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| level | string | No | user（默认，登录用户可装）/ system（仅管理员） |
-| force | string | No | true 时覆盖同名插件 |
-| name | string | No | 插件名，留空取 manifest 里的 name |
-| file | file | Yes | 插件包：.zip / .tar.gz / .tgz / .tar |
+| level | string | No | user (default, any logged-in user) / system (admin only) |
+| force | string | No | Overwrite a plugin with the same name when true |
+| name | string | No | Plugin name; falls back to the manifest name when empty |
+| file | file | Yes | Plugin package: .zip / .tar.gz / .tgz / .tar |
 
 ## POST `/plugin/install-git`
 
-从 Git 仓库安装插件
+Install a plugin from a Git repository
 
 ```bash
 curl -X POST "https://<host>/api/plugin/install-git" \
@@ -99,15 +99,15 @@ curl -X POST "https://<host>/api/plugin/install-git" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| url | string | Yes | 仓库地址：http(s):// / ssh:// / git@ |
-| level | string | No | user（默认）/ system（仅管理员） |
-| git_ref | string | No | 分支 / 标签，留空用默认分支 |
-| name | string | No | 插件名，留空取 manifest 里的 name |
-| force | bool | No | 覆盖同名插件 |
+| url | string | Yes | Repository URL: http(s):// / ssh:// / git@ |
+| level | string | No | user (default) / system (admin only) |
+| git_ref | string | No | Branch / tag; empty uses the default branch |
+| name | string | No | Plugin name; falls back to the manifest name when empty |
+| force | bool | No | Overwrite a plugin with the same name |
 
 ## POST `/plugin/uninstall`
 
-卸载插件（删除整个插件目录）
+Uninstall a plugin (removes the whole plugin directory)
 
 ```bash
 curl -X POST "https://<host>/api/plugin/uninstall" \
@@ -121,12 +121,12 @@ curl -X POST "https://<host>/api/plugin/uninstall" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| name | string | Yes | 插件名 |
-| level | string | No | user（默认）/ system（仅管理员） |
+| name | string | Yes | Plugin name |
+| level | string | No | user (default) / system (admin only) |
 
 ## GET `/plugin/watch`
 
-异步插件日志流（SSE，?token=&log_path=）
+Asynchronous plugin log stream (SSE, ?token=&log_path=)
 
 ```bash
 curl -X GET "https://<host>/api/plugin/watch" \
@@ -135,7 +135,7 @@ curl -X GET "https://<host>/api/plugin/watch" \
 
 ## POST `/plugin/cancel`
 
-取消运行中的异步插件（写取消哨兵文件）
+Cancel a running asynchronous plugin (writes a cancellation sentinel file)
 
 ```bash
 curl -X POST "https://<host>/api/plugin/cancel" \
@@ -149,6 +149,6 @@ curl -X POST "https://<host>/api/plugin/cancel" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| token | string | Yes | JWT（EventSource 不能带自定义头，故走参数） |
-| task_id | string | Yes | plugin/run 返回的 task_id |
+| token | string | Yes | JWT (EventSource cannot set custom headers, so it goes in the query) |
+| task_id | string | Yes | The task_id returned by plugin/run |
 

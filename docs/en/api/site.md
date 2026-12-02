@@ -4,11 +4,11 @@ title: Sites
 
 # Sites
 
-> 一个站点可绑定多个域名与多个 IP；含站点同步、启停、安全（WAF / 限速）、日志与流量分析
+> A site can bind several domains and IPs; covers site synchronisation, start / stop, security (WAF / rate limiting), logs and traffic analytics
 
 ## GET `/site/list`
 
-站点列表（可按关键词搜索域名 / IP）
+List sites (search domains / IPs by keyword)
 
 ```bash
 curl -X GET "https://<host>/api/site/list" \
@@ -17,13 +17,13 @@ curl -X GET "https://<host>/api/site/list" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| search | string | No | 关键词，匹配域名或 IP |
-| status | int | No | 按启用状态过滤（0 / 1） |
-| user_id | int | No | 按归属用户过滤（admin / reseller 用） |
+| search | string | No | Keyword matching a domain or an IP |
+| status | int | No | Filter by enabled state (0 / 1) |
+| user_id | int | No | Filter by owning user (for admin / reseller) |
 
 ## GET `/site/users`
 
-可选归属用户列表（admin / reseller 建站时选归属用户用）
+List users that can own a site (used by admin / reseller when creating one)
 
 ```bash
 curl -X GET "https://<host>/api/site/users" \
@@ -32,7 +32,7 @@ curl -X GET "https://<host>/api/site/users" \
 
 ## GET `/site/feature`
 
-当前账号的站点能力：是否可用反代（proxy）、WAF、自定义目录
+The current account's site capabilities: reverse proxy (proxy), WAF and custom directories
 
 ```bash
 curl -X GET "https://<host>/api/site/feature" \
@@ -41,7 +41,7 @@ curl -X GET "https://<host>/api/site/feature" \
 
 ## GET `/site/loc-directives`
 
-location 附加指令白名单（面板下拉项，与执行端校验同源）
+Whitelist of extra location directives (the panel dropdown, validated against the same source as the executor)
 
 ```bash
 curl -X GET "https://<host>/api/site/loc-directives" \
@@ -50,7 +50,7 @@ curl -X GET "https://<host>/api/site/loc-directives" \
 
 ## POST `/site/add`
 
-新增站点
+Create a site
 
 ```bash
 curl -X POST "https://<host>/api/site/add" \
@@ -74,22 +74,22 @@ curl -X POST "https://<host>/api/site/add" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| user_id | int | No | 归属用户 ID；admin / reseller 必填，普通用户忽略（恒为自己） |
-| name | string | No | 站点名称，留空默认取第一个域名 |
-| domains | string[] | Yes | 绑定的域名列表（可多个） |
-| ips | string[] | No | 绑定的 IP 列表（可多个） |
-| site_type | string | No | 站点类型：php（默认）/ static（纯静态）/ proxy（反向代理） |
-| php_instance | string | No | PHP 实例标识（appstore 已安装 PHP 应用的 instance，如 php74）；空 = 不绑定 |
-| web_root_custom | bool | No | true = 使用归属用户家目录下已有自定义目录（需同时给 web_root） |
-| web_root | string | No | 自定义站点目录绝对路径（web_root_custom=true 时必填） |
-| web_root_sub | string | No | 自动目录自定义子路径（相对归属用户家目录，如 www/blog；空 = 面板默认规划） |
-| ssl_cert_id | int | No | 绑定证书库证书 id；0 = 不启用 HTTPS |
-| force_https | bool | No | 允许 HTTP 跳转 HTTPS（仅绑定证书后生效） |
-| remark | string | No | 备注 |
+| user_id | int | No | Owning user ID; required for admin / reseller, ignored for regular users (always themselves) |
+| name | string | No | Site name; defaults to the first domain when empty |
+| domains | string[] | Yes | Domains to bind (several allowed) |
+| ips | string[] | No | IPs to bind (several allowed) |
+| site_type | string | No | Site type: php (default) / static / proxy (reverse proxy) |
+| php_instance | string | No | PHP instance identifier (the instance of a PHP app installed from the app store, e.g. php74); empty means no binding |
+| web_root_custom | bool | No | true reuses an existing custom directory under the owner's home (web_root must be given too) |
+| web_root | string | No | Absolute path of the custom site directory (required when web_root_custom=true) |
+| web_root_sub | string | No | Custom sub-path of the automatic directory, relative to the owner's home (e.g. www/blog); empty uses the panel's default layout |
+| ssl_cert_id | int | No | Certificate store id to bind; 0 disables HTTPS |
+| force_https | bool | No | Allow the HTTP to HTTPS redirect (only applies once a certificate is bound) |
+| remark | string | No | Remark |
 
 ## POST `/site/update`
 
-修改站点（字段不传则保持原样，传入则整体覆盖；domains / ips / ssl_cert_id 传空或 0 表示清空 / 解绑）
+Update a site (omitted fields stay as they are, supplied ones replace the whole value; an empty domains / ips list or ssl_cert_id 0 clears / unbinds them)
 
 ```bash
 curl -X POST "https://<host>/api/site/update" \
@@ -116,25 +116,25 @@ curl -X POST "https://<host>/api/site/update" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
-| name | string | No | 站点名称 |
-| domains | string[] | No | 整体覆盖域名；不传 = 不变；传空数组 = 清空 |
-| ips | string[] | No | 整体覆盖 IP |
-| run_state | string | No | 运行状态：running / stopped / maintenance（与 status 同时传时以此为准） |
-| status | int | No | 启用状态（0 / 1） |
-| php_instance | string | No | None = 不变；空串 = 清除 PHP 实例绑定 |
-| site_type | string | No | 站点类型（None = 不变） |
-| web_root_custom | bool | No | Some(true)=切到「选择已有目录」；Some(false)=切回面板自动目录 |
-| web_root | string | No | 自定义站点目录绝对路径（web_root_custom=true 且首次指定时必填） |
-| web_root_sub | string | No | 自动目录自定义子路径（Some(非空) 时刷新为 {home}/{sub}） |
-| ssl_cert_id | int | No | None = 不变；Some(0) = 解绑证书；Some(id) = 绑定证书 |
-| force_https | bool | No | 允许 HTTP 跳转 HTTPS（None = 不变） |
-| sec | object | No | 安全配置（WAF / 限速 / 限并发）；None = 不改动。结构见 /site/security/save |
-| remark | string | No | 备注 |
+| id | int | Yes | Site ID |
+| name | string | No | Site name |
+| domains | string[] | No | Replaces the domains; omitted leaves them unchanged, an empty array clears them |
+| ips | string[] | No | Replaces the IPs |
+| run_state | string | No | Runtime state: running / stopped / maintenance (takes precedence when sent together with status) |
+| status | int | No | Enabled state (0 / 1) |
+| php_instance | string | No | None leaves it unchanged; an empty string clears the PHP instance binding |
+| site_type | string | No | Site type (None leaves it unchanged) |
+| web_root_custom | bool | No | Some(true) switches to an existing directory; Some(false) switches back to the panel's automatic directory |
+| web_root | string | No | Absolute path of the custom site directory (required when web_root_custom=true and it is set for the first time) |
+| web_root_sub | string | No | Custom sub-path of the automatic directory (Some(non-empty) refreshes it to {home}/{sub}) |
+| ssl_cert_id | int | No | None leaves it unchanged; Some(0) unbinds the certificate, Some(id) binds it |
+| force_https | bool | No | Allow the HTTP to HTTPS redirect (None leaves it unchanged) |
+| sec | object | No | Security configuration (WAF / rate limiting / connection limiting); None leaves it untouched. See /site/security/save for the shape |
+| remark | string | No | Remark |
 
 ## POST `/site/delete`
 
-删除站点（级联清理域名 / IP 绑定；可选删除网站数据）
+Delete sites (cascades to domain / IP bindings; deleting the site data is optional)
 
 ```bash
 curl -X POST "https://<host>/api/site/delete" \
@@ -148,12 +148,12 @@ curl -X POST "https://<host>/api/site/delete" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| ids | int[] | Yes | 站点 ID 列表（支持批量） |
-| remove_data | bool | No | true = 同时删除站点文档根（网站文件）与日志目录；false / 不传 = 只删配置，保留数据 |
+| ids | int[] | Yes | Site IDs (batch supported) |
+| remove_data | bool | No | true also removes the document root (site files) and the log directory; false or omitted deletes only the configuration and keeps the data |
 
 ## POST `/site/sync`
 
-同步单个站点 vhost 配置（改完配置后让执行端生效）
+Synchronise one site's vhost configuration so the executor picks up the change
 
 ```bash
 curl -X POST "https://<host>/api/site/sync" \
@@ -166,11 +166,11 @@ curl -X POST "https://<host>/api/site/sync" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
+| id | int | Yes | Site ID |
 
 ## POST `/site/sync_all`
 
-同步全部站点 vhost 配置（部署 / 迁移后批量生效用）
+Synchronise every site's vhost configuration (bulk apply after a deploy or migration)
 
 ```bash
 curl -X POST "https://<host>/api/site/sync_all" \
@@ -179,7 +179,7 @@ curl -X POST "https://<host>/api/site/sync_all" \
 
 ## POST `/site/state`
 
-切换站点运行三态（同步 vhost：停止撤软链、维护发维护页）
+Switch the site's three runtime states (synchronises the vhost: stopping removes the symlink, maintenance publishes the maintenance page)
 
 ```bash
 curl -X POST "https://<host>/api/site/state" \
@@ -193,12 +193,12 @@ curl -X POST "https://<host>/api/site/state" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
-| state | string | Yes | running（启动）/ stopped（停止）/ maintenance（维护页） |
+| id | int | Yes | Site ID |
+| state | string | Yes | running (start) / stopped (stop) / maintenance (maintenance page) |
 
 ## POST `/site/dirs`
 
-浏览归属用户家目录下的子目录（供「选择已有目录」用）
+Browse sub-directories of the owner's home (for picking an existing directory)
 
 ```bash
 curl -X POST "https://<host>/api/site/dirs" \
@@ -212,12 +212,12 @@ curl -X POST "https://<host>/api/site/dirs" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| user_id | int | No | 归属用户 id；admin / reseller 可指定他人，普通用户忽略（恒为自己） |
-| path | string | No | 当前浏览目录（不传 = 家目录根），返回其下子目录 |
+| user_id | int | No | Owning user id; admin / reseller may name someone else, regular users have it ignored (always themselves) |
+| path | string | No | Directory being browsed (omitted = the home root); returns its sub-directories |
 
 ## GET `/site/security`
 
-读取站点安全配置（WAF / 限速 / 限并发）+ 两项能力可用性
+Read the site's security configuration (WAF / rate limiting / connection limiting) plus both capability flags
 
 ```bash
 curl -X GET "https://<host>/api/site/security" \
@@ -226,11 +226,11 @@ curl -X GET "https://<host>/api/site/security" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
+| id | int | Yes | Site ID |
 
 ## POST `/site/security/save`
 
-保存站点安全配置并立即同步 vhost（安全片段随配置生效）
+Save the site's security configuration and synchronise the vhost immediately (the security snippet applies with it)
 
 ```bash
 curl -X POST "https://<host>/api/site/security/save" \
@@ -244,12 +244,12 @@ curl -X POST "https://<host>/api/site/security/save" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
-| sec | object | Yes | 安全配置对象：waf_enable(bool), waf_mode(0跟随全局/1拦截/2仅检测), waf_rules(string), waf_audit(bool), whitelist(string,IP/CIDR), limit_dry_run(bool), limit_req_enable(bool), limit_req_rate(u32每秒请求上限), limit_req_burst(u32突发放行), limit_conn_enable(bool), limit_conn_num(u32单IP并发上限) |
+| id | int | Yes | Site ID |
+| sec | object | Yes | Security object: waf_enable(bool), waf_mode (0 follow the global setting / 1 block / 2 detect only), waf_rules(string), waf_audit(bool), whitelist (string, IP / CIDR), limit_dry_run(bool), limit_req_enable(bool), limit_req_rate (u32, request ceiling per second), limit_req_burst (u32, burst allowance), limit_conn_enable(bool), limit_conn_num (u32, concurrent connections per IP) |
 
 ## GET `/site/security/caps`
 
-站点级 WAF 能力：全局是否就绪（waf_ready）、套餐是否允许（waf_allowed）与阻塞原因
+Site-level WAF capability: whether the global setup is ready (waf_ready), whether the plan allows it (waf_allowed) and what blocks it
 
 ```bash
 curl -X GET "https://<host>/api/site/security/caps" \
@@ -258,7 +258,7 @@ curl -X GET "https://<host>/api/site/security/caps" \
 
 ## GET `/site/logs`
 
-站点日志尾部行（当前日志或归档，支持关键词 / 状态码过滤）
+Tail of a site log (the current file or an archive, with keyword / status code filters)
 
 ```bash
 curl -X GET "https://<host>/api/site/logs" \
@@ -267,16 +267,16 @@ curl -X GET "https://<host>/api/site/logs" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
-| kind | string | No | 日志类型：access / error；空 = 默认 |
-| archive | string | No | 归档文件名（来自 /site/logs/archives）；空 = 当前日志 |
-| lines | int | No | 返回行数，默认 200 |
-| keyword | string | No | 关键词过滤 |
-| status | string | No | 按 HTTP 状态码过滤（如 404 / 500） |
+| id | int | Yes | Site ID |
+| kind | string | No | Log type: access / error; empty uses the default |
+| archive | string | No | Archive file name (from /site/logs/archives); empty means the current log |
+| lines | int | No | Number of lines to return, defaults to 200 |
+| keyword | string | No | Keyword filter |
+| status | string | No | Filter by HTTP status code (e.g. 404 / 500) |
 
 ## GET `/site/logs/archives`
 
-当前日志与历史归档列表（供查看 / 下载历史）
+List the current log and its archives (for viewing / downloading history)
 
 ```bash
 curl -X GET "https://<host>/api/site/logs/archives" \
@@ -285,11 +285,11 @@ curl -X GET "https://<host>/api/site/logs/archives" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
+| id | int | Yes | Site ID |
 
 ## POST `/site/logs/clear`
 
-清空站点当前日志
+Truncate the site's current logs
 
 ```bash
 curl -X POST "https://<host>/api/site/logs/clear" \
@@ -303,12 +303,12 @@ curl -X POST "https://<host>/api/site/logs/clear" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
-| kind | string | No | access / error；空 = 两者都清空 |
+| id | int | Yes | Site ID |
+| kind | string | No | access / error; empty clears both |
 
 ## POST `/site/logs/rotate`
 
-手动轮转该站点日志（按天切割 + 归档）
+Rotate this site's logs manually (daily split plus archive)
 
 ```bash
 curl -X POST "https://<host>/api/site/logs/rotate" \
@@ -321,11 +321,11 @@ curl -X POST "https://<host>/api/site/logs/rotate" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
+| id | int | Yes | Site ID |
 
 ## GET `/site/logs/audit`
 
-按 unique_id 反查该站点 WAF 审计明细
+Look up this site's WAF audit details by unique_id
 
 ```bash
 curl -X GET "https://<host>/api/site/logs/audit" \
@@ -334,12 +334,12 @@ curl -X GET "https://<host>/api/site/logs/audit" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
-| unique_id | string | Yes | WAF 审计日志里的 unique_id（高熵随机串） |
+| id | int | Yes | Site ID |
+| unique_id | string | Yes | The unique_id in the WAF audit log (a high-entropy random string) |
 
 ## GET `/site/traffic`
 
-站点流量分析（按天曲线 + Top URL + 汇总）
+Site traffic analytics (daily curve + top URLs + totals)
 
 ```bash
 curl -X GET "https://<host>/api/site/traffic" \
@@ -348,6 +348,6 @@ curl -X GET "https://<host>/api/site/traffic" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| id | int | Yes | 站点 ID |
-| days | int | No | 统计天数，默认 30（0 视为 30，最大 365） |
+| id | int | Yes | Site ID |
+| days | int | No | Number of days to analyse, defaults to 30 (0 counts as 30, maximum 365) |
 

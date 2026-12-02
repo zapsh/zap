@@ -4,11 +4,11 @@ title: SSH Terminal (Connections)
 
 # SSH Terminal (Connections)
 
-> 保存的主机连接；页面内嵌 Web 终端
+> Saved host connections; the page embeds a web terminal
 
 ## GET `/terminal/connections`
 
-已保存的连接列表
+List saved connections
 
 ```bash
 curl -X GET "https://<host>/api/terminal/connections" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/terminal/connections" \
 
 ## GET `/terminal/connections/{id}`
 
-连接详情
+Connection details
 
 ```bash
 curl -X GET "https://<host>/api/terminal/connections/{id}" \
@@ -26,7 +26,7 @@ curl -X GET "https://<host>/api/terminal/connections/{id}" \
 
 ## POST `/terminal/connections/create`
 
-新增连接（主机 / 端口 / 认证方式等）
+Create a connection (host / port / authentication method, etc.)
 
 ```bash
 curl -X POST "https://<host>/api/terminal/connections/create" \
@@ -35,7 +35,7 @@ curl -X POST "https://<host>/api/terminal/connections/create" \
 
 ## POST `/terminal/connections/{id}/update`
 
-修改连接
+Update a connection
 
 ```bash
 curl -X POST "https://<host>/api/terminal/connections/{id}/update" \
@@ -44,7 +44,7 @@ curl -X POST "https://<host>/api/terminal/connections/{id}/update" \
 
 ## POST `/terminal/connections/{id}/delete`
 
-删除连接
+Delete a connection
 
 ```bash
 curl -X POST "https://<host>/api/terminal/connections/{id}/delete" \
@@ -53,7 +53,7 @@ curl -X POST "https://<host>/api/terminal/connections/{id}/delete" \
 
 ## GET `/terminal/connections/test`
 
-测试连接连通性
+Test connectivity
 
 ```bash
 curl -X GET "https://<host>/api/terminal/connections/test" \
@@ -62,7 +62,7 @@ curl -X GET "https://<host>/api/terminal/connections/test" \
 
 ## POST `/terminal/connections/{id}/push-key`
 
-推送本机公钥到目标主机
+Push the local public key to the target host
 
 ```bash
 curl -X POST "https://<host>/api/terminal/connections/{id}/push-key" \
@@ -71,7 +71,7 @@ curl -X POST "https://<host>/api/terminal/connections/{id}/push-key" \
 
 ## POST `/terminal/push-key`
 
-按表单参数直推公钥（连接无需先保存）
+Push a public key straight from the form (no saved connection needed)
 
 ```bash
 curl -X POST "https://<host>/api/terminal/push-key" \
@@ -80,7 +80,7 @@ curl -X POST "https://<host>/api/terminal/push-key" \
 
 ## WS `/terminal/ws/{id}`
 
-WebSocket 终端通道（使用 query 携带 JWT；record=0 可关闭会话录制）
+WebSocket terminal channel (the JWT travels in the query string; record=0 disables session recording)
 
 ```bash
 curl -X WS "https://<host>/api/terminal/ws/{id}" \
@@ -89,7 +89,7 @@ curl -X WS "https://<host>/api/terminal/ws/{id}" \
 
 ## GET `/terminal/sftp/list`
 
-SFTP 列目录（复用终端连接）
+List an SFTP directory (reuses the terminal connection)
 
 ```bash
 curl -X GET "https://<host>/api/terminal/sftp/list" \
@@ -98,7 +98,7 @@ curl -X GET "https://<host>/api/terminal/sftp/list" \
 
 ## GET `/terminal/sftp/download`
 
-SFTP 下载文件（base64）
+Download a file over SFTP (base64)
 
 ```bash
 curl -X GET "https://<host>/api/terminal/sftp/download" \
@@ -107,7 +107,7 @@ curl -X GET "https://<host>/api/terminal/sftp/download" \
 
 ## POST `/terminal/sftp/upload`
 
-SFTP 上传文件（base64）
+Upload a file over SFTP (base64)
 
 ```bash
 curl -X POST "https://<host>/api/terminal/sftp/upload" \
@@ -116,7 +116,7 @@ curl -X POST "https://<host>/api/terminal/sftp/upload" \
 
 ## POST `/terminal/sftp/mkdir`
 
-SFTP 新建目录
+Create an SFTP directory
 
 ```bash
 curl -X POST "https://<host>/api/terminal/sftp/mkdir" \
@@ -125,7 +125,7 @@ curl -X POST "https://<host>/api/terminal/sftp/mkdir" \
 
 ## POST `/terminal/sftp/remove`
 
-SFTP 删除文件/目录
+Delete a file / directory over SFTP
 
 ```bash
 curl -X POST "https://<host>/api/terminal/sftp/remove" \
@@ -134,7 +134,7 @@ curl -X POST "https://<host>/api/terminal/sftp/remove" \
 
 ## POST `/terminal/sftp/rename`
 
-SFTP 重命名/移动
+Rename / move over SFTP
 
 ```bash
 curl -X POST "https://<host>/api/terminal/sftp/rename" \
@@ -143,7 +143,7 @@ curl -X POST "https://<host>/api/terminal/sftp/rename" \
 
 ## GET `/terminal/recordings`
 
-会话录制列表（按用户隔离）
+List session recordings (isolated per user)
 
 ```bash
 curl -X GET "https://<host>/api/terminal/recordings" \
@@ -152,7 +152,7 @@ curl -X GET "https://<host>/api/terminal/recordings" \
 
 ## GET `/terminal/recordings/{id}`
 
-取回一条录制（asciinema cast 文本，供回放）
+Fetch one recording (asciinema cast text, for playback)
 
 ```bash
 curl -X GET "https://<host>/api/terminal/recordings/{id}" \
@@ -161,7 +161,7 @@ curl -X GET "https://<host>/api/terminal/recordings/{id}" \
 
 ## POST `/terminal/recordings/{id}/delete`
 
-删除一条会话录制
+Delete a session recording
 
 ```bash
 curl -X POST "https://<host>/api/terminal/recordings/{id}/delete" \

@@ -4,11 +4,11 @@ title: Services & Processes
 
 # Services & Processes
 
-> admin 专属
+> Admin only
 
 ## GET `/system/config/services`
 
-systemd 服务列表与状态
+List systemd services with their status
 
 ```bash
 curl -X GET "https://<host>/api/system/config/services" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/system/config/services" \
 
 ## POST `/system/config/services/action`
 
-服务操作：start / stop / restart / enable / disable
+Service actions: start / stop / restart / enable / disable
 
 ```bash
 curl -X POST "https://<host>/api/system/config/services/action" \
@@ -26,7 +26,7 @@ curl -X POST "https://<host>/api/system/config/services/action" \
 
 ## GET `/system/config/processes`
 
-进程列表（含 CPU / 内存）
+List processes (with CPU / memory)
 
 ```bash
 curl -X GET "https://<host>/api/system/config/processes" \
@@ -35,7 +35,7 @@ curl -X GET "https://<host>/api/system/config/processes" \
 
 ## POST `/system/config/processes/kill`
 
-结束进程
+Kill a process
 
 ```bash
 curl -X POST "https://<host>/api/system/config/processes/kill" \
@@ -48,5 +48,5 @@ curl -X POST "https://<host>/api/system/config/processes/kill" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| pid | int | Yes | 进程 PID |
+| pid | int | Yes | Process PID |
 

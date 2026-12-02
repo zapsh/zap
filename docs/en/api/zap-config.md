@@ -4,11 +4,11 @@ title: ZAP Settings
 
 # ZAP Settings
 
-> 动态修改 zap.yaml 的 server.*：绑定 IP / 监听端口 / 面板 HTTPS 证书 / URL 前缀；仅 admin，保存后需重启 zapd 生效；其中「功能开关」是运行期开关，保存即生效，不需要重启面板
+> Modify server.* in zap.yaml: bind address / listening port / panel HTTPS certificate / URL prefix; admin only, and saving takes effect after zapd restarts. The feature switches on this page are different — they are runtime switches and apply immediately, without restarting the panel
 
 ## GET `/system/config/zap`
 
-读取 Zap 设置：server 配置、当前面板证书信息（CN / 域名 / 有效期 / 是否与私钥匹配）、证书库可选证书、zap.yaml 路径与加载状态
+Read ZAP settings: the server block, the current panel certificate (CN / domains / validity / whether it matches the key), the certificates available from the certificate store, and the zap.yaml path and load status
 
 ```bash
 curl -X GET "https://<host>/api/system/config/zap" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/system/config/zap" \
 
 ## POST `/system/config/zap`
 
-保存 Zap 设置，按 Tab 部分提交（只传本次修改的部分，未传字段保持不变）
+Save ZAP settings, submitted per tab: send only the section you changed, omitted fields keep their current value
 
 ```bash
 curl -X POST "https://<host>/api/system/config/zap" \
@@ -31,12 +31,12 @@ curl -X POST "https://<host>/api/system/config/zap" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| server | object | No | 服务设置：address（绑定 IP，如 0.0.0.0）、port（1-65535）、url_prefix（留空表示不启用前缀） |
-| ssl | object | No | 证书设置：source（self-signed / library / manual）、cert_id（library 时必填）、cert_file、key_file、cert_content、key_content（manual 时必填，PEM 且需与证书匹配） |
+| server | object | No | Server settings: address (bind IP, e.g. 0.0.0.0), port (1-65535), url_prefix (empty means no prefix) |
+| ssl | object | No | Certificate settings: source (self-signed / library / manual), cert_id (required for library), cert_file, key_file, cert_content, key_content (required for manual, PEM and matching the certificate) |
 
 ## POST `/system/config/zap/ssl/self-sign`
 
-删除现有证书文件并重新签发自签证书（重启 zapd 后生效）
+Delete the existing certificate files and issue a fresh self-signed certificate (takes effect after zapd restarts)
 
 ```bash
 curl -X POST "https://<host>/api/system/config/zap/ssl/self-sign" \
@@ -54,7 +54,7 @@ curl -X GET "https://<host>/api/system/config/cluster" \
 
 ## POST `/system/config/cluster`
 
-保存集群功能开关，保存即生效：关闭后侧栏「集群」菜单与动态路由消失、节点采集与告警巡检停止、集群接口返回 403，但节点配置与历史数据原样保留（仅 admin）
+Save the cluster feature switch; takes effect immediately. Closing it removes the Cluster menu and its dynamic routes from the sidebar, stops node sampling and the alert sweep, and makes cluster endpoints return 403, while node configuration and historical data are kept as they are (admin only)
 
 ```bash
 curl -X POST "https://<host>/api/system/config/cluster" \
@@ -67,7 +67,7 @@ curl -X POST "https://<host>/api/system/config/cluster" \
 
 | Parameter | Type | Required | Description |
 | --- | --- | :-: | --- |
-| enabled | bool | Yes | true 开启 / false 关闭；写入即为显式值，此后不再跟随节点数量自动变化 |
+| enabled | bool | Yes | true turns it on, false turns it off; writing it pins the value, so it no longer follows the number of nodes |
 
 ## GET `/system/config/reseller`
 

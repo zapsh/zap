@@ -4,11 +4,11 @@ title: SSH Service & Keys
 
 # SSH Service & Keys
 
-> admin 专属
+> Admin only
 
 ## GET `/system/config/ssh/status`
 
-SSH 服务状态与端口
+SSH service status and port
 
 ```bash
 curl -X GET "https://<host>/api/system/config/ssh/status" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/system/config/ssh/status" \
 
 ## POST `/system/config/ssh/restart`
 
-重启 SSH 服务
+Restart the SSH service
 
 ```bash
 curl -X POST "https://<host>/api/system/config/ssh/restart" \
@@ -26,7 +26,7 @@ curl -X POST "https://<host>/api/system/config/ssh/restart" \
 
 ## POST `/system/config/ssh/install`
 
-安装 / 配置 SSH（密钥登录等）
+Install / configure SSH (key-based login, etc.)
 
 ```bash
 curl -X POST "https://<host>/api/system/config/ssh/install" \
@@ -35,7 +35,7 @@ curl -X POST "https://<host>/api/system/config/ssh/install" \
 
 ## GET `/system/config/ssh/install/log/{run_id}`
 
-安装任务日志
+Installation task log
 
 ```bash
 curl -X GET "https://<host>/api/system/config/ssh/install/log/{run_id}" \
@@ -44,7 +44,7 @@ curl -X GET "https://<host>/api/system/config/ssh/install/log/{run_id}" \
 
 ## GET `/system/config/ssh/keys`
 
-本机 SSH 密钥对列表
+List local SSH key pairs
 
 ```bash
 curl -X GET "https://<host>/api/system/config/ssh/keys" \
@@ -53,7 +53,7 @@ curl -X GET "https://<host>/api/system/config/ssh/keys" \
 
 ## GET `/system/config/ssh/keys/content`
 
-查看密钥对公钥 / 私钥内容
+Read a key pair's public / private key
 
 ```bash
 curl -X GET "https://<host>/api/system/config/ssh/keys/content" \
@@ -62,7 +62,7 @@ curl -X GET "https://<host>/api/system/config/ssh/keys/content" \
 
 ## POST `/system/config/ssh/keys/generate`
 
-生成新的密钥对
+Generate a new key pair
 
 ```bash
 curl -X POST "https://<host>/api/system/config/ssh/keys/generate" \
@@ -71,7 +71,7 @@ curl -X POST "https://<host>/api/system/config/ssh/keys/generate" \
 
 ## POST `/system/config/ssh/keys/import`
 
-导入密钥对
+Import a key pair
 
 ```bash
 curl -X POST "https://<host>/api/system/config/ssh/keys/import" \
@@ -80,7 +80,7 @@ curl -X POST "https://<host>/api/system/config/ssh/keys/import" \
 
 ## POST `/system/config/ssh/keys/delete`
 
-删除密钥对
+Delete a key pair
 
 ```bash
 curl -X POST "https://<host>/api/system/config/ssh/keys/delete" \
@@ -89,7 +89,7 @@ curl -X POST "https://<host>/api/system/config/ssh/keys/delete" \
 
 ## GET `/system/config/ssh/authorized_keys`
 
-authorized_keys 授权列表
+List authorized_keys entries
 
 ```bash
 curl -X GET "https://<host>/api/system/config/ssh/authorized_keys" \
@@ -98,7 +98,7 @@ curl -X GET "https://<host>/api/system/config/ssh/authorized_keys" \
 
 ## POST `/system/config/ssh/authorize`
 
-将公钥加入 authorized_keys
+Add a public key to authorized_keys
 
 ```bash
 curl -X POST "https://<host>/api/system/config/ssh/authorize" \
@@ -107,7 +107,7 @@ curl -X POST "https://<host>/api/system/config/ssh/authorize" \
 
 ## POST `/system/config/ssh/deauthorize`
 
-从 authorized_keys 移除公钥
+Remove a public key from authorized_keys
 
 ```bash
 curl -X POST "https://<host>/api/system/config/ssh/deauthorize" \

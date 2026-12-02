@@ -4,11 +4,11 @@ title: Health Check
 
 # Health Check
 
-> 无需认证
+> No authentication required
 
 ## GET `/health`
 
-服务健康检查，返回版本与时间戳
+Health check; returns the version and a timestamp
 
 ```bash
 curl -X GET "https://<host>/api/health" \

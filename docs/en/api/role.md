@@ -4,11 +4,11 @@ title: Roles
 
 # Roles
 
-> admin 专属
+> Admin only
 
 ## GET `/system/role/list`
 
-角色列表
+List roles
 
 ```bash
 curl -X GET "https://<host>/api/system/role/list" \
@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/system/role/list" \
 
 ## POST `/system/role/add`
 
-新增角色
+Create a role
 
 ```bash
 curl -X POST "https://<host>/api/system/role/add" \
@@ -26,7 +26,7 @@ curl -X POST "https://<host>/api/system/role/add" \
 
 ## POST `/system/role/update`
 
-修改角色
+Update a role
 
 ```bash
 curl -X POST "https://<host>/api/system/role/update" \
@@ -35,7 +35,7 @@ curl -X POST "https://<host>/api/system/role/update" \
 
 ## POST `/system/role/delete`
 
-删除角色
+Delete a role
 
 ```bash
 curl -X POST "https://<host>/api/system/role/delete" \
@@ -44,7 +44,7 @@ curl -X POST "https://<host>/api/system/role/delete" \
 
 ## GET `/system/role/permissions`
 
-查询角色已分配权限（菜单）
+List the permissions (menus) granted to a role
 
 ```bash
 curl -X GET "https://<host>/api/system/role/permissions" \
@@ -53,7 +53,7 @@ curl -X GET "https://<host>/api/system/role/permissions" \
 
 ## POST `/system/role/permissions/set`
 
-给角色分配权限（菜单 ID 列表）
+Assign permissions to a role (list of menu IDs)
 
 ```bash
 curl -X POST "https://<host>/api/system/role/permissions/set" \
