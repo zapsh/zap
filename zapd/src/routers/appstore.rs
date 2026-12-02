@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, net::SocketAddr};
 
 use axum::{
     Json,
-    extract::{Extension, Path, Query},
+    extract::{Extension, Multipart, Path, Query},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -315,42 +315,25 @@ fn validate_script_path(path: &str) -> Result<(), ZapError> {
     Ok(())
 }
 
-// Git 源管理（多源）
+// 官方商店源管理（单源：GitHub 源码包 + 双镜像 + 上传口）
 
-/// 列出全部 Git 源（含内置源）。
-pub async fn list_repos(_claims: ValidatedClaims) -> ZapJsonResult {
-    let repos = ast::list_repos().await;
-    Ok(Json(
-        json!({ "code": 0, "message": "OK", "data": { "repos": repos } }),
-    ))
+/// 商店状态：ref / 内容摘要 / 包数 / 来源通道 / 上次失败原因。
+pub async fn store_status(_claims: ValidatedClaims) -> ZapJsonResult {
+    let status = ast::store_status().await;
+    Ok(Json(json!({ "code": 0, "message": "OK", "data": status })))
 }
 
-#[derive(Debug, Deserialize)]
-pub struct RepoAddPayload {
-    pub name: String,
-    pub url: String,
-}
-
-/// 添加 Git 源：clone 到 repos/<id>/ 并写入 repos.yaml。
-pub async fn repo_add(
+/// 检查更新（后台执行）：按通道顺序询问 latest.txt / GitHub releases，只查不装。
+pub async fn store_check(
     claims: ValidatedClaims,
     Extension(client_addr): Extension<SocketAddr>,
-    Json(payload): Json<RepoAddPayload>,
 ) -> ZapJsonResult {
     require_admin(&claims)?;
-    let name = payload.name.trim().to_string();
-    let url = payload.url.trim().to_string();
-    if name.is_empty() || url.is_empty() {
-        return Err(ZapError::New(-1, "名称和 Git 地址均不能为空".to_string()));
-    }
-
     let run_id = ast::generate_run_id();
     let log_path = ast::log_path_for(&run_id);
-    ast::register_run(&run_id, "repo_add", &url, &claims.sub, &log_path).await?;
+    ast::register_run(&run_id, "store_check", "", &claims.sub, &log_path).await?;
 
-    let resp = zapexec::call(Request::AppstoreRepoAdd {
-        name: name.clone(),
-        url: url.clone(),
+    let resp = zapexec::call(Request::AppstoreStoreCheck {
         run_id: run_id.clone(),
     })
     .await?;
@@ -362,75 +345,46 @@ pub async fn repo_add(
     audit::log(
         Some(&claims),
         Some(client_addr.ip().to_string().as_str()),
-        "appstore_repo_add",
-        &name,
-        &url,
+        "appstore_store_check",
+        "",
+        "",
     )
     .await;
-    info!("AppStore repo add started: {name} ({url})");
+    info!("AppStore store check started");
     Ok(Json(json!({
         "code": 0,
-        "message": "添加源已启动",
+        "message": "检查更新已启动",
         "data": { "task_id": run_id, "log": log_path }
     })))
 }
 
 #[derive(Debug, Deserialize)]
-pub struct RepoRemovePayload {
-    pub id: String,
+pub struct StoreSyncPayload {
+    /// 手动指定 ref（tag / 完整 sha）；为空则走通道检查
+    #[serde(default)]
+    pub ref_name: Option<String>,
 }
 
-/// 删除 Git 源（内置源禁止删除）。
-pub async fn repo_remove(
+/// 同步商店源（后台执行）：检查更新 → 下载源码包 → 内容摘要校验 → 原子换入。
+pub async fn store_sync(
     claims: ValidatedClaims,
     Extension(client_addr): Extension<SocketAddr>,
-    Json(payload): Json<RepoRemovePayload>,
+    Json(payload): Json<StoreSyncPayload>,
 ) -> ZapJsonResult {
     require_admin(&claims)?;
-    let id = payload.id.trim().to_string();
-    if id.is_empty() {
-        return Err(ZapError::New(-1, "缺少源 id".to_string()));
-    }
-    let resp = zapexec::call(Request::AppstoreRepoRemove { id: id.clone() }).await?;
-    if resp.code != 0 {
-        return Err(ZapError::New(resp.code, resp.message));
-    }
-    audit::log(
-        Some(&claims),
-        Some(client_addr.ip().to_string().as_str()),
-        "appstore_repo_remove",
-        &id,
-        "",
-    )
-    .await;
-    info!("AppStore repo removed: {id}");
-    Ok(Json(
-        json!({ "code": 0, "message": "源已删除", "data": { "id": id } }),
-    ))
-}
+    let force_ref = payload
+        .ref_name
+        .as_deref()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
-#[derive(Debug, Deserialize)]
-pub struct RepoUpdatePayload {
-    pub id: String,
-}
-
-/// 更新单个 Git 源（fetch + reset，首次则 clone）。
-pub async fn repo_update(
-    claims: ValidatedClaims,
-    Extension(client_addr): Extension<SocketAddr>,
-    Json(payload): Json<RepoUpdatePayload>,
-) -> ZapJsonResult {
-    require_admin(&claims)?;
-    let id = payload.id.trim().to_string();
-    if id.is_empty() {
-        return Err(ZapError::New(-1, "缺少源 id".to_string()));
-    }
     let run_id = ast::generate_run_id();
     let log_path = ast::log_path_for(&run_id);
-    ast::register_run(&run_id, "repo_update", &id, &claims.sub, &log_path).await?;
+    let label = force_ref.clone().unwrap_or_default();
+    ast::register_run(&run_id, "store_sync", &label, &claims.sub, &log_path).await?;
 
-    let resp = zapexec::call(Request::AppstoreRepoUpdate {
-        id: id.clone(),
+    let resp = zapexec::call(Request::AppstoreStoreSync {
+        force_ref: force_ref.clone(),
         run_id: run_id.clone(),
     })
     .await?;
@@ -442,17 +396,136 @@ pub async fn repo_update(
     audit::log(
         Some(&claims),
         Some(client_addr.ip().to_string().as_str()),
-        "appstore_repo_update",
-        &id,
+        "appstore_store_sync",
+        &label,
         "",
     )
     .await;
-    info!("AppStore repo update started: {id}");
+    info!("AppStore store sync started: {}", label);
     Ok(Json(json!({
         "code": 0,
-        "message": "更新源已启动",
+        "message": "同步已启动",
         "data": { "task_id": run_id, "log": log_path }
     })))
+}
+
+/// 上传商店源码包（离线 / 私有分发）：multipart 流式落盘后交给 zapexec 校验换入。
+///
+/// 落盘目录 `data/store-upload/` 由 zapd 自建（0700）：data/appstore 归 root，
+/// zapd 无写权限；zapexec 以 root 读取暂存文件，权限链闭合。
+pub async fn store_upload(
+    claims: ValidatedClaims,
+    Extension(client_addr): Extension<SocketAddr>,
+    mut multipart: Multipart,
+) -> ZapJsonResult {
+    require_admin(&claims)?;
+    let mut staged: Option<PathBuf> = None;
+    let mut ref_hint: Option<String> = None;
+    let mut digest_hint: Option<String> = None;
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ZapError::New(-1, format!("读取上传表单失败: {e}")))?
+    {
+        let name = field.name().unwrap_or_default().to_string();
+        match name.as_str() {
+            "file" => {
+                let dir = ast::data_dir().join("store-upload");
+                fs::create_dir_all(&dir)
+                    .map_err(|e| ZapError::New(-1, format!("创建上传目录失败: {e}")))?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+                }
+                // 原始文件名不参与路径拼接，只认扩展名
+                let fname = field
+                    .file_name()
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default();
+                let ext = if fname.ends_with(".tar.gz") {
+                    ".tar.gz"
+                } else if fname.ends_with(".tgz") {
+                    ".tgz"
+                } else if fname.ends_with(".zip") {
+                    ".zip"
+                } else {
+                    return Err(ZapError::New(
+                        -1,
+                        "仅支持 .tar.gz / .tgz / .zip 源码包".to_string(),
+                    ));
+                };
+                let path = dir.join(format!("upload-{}{ext}", ast::generate_run_id()));
+                let mut out = tokio::fs::File::create(&path)
+                    .await
+                    .map_err(|e| ZapError::New(-1, format!("创建暂存文件失败: {e}")))?;
+                while let Some(chunk) = field
+                    .chunk()
+                    .await
+                    .map_err(|e| ZapError::New(-1, format!("读取上传数据失败: {e}")))?
+                {
+                    tokio::io::AsyncWriteExt::write_all(&mut out, &chunk)
+                        .await
+                        .map_err(|e| ZapError::New(-1, format!("写入暂存文件失败: {e}")))?;
+                }
+                tokio::io::AsyncWriteExt::shutdown(&mut out)
+                    .await
+                    .map_err(|e| ZapError::New(-1, format!("关闭暂存文件失败: {e}")))?;
+                staged = Some(path);
+            }
+            "ref" => {
+                let v = field
+                    .text()
+                    .await
+                    .map_err(|e| ZapError::New(-1, format!("读取 ref 失败: {e}")))?;
+                ref_hint = Some(v.trim().to_string()).filter(|s| !s.is_empty());
+            }
+            "digest" => {
+                let v = field
+                    .text()
+                    .await
+                    .map_err(|e| ZapError::New(-1, format!("读取 digest 失败: {e}")))?;
+                digest_hint = Some(v.trim().to_ascii_lowercase()).filter(|s| !s.is_empty());
+            }
+            _ => {}
+        }
+    }
+    let Some(staged) = staged else {
+        return Err(ZapError::New(-1, "缺少上传文件".to_string()));
+    };
+
+    let resp = zapexec::call(Request::AppstoreStoreUpload {
+        staged: staged.to_string_lossy().to_string(),
+        ref_hint: ref_hint.clone(),
+        digest: digest_hint.clone(),
+    })
+    .await;
+    match resp {
+        Ok(resp) if resp.code == 0 => {
+            audit::log(
+                Some(&claims),
+                Some(client_addr.ip().to_string().as_str()),
+                "appstore_store_upload",
+                &ref_hint.unwrap_or_default(),
+                &staged.to_string_lossy(),
+            )
+            .await;
+            info!("AppStore store uploaded: {}", staged.display());
+            Ok(Json(json!({
+                "code": 0,
+                "message": resp.message,
+                "data": resp.data
+            })))
+        }
+        Ok(resp) => {
+            let _ = fs::remove_file(&staged);
+            Err(ZapError::New(resp.code, resp.message))
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&staged);
+            Err(e)
+        }
+    }
 }
 
 // 包列表 / 安装 / 卸载 / 升级
@@ -565,7 +638,6 @@ pub async fn packages(claims: ValidatedClaims) -> ZapJsonResult {
 pub struct InstallPayload {
     pub pkg_path: String,
     pub source: String,
-    pub repo_id: Option<String>,
     pub version: String,
     /// 用户点击的操作（app.yaml actions 键，如 bin/build）
     pub action: Option<String>,
@@ -665,7 +737,6 @@ pub async fn install(
     let req = Request::AppstoreInstall {
         pkg_path: payload.pkg_path.clone(),
         source: payload.source.clone(),
-        repo_id: payload.repo_id.clone(),
         version: payload.version.clone(),
         action: payload.action.clone(),
         options,
@@ -810,7 +881,6 @@ pub async fn uninstall(
 pub struct UpgradePayload {
     pub pkg_path: String,
     pub source: String,
-    pub repo_id: Option<String>,
     pub version: String,
     /// 实例名（缺省 default；站点类为 `site:<id>`）：多实例时指明升级哪一个
     pub instance: Option<String>,
@@ -843,7 +913,6 @@ pub async fn upgrade(
     let req = Request::AppstoreUpgrade {
         pkg_path: payload.pkg_path.clone(),
         source: payload.source.clone(),
-        repo_id: payload.repo_id.clone(),
         version: payload.version.clone(),
         old_version,
         action: payload.action.clone(),

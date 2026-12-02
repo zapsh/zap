@@ -3,18 +3,6 @@ import { http } from '@/utils/request'
 import { getToken } from '@/utils/auth'
 import { wsUrl } from '@/utils/base'
 
-export interface RepoSource {
-  id: string
-  name: string
-  url: string
-  builtin: boolean
-  enabled: boolean
-  version: string
-  commit: string
-  updated_at: number
-  exists: boolean
-}
-
 /** 单个安装/升级选项（app.yaml options） */
 export interface AppOption {
   /** 选项名；同时作为脚本环境变量名（建议全大写，如 MODULES） */
@@ -89,7 +77,6 @@ export interface AppPackage {
   /** 可浏览/安装此包的角色白名单（app.yaml roles）；空/缺省 = 所有角色开放 */
   roles?: string[]
   source: 'official' | 'custom'
-  repo_id?: string
   installed: boolean
   installed_version?: string
   installed_source?: string
@@ -117,18 +104,30 @@ export interface RunItem {
   finished_at: number
 }
 
-// ── Git 源（多源）───────────────────────────────────────────
+// ── 官方商店源（单源：GitHub 源码包 + 双镜像 + 上传口）────────
 
-export const getRepos = () => http.get<any>('/appstore/repos')
+export interface StoreStatus {
+  ref: string
+  content_digest: string
+  packages: number
+  source: string
+  updated_at: number
+  last_error: string
+  exists: boolean
+}
 
-export const addRepo = (data: { name: string; url: string }) =>
-  http.post<any>('/appstore/repos/add', data)
+export const getStoreStatus = () => http.get<any>('/appstore/store')
 
-export const removeRepo = (data: { id: string }) =>
-  http.post<any>('/appstore/repos/remove', data)
+/** 检查更新（后台任务，只查不装） */
+export const checkStore = () => http.post<any>('/appstore/store/check', {})
 
-export const updateRepo = (data: { id: string }) =>
-  http.post<any>('/appstore/repos/update', data)
+/** 同步商店源；ref 留空则走通道检查 */
+export const syncStore = (data: { ref_name?: string }) =>
+  http.post<any>('/appstore/store/sync', data)
+
+/** 上传商店源码包（离线 / 私有分发） */
+export const uploadStore = (form: FormData) =>
+  http.post<any>('/appstore/store/upload', form)
 
 // ── 包 ──────────────────────────────────────────────────────
 
@@ -140,7 +139,6 @@ export type FormOptions = Record<string, string>
 export const installPackage = (data: {
   pkg_path: string
   source: string
-  repo_id?: string
   version: string
   /** 用户点击的动作键（app.yaml actions），随请求透传到 shell 环境变量 ACTION */
   action?: string
@@ -159,7 +157,6 @@ export const uninstallPackage = (data: {
 export const upgradePackage = (data: {
   pkg_path: string
   source: string
-  repo_id?: string
   version: string
   /** 实例名（缺省 default；站点类 `site:<id>`）：多实例时指明升级哪一个 */
   instance?: string
@@ -243,7 +240,6 @@ export interface InstalledApp {
   version: string
   category: string
   source: 'official' | 'custom'
-  repo_id?: string
   installed_at?: number
   upgraded_from?: string | null
   run_id?: string

@@ -89,9 +89,11 @@ package_full() {
   cp -Rf scripts "$zap_dir/" 2>/dev/null || true
 
   local data_dir="$zap_dir/data"
-  mkdir -p "$data_dir/apps" "$data_dir/appstore/repos" "$data_dir/www/html"
-  cp -Rf data/appstore/repos/appstore "$data_dir/appstore/repos/" 2>/dev/null || true
-  cp -f data/appstore/repos.yaml "$data_dir/appstore/" 2>/dev/null || true
+  mkdir -p "$data_dir/apps" "$data_dir/appstore/official" "$data_dir/appstore/cache" "$data_dir/www/html"
+  # 内置商店包树 + 状态 + 当前 ref 的源码包缓存（离线安装时可直接校验换入）
+  cp -Rf data/appstore/official/. "$data_dir/appstore/official/" 2>/dev/null || true
+  cp -f data/appstore/store.yaml "$data_dir/appstore/" 2>/dev/null || true
+  cp -f data/appstore/cache/appstore-*.tar.gz "$data_dir/appstore/cache/" 2>/dev/null || true
   cp -f data/apps/README.md "$data_dir/apps/" 2>/dev/null || true
   # 插件公共库 + UIKit（*.lua 是公共函数库，*.css / *.js 注入插件界面）
   mkdir -p "$data_dir/plugins/_lib"

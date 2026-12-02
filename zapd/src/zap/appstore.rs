@@ -691,7 +691,7 @@ mod tests {
     /// 因此在这里钉住它的关键声明。
     #[test]
     fn sample_wordpress_package_declares_provision() {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/appstore/repos/appstore");
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/appstore/official");
         let app = parse_app_yaml(&repo.join("webapps/wordpress/app.yaml"))
             .expect("样板包 app.yaml 解析失败");
         assert_eq!(app.category.as_deref(), Some("webapps"));
@@ -900,7 +900,7 @@ where
 }
 
 /// 读取指定包声明的角色白名单（app.yaml roles 字段）。
-/// 优先级与 scan_packages 一致：custom 覆盖同名 Git 源包。
+/// 优先级与 scan_packages 一致：custom 覆盖同名官方包。
 /// 找不到包 / 未声明 roles → None（= 默认仅 admin 可操作，由调用方判定）。
 pub async fn package_roles_of(pkg_path: &str) -> Option<Vec<String>> {
     let (cat, name) = pkg_path.split_once('/')?;
@@ -908,20 +908,8 @@ pub async fn package_roles_of(pkg_path: &str) -> Option<Vec<String>> {
         return None;
     }
     let pkg_rel = format!("{cat}/{name}");
-    let appstore = appstore_dir();
-    let repos_root = appstore.join("repos");
-    let custom_dir = appstore.join("custom");
-    let repo_list = read_repos_value().await.unwrap_or_default();
+    let dirs = pkg_lookup_dirs();
     tokio::task::spawn_blocking(move || {
-        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-        if let Some(repos) = repo_list.get("repos").and_then(|r| r.as_array()) {
-            for repo in repos {
-                if let Some(id) = repo.get("id").and_then(|v| v.as_str()) {
-                    dirs.push(repos_root.join(id));
-                }
-            }
-        }
-        dirs.push(custom_dir);
         // 倒序命中：custom 优先级最高
         for dir in dirs.iter().rev() {
             let yaml_path = dir.join(&pkg_rel).join("app.yaml");
@@ -940,27 +928,15 @@ pub async fn package_roles_of(pkg_path: &str) -> Option<Vec<String>> {
 ///
 /// 返回 `Some("user")`：该包以面板用户对应的 Linux 账号（nologin）运行；
 /// `Some("root")` / `None`（包不存在或未声明）= 特权运行。
-/// 优先级与 scan_packages 一致：custom 覆盖同名 Git 源包。
+/// 优先级与 scan_packages 一致：custom 覆盖同名官方包。
 pub async fn package_run_as_of(pkg_path: &str) -> Option<String> {
     let (cat, name) = pkg_path.split_once('/')?;
     if cat.is_empty() || name.is_empty() {
         return None;
     }
     let pkg_rel = format!("{cat}/{name}");
-    let appstore = appstore_dir();
-    let repos_root = appstore.join("repos");
-    let custom_dir = appstore.join("custom");
-    let repo_list = read_repos_value().await.unwrap_or_default();
+    let dirs = pkg_lookup_dirs();
     tokio::task::spawn_blocking(move || {
-        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-        if let Some(repos) = repo_list.get("repos").and_then(|r| r.as_array()) {
-            for repo in repos {
-                if let Some(id) = repo.get("id").and_then(|v| v.as_str()) {
-                    dirs.push(repos_root.join(id));
-                }
-            }
-        }
-        dirs.push(custom_dir);
         // 倒序命中：custom 优先级最高
         for dir in dirs.iter().rev() {
             let yaml_path = dir.join(&pkg_rel).join("app.yaml");
@@ -984,7 +960,7 @@ pub async fn package_run_as_of(pkg_path: &str) -> Option<String> {
 
 /// 读取指定包的面板编排声明（app.yaml `provision`）。
 ///
-/// 命中规则与 `package_run_as_of` 一致（custom 覆盖同名 Git 源包）；
+/// 命中规则与 `package_run_as_of` 一致（custom 覆盖同名官方包）；
 /// 未声明 / 包不存在 → None（脚本自己解决资源，通常是系统级包）。
 pub async fn package_provision_of(pkg_path: &str) -> Option<ProvisionSpec> {
     let (cat, name) = pkg_path.split_once('/')?;
@@ -992,20 +968,8 @@ pub async fn package_provision_of(pkg_path: &str) -> Option<ProvisionSpec> {
         return None;
     }
     let pkg_rel = format!("{cat}/{name}");
-    let appstore = appstore_dir();
-    let repos_root = appstore.join("repos");
-    let custom_dir = appstore.join("custom");
-    let repo_list = read_repos_value().await.unwrap_or_default();
+    let dirs = pkg_lookup_dirs();
     tokio::task::spawn_blocking(move || {
-        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-        if let Some(repos) = repo_list.get("repos").and_then(|r| r.as_array()) {
-            for repo in repos {
-                if let Some(id) = repo.get("id").and_then(|v| v.as_str()) {
-                    dirs.push(repos_root.join(id));
-                }
-            }
-        }
-        dirs.push(custom_dir);
         // 倒序命中：custom 优先级最高
         for dir in dirs.iter().rev() {
             let yaml_path = dir.join(&pkg_rel).join("app.yaml");
@@ -1031,20 +995,8 @@ pub async fn package_multi_instance_of(pkg_path: &str) -> Option<bool> {
         return None;
     }
     let pkg_rel = format!("{cat}/{name}");
-    let appstore = appstore_dir();
-    let repos_root = appstore.join("repos");
-    let custom_dir = appstore.join("custom");
-    let repo_list = read_repos_value().await.unwrap_or_default();
+    let dirs = pkg_lookup_dirs();
     tokio::task::spawn_blocking(move || {
-        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-        if let Some(repos) = repo_list.get("repos").and_then(|r| r.as_array()) {
-            for repo in repos {
-                if let Some(id) = repo.get("id").and_then(|v| v.as_str()) {
-                    dirs.push(repos_root.join(id));
-                }
-            }
-        }
-        dirs.push(custom_dir);
         // 倒序命中：custom 优先级最高
         for dir in dirs.iter().rev() {
             let yaml_path = dir.join(&pkg_rel).join("app.yaml");
@@ -1059,28 +1011,22 @@ pub async fn package_multi_instance_of(pkg_path: &str) -> Option<bool> {
     .flatten()
 }
 
-/// 扫描全部 Git 源 + 自定义包。同名覆盖顺序（优先级从低到高）：
-/// 内置源 < 后添加的源 < custom。
+/// 包查找目录（优先级从低到高）：official < custom。
+/// custom 覆盖同名官方包是刻意保留的运维逃生口（脚本以 root 执行，属管理员责任）。
+fn pkg_lookup_dirs() -> Vec<PathBuf> {
+    let appstore = appstore_dir();
+    vec![appstore.join("official"), appstore.join("custom")]
+}
+
+/// 扫描官方商店树 + 自定义包。同名覆盖顺序（优先级从低到高）：official < custom。
 pub async fn scan_packages() -> Vec<Value> {
-    let repos_root = appstore_dir().join("repos");
-    let custom_dir = appstore_dir().join("custom");
-    let repo_list = read_repos_value().await.unwrap_or_default();
+    let dirs = pkg_lookup_dirs();
     tokio::task::spawn_blocking(move || {
         let mut by_path: std::collections::BTreeMap<String, Value> =
             std::collections::BTreeMap::new();
-        // 先扫各 Git 源（按 repos.yaml 顺序，内置源排最前 → 优先级最低）
-        if let Some(repos) = repo_list.get("repos").and_then(|r| r.as_array()) {
-            for repo in repos {
-                let id = repo.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-                if id.is_empty() {
-                    continue;
-                }
-                let dir = repos_root.join(id);
-                scan_source_dir(&dir, "official", Some(id), &mut by_path);
-            }
-        }
+        scan_source_dir(&dirs[0], "official", &mut by_path);
         // custom 最后扫描，覆盖同名官方包
-        scan_source_dir(&custom_dir, "custom", None, &mut by_path);
+        scan_source_dir(&dirs[1], "custom", &mut by_path);
         by_path.into_values().collect()
     })
     .await
@@ -1090,7 +1036,6 @@ pub async fn scan_packages() -> Vec<Value> {
 fn scan_source_dir(
     dir: &Path,
     source: &str,
-    repo_id: Option<&str>,
     by_path: &mut std::collections::BTreeMap<String, Value>,
 ) {
     // AppStore 分类：基础设施 / 应用程序 / Web 应用程序 / 数据层 / 基础库 / 插件
@@ -1163,7 +1108,6 @@ fn scan_source_dir(
                     "run_as": app_yaml.run_as.clone().unwrap_or_default(),
                     "scope": app_yaml.scope.clone().unwrap_or_default(),
                     "source": source,
-                    "repo_id": repo_id,
                 }),
             );
         }
@@ -1260,60 +1204,30 @@ pub async fn installed_version_for(pkg_path: &str, instance: Option<&str>) -> Op
         .map(|s| s.to_string())
 }
 
-/// 读取 repos.yaml 并返回 Value；不存在时兜底返回内置源（不落盘，写盘由 zapexec 负责）。
-pub async fn read_repos_value() -> Option<Value> {
-    let path = appstore_dir().join("repos.yaml");
+/// 读取商店状态（store.yaml）供前端展示；文件缺失时返回空状态而非报错，
+/// 首次同步前 official/ 可能为空，面板要能正常渲染。
+pub async fn store_status() -> Value {
+    let path = appstore_dir().join("store.yaml");
+    let official = appstore_dir().join("official");
     tokio::task::spawn_blocking(move || {
-        if let Ok(content) = std::fs::read_to_string(&path)
-            && let Ok(v) = serde_yaml::from_str::<Value>(&content)
-        {
-            return Some(v);
+        let mut v = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|c| serde_yaml::from_str::<Value>(&c).ok())
+            .unwrap_or_else(|| json!({}));
+        if let Some(obj) = v.as_object_mut() {
+            obj.entry("exists")
+                .or_insert_with(|| json!(official.is_dir()));
+            obj.entry("ref").or_insert_with(|| json!(""));
+            obj.entry("content_digest").or_insert_with(|| json!(""));
+            obj.entry("packages").or_insert_with(|| json!(0));
+            obj.entry("source").or_insert_with(|| json!(""));
+            obj.entry("updated_at").or_insert_with(|| json!(0));
+            obj.entry("last_error").or_insert_with(|| json!(""));
         }
-        Some(json!({
-            "repos": [{
-                "id": "appstore",
-                "name": "Zap AppStore",
-                "url": "https://github.com/zapsh/appstore.git",
-                "builtin": true,
-                "enabled": true,
-                "version": "",
-                "commit": "",
-                "updated_at": 0,
-            }]
-        }))
+        v
     })
     .await
-    .unwrap_or(None)
-}
-
-/// 读取 Git 源列表，附加每个源目录是否存在的信息，供前端展示。
-pub async fn list_repos() -> Vec<Value> {
-    let repos_root = appstore_dir().join("repos");
-    let value = read_repos_value().await;
-    tokio::task::spawn_blocking(move || {
-        let mut items = Vec::new();
-        if let Some(v) = value
-            && let Some(repos) = v.get("repos").and_then(|r| r.as_array())
-        {
-            for repo in repos {
-                let id = repo.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-                items.push(json!({
-                    "id": id,
-                    "name": repo.get("name").and_then(|v| v.as_str()).unwrap_or_default(),
-                    "url": repo.get("url").and_then(|v| v.as_str()).unwrap_or_default(),
-                    "builtin": repo.get("builtin").and_then(|v| v.as_bool()).unwrap_or(false),
-                    "enabled": repo.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
-                    "version": repo.get("version").and_then(|v| v.as_str()).unwrap_or_default(),
-                    "commit": repo.get("commit").and_then(|v| v.as_str()).unwrap_or_default(),
-                    "updated_at": repo.get("updated_at").and_then(|v| v.as_i64()).unwrap_or(0),
-                    "exists": repos_root.join(id).is_dir(),
-                }));
-            }
-        }
-        items
-    })
-    .await
-    .unwrap_or_default()
+    .unwrap_or_else(|_| json!({}))
 }
 
 fn parse_app_yaml(path: &Path) -> Option<AppYaml> {

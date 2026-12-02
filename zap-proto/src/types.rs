@@ -1167,19 +1167,26 @@ pub enum Request {
         #[serde(default)]
         skip_owner_check: bool,
     },
-    /// 添加 AppStore Git 源（clone 到 data/appstore/repos/<id>/）
-    #[serde(rename = "appstore.repo_add")]
-    AppstoreRepoAdd {
-        name: String,
-        url: String,
+    /// 检查官方商店源更新：按通道顺序询问 latest.txt / GitHub releases，只查不装
+    #[serde(rename = "appstore.store_check")]
+    AppstoreStoreCheck { run_id: String },
+    /// 同步官方商店源：检查更新 → 下载源码包 → 内容摘要校验 → 原子换入 official/
+    #[serde(rename = "appstore.store_sync")]
+    AppstoreStoreSync {
+        /// 手动指定 ref（tag / 完整 sha）；为空则走通道检查
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        force_ref: Option<String>,
         run_id: String,
     },
-    /// 删除 AppStore Git 源（内置源禁止删除）
-    #[serde(rename = "appstore.repo_remove")]
-    AppstoreRepoRemove { id: String },
-    /// 更新单个 AppStore Git 源（clone/fetch + reset）
-    #[serde(rename = "appstore.repo_update")]
-    AppstoreRepoUpdate { id: String, run_id: String },
+    /// 上传商店源码包（离线 / 私有分发）：staged 为 zapd 已落盘的 tar.gz 绝对路径
+    #[serde(rename = "appstore.store_upload")]
+    AppstoreStoreUpload {
+        staged: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ref_hint: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        digest: Option<String>,
+    },
     /// 安装包：执行包的 install.sh（或 app.yaml 指定脚本）
     #[serde(rename = "appstore.install")]
     AppstoreInstall {
@@ -1187,9 +1194,6 @@ pub enum Request {
         pkg_path: String,
         /// custom | official
         source: String,
-        /// 包来源的 git 源 id（source=official 时定位 repos/<repo_id>/）
-        #[serde(skip_serializing_if = "Option::is_none")]
-        repo_id: Option<String>,
         version: String,
         /// 用户点击的操作（app.yaml actions 键，如 bin/build），透传给安装脚本的 ACTION 环境变量
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -1243,9 +1247,6 @@ pub enum Request {
     AppstoreUpgrade {
         pkg_path: String,
         source: String,
-        /// 包来源的 git 源 id（source=official 时定位 repos/<repo_id>/）
-        #[serde(skip_serializing_if = "Option::is_none")]
-        repo_id: Option<String>,
         version: String,
         old_version: String,
         /// 用户点击的操作（app.yaml actions 键），透传给升级脚本的 ACTION 环境变量
@@ -2842,7 +2843,6 @@ mod tests {
             serde_json::to_string(&Request::AppstoreInstall {
                 pkg_path: "database/mariadb".into(),
                 source: "official".into(),
-                repo_id: Some("appstore".into()),
                 version: "11.4.4".into(),
                 action: None,
                 options: None,
@@ -2853,13 +2853,12 @@ mod tests {
                 run_id: "r1".into(),
             })
             .unwrap(),
-            r#"{"verb":"appstore.install","pkg_path":"database/mariadb","source":"official","repo_id":"appstore","version":"11.4.4","run_id":"r1"}"#
+            r#"{"verb":"appstore.install","pkg_path":"database/mariadb","source":"official","version":"11.4.4","run_id":"r1"}"#
         );
         assert_eq!(
             serde_json::to_string(&Request::AppstoreInstall {
                 pkg_path: "application/php".into(),
                 source: "official".into(),
-                repo_id: Some("appstore".into()),
                 version: "8.3.3".into(),
                 action: Some("build".into()),
                 options: None,
@@ -2874,31 +2873,31 @@ mod tests {
                 run_id: "r2".into(),
             })
             .unwrap(),
-            r#"{"verb":"appstore.install","pkg_path":"application/php","source":"official","repo_id":"appstore","version":"8.3.3","action":"build","provision":{"DB_NAME":"u_wp1"},"run_id":"r2"}"#
+            r#"{"verb":"appstore.install","pkg_path":"application/php","source":"official","version":"8.3.3","action":"build","provision":{"DB_NAME":"u_wp1"},"run_id":"r2"}"#
         );
         assert_eq!(
-            serde_json::to_string(&Request::AppstoreRepoAdd {
-                name: "My Store".into(),
-                url: "https://github.com/user/store.git".into(),
+            serde_json::to_string(&Request::AppstoreStoreSync {
+                force_ref: Some("v1.0.0".into()),
                 run_id: "r9".into(),
             })
             .unwrap(),
-            r#"{"verb":"appstore.repo_add","name":"My Store","url":"https://github.com/user/store.git","run_id":"r9"}"#
+            r#"{"verb":"appstore.store_sync","force_ref":"v1.0.0","run_id":"r9"}"#
         );
         assert_eq!(
-            serde_json::to_string(&Request::AppstoreRepoRemove {
-                id: "my-store".into(),
+            serde_json::to_string(&Request::AppstoreStoreCheck {
+                run_id: "r9".into()
             })
             .unwrap(),
-            r#"{"verb":"appstore.repo_remove","id":"my-store"}"#
+            r#"{"verb":"appstore.store_check","run_id":"r9"}"#
         );
         assert_eq!(
-            serde_json::to_string(&Request::AppstoreRepoUpdate {
-                id: "appstore".into(),
-                run_id: "r9".into(),
+            serde_json::to_string(&Request::AppstoreStoreUpload {
+                staged: "/tmp/x.tar.gz".into(),
+                ref_hint: None,
+                digest: None,
             })
             .unwrap(),
-            r#"{"verb":"appstore.repo_update","id":"appstore","run_id":"r9"}"#
+            r#"{"verb":"appstore.store_upload","staged":"/tmp/x.tar.gz"}"#
         );
     }
 

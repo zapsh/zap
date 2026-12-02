@@ -42,7 +42,6 @@
                 <el-tag v-if="row.source === 'custom'" size="small" type="warning" effect="light">{{
                   t('appstore.tagCustom')
                 }}</el-tag>
-                <el-tag v-else-if="row.repo_id" size="small" type="info" effect="plain">{{ row.repo_id }}</el-tag>
               </div>
             </div>
           </template>
@@ -732,7 +731,6 @@ async function doInstall(
     const resp = await installPackage({
       pkg_path: pkg.pkg_path,
       source: pkg.source,
-      repo_id: pkg.source === 'official' ? pkg.repo_id : undefined,
       version: ver,
       action: actionKey || undefined,
       options,
@@ -832,7 +830,6 @@ async function doUpgrade(pkg: AppPackage, options?: FormOptions): Promise<boolea
     const resp = await upgradePackage({
       pkg_path: pkg.pkg_path,
       source: pkg.source,
-      repo_id: pkg.source === 'official' ? pkg.repo_id : undefined,
       version: ver || pkg.version,
       instance: (pkg.installed_instances || [])[0]?.instance,
       options,

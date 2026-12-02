@@ -16,3 +16,10 @@ serde_json = "1"
 rpassword = "7"
 chrono = "0.4"
 zap-crypto = { path = "../zap-crypto" }
+
+zap-proto = { path = "../zap-proto" }
+tar = "0.4"
+flate2 = "1"
+ed25519-dalek = "3"
+hex = "0.4"
+getrandom = "0.2"

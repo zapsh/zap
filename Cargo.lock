@@ -6115,6 +6115,7 @@ name = "zap-proto"
 version = "1.7.10"
 dependencies = [
  "base64 0.22.1",
+ "ed25519-dalek",
  "getrandom 0.2.17",
  "hex",
  "hmac 0.12.1",
@@ -6132,13 +6133,19 @@ dependencies = [
  "chrono",
  "clap",
  "clap_derive",
+ "ed25519-dalek",
+ "flate2",
+ "getrandom 0.2.17",
+ "hex",
  "libc",
  "rpassword",
  "rusqlite",
  "serde",
  "serde_json",
  "serde_yaml",
+ "tar",
  "zap-crypto",
+ "zap-proto",
 ]
 
 [[package]]

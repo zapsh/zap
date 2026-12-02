@@ -8,6 +8,7 @@
 //! 后续运维能力（如远程任务下发、一键健康检查等）在 [`Command`] 中追加子命令即可。
 
 mod backup;
+mod catalog;
 mod config;
 mod cred;
 mod env;
@@ -130,6 +131,11 @@ enum Command {
         #[command(subcommand)]
         cmd: Option<env::EnvCommand>,
     },
+    /// 应用商店发布物（catalog）：构建（build）、校验（verify）、签名（sign）、生成密钥（keygen）
+    Catalog {
+        #[command(subcommand)]
+        cmd: catalog::CatalogCommand,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -196,6 +202,8 @@ fn main() {
             });
             env::dispatch(cmd, &db_path)
         }
+        // 发布物在构建机 / CI 上产出，不需要 root，也不碰数据库
+        Command::Catalog { cmd } => catalog::dispatch(cmd),
     };
 
     if let Err(e) = result {

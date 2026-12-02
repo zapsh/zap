@@ -161,6 +161,12 @@ const CLOUD_UPLOAD_LIMIT: usize = 4 * 1024 * 1024 * 1024;
 /// 上传文件」，真实原因被吞掉。本地上传同样是流式落盘，故可以放到与云端一致。
 const LOCAL_UPLOAD_LIMIT: usize = 4 * 1024 * 1024 * 1024;
 
+/// 商店源码包上传的请求体上限（64 MiB）。
+///
+/// 商店包是脚本 + 配置（实测官方全量包约 96 KB），64 MiB 足够覆盖带二进制资产的
+/// 私有包，同时把「传错文件 / 恶意大包」挡在落盘之前。
+const STORE_UPLOAD_LIMIT: usize = 64 * 1024 * 1024;
+
 async fn index_html() -> Response {
     match Assets::get(INDEX_HTML) {
         Some(content) => {
@@ -1072,11 +1078,14 @@ fn api_routers() -> Router {
             "/system/cloud/upload",
             post(cloud::file_upload).layer(DefaultBodyLimit::max(CLOUD_UPLOAD_LIMIT)),
         )
-        // AppStore（多 Git 源）
-        .route("/appstore/repos", get(appstore::list_repos))
-        .route("/appstore/repos/add", post(appstore::repo_add))
-        .route("/appstore/repos/remove", post(appstore::repo_remove))
-        .route("/appstore/repos/update", post(appstore::repo_update))
+        // AppStore（官方商店源：状态 / 检查更新 / 同步 / 上传）
+        .route("/appstore/store", get(appstore::store_status))
+        .route("/appstore/store/check", post(appstore::store_check))
+        .route("/appstore/store/sync", post(appstore::store_sync))
+        .route(
+            "/appstore/store/upload",
+            post(appstore::store_upload).layer(DefaultBodyLimit::max(STORE_UPLOAD_LIMIT)),
+        )
         .route("/appstore/packages", get(appstore::packages))
         .route("/appstore/install", post(appstore::install))
         .route("/appstore/uninstall", post(appstore::uninstall))

@@ -201,7 +201,7 @@
             catLabel(current.category)
           }}</el-descriptions-item>
           <el-descriptions-item :label="t('appstoreInstalled.source')">
-            {{ current.source }}{{ current.repo_id ? ` / ${current.repo_id}` : '' }}
+            {{ current.source }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('appstoreInstalled.installedAt')">{{
             fmtTime(current.installed_at)

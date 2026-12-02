@@ -4,42 +4,47 @@ title: 应用商店 AppStore
 
 # 应用商店 AppStore
 
-> Git 源应用 / 脚本安装、运行与日志
+> 商店源应用 / 脚本安装、运行与日志
 
-## GET `/appstore/repos`
+## GET `/appstore/store`
 
-Git 仓库源列表
+商店源状态（版本号 / 内容摘要 / 包数 / 来源通道）
 
 ```bash
-curl -X GET "https://<host>/api/appstore/repos" \
+curl -X GET "https://<host>/api/appstore/store" \
   -H "Authorization: Bearer <token>"
 ```
 
-## POST `/appstore/repos/add`
+## POST `/appstore/store/check`
 
-新增仓库源
+检查商店源更新（只查不装，异步任务返回 `task_id`）
 
 ```bash
-curl -X POST "https://<host>/api/appstore/repos/add" \
+curl -X POST "https://<host>/api/appstore/store/check" \
   -H "Authorization: Bearer <token>"
 ```
 
-## POST `/appstore/repos/remove`
+## POST `/appstore/store/sync`
 
-移除仓库源
+同步商店源到最新（下载源码包 → 内容摘要校验 → 原子换入 `official/`，异步任务返回 `task_id`）
 
 ```bash
-curl -X POST "https://<host>/api/appstore/repos/remove" \
-  -H "Authorization: Bearer <token>"
+curl -X POST "https://<host>/api/appstore/store/sync" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"ref_name":"v1.2.3"}'   # 可省略，默认取最新
 ```
 
-## POST `/appstore/repos/update`
+## POST `/appstore/store/upload`
 
-更新仓库源配置
+上传商店源码包（`.tar.gz` / `.tgz` / `.zip`，multipart，≤ 64 MiB；离线 / 私有分发用）
 
 ```bash
-curl -X POST "https://<host>/api/appstore/repos/update" \
-  -H "Authorization: Bearer <token>"
+curl -X POST "https://<host>/api/appstore/store/upload" \
+  -H "Authorization: Bearer <token>" \
+  -F "file=@appstore-v1.2.3.tar.gz" \
+  -F "ref=v1.2.3" \
+  -F "digest=<可选，内容摘要 sha256>"
 ```
 
 ## GET `/appstore/packages`

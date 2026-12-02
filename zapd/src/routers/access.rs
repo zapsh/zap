@@ -703,19 +703,19 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Some(Perm::action("appstore", "retry")),
     ),
     (
-        "/appstore/repos/add",
+        "/appstore/store/check",
         Required::Admin,
-        Some(Perm::action("appstore.repo", "create")),
+        Some(Perm::action("appstore.store", "check")),
     ),
     (
-        "/appstore/repos/remove",
+        "/appstore/store/sync",
         Required::Admin,
-        Some(Perm::action("appstore.repo", "delete")),
+        Some(Perm::action("appstore.store", "sync")),
     ),
     (
-        "/appstore/repos/update",
+        "/appstore/store/upload",
         Required::Admin,
-        Some(Perm::action("appstore.repo", "update")),
+        Some(Perm::action("appstore.store", "upload")),
     ),
     (
         "/appstore/scripts/tree",
@@ -769,7 +769,7 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Some(Perm::action("appstore", "view")),
     ),
     (
-        "/appstore/repos",
+        "/appstore/store",
         Required::User,
         Some(Perm::action("appstore", "view")),
     ),
@@ -2577,7 +2577,7 @@ mod tests {
         // 站点表单的缓存区字典：更具体前缀覆盖 /system/nginx 的 Admin 下限
         assert_eq!(required_for("/system/nginx/global/zones"), Required::User);
         assert_eq!(required_for("/system/nginx/status"), Required::Admin);
-        assert_eq!(required_for("/appstore/repos/add"), Required::Admin);
+        assert_eq!(required_for("/appstore/store/sync"), Required::Admin);
         assert_eq!(required_for("/appstore/script/run"), Required::Admin);
         assert_eq!(required_for("/appstore/scripts/tree"), Required::Admin);
         assert_eq!(required_for("/dev/api-token/create"), Required::Admin);

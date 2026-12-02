@@ -243,15 +243,18 @@ pub async fn dispatch(req: Request) -> Response {
             as_user,
             skip_owner_check,
         } => file::extract(path, dest_dir, overwrite, as_user, skip_owner_check).await,
-        Request::AppstoreRepoAdd { name, url, run_id } => {
-            appstore::repo_add(name, url, run_id).await
+        Request::AppstoreStoreCheck { run_id } => appstore::store_check(run_id).await,
+        Request::AppstoreStoreSync { force_ref, run_id } => {
+            appstore::store_sync(force_ref, run_id).await
         }
-        Request::AppstoreRepoRemove { id } => appstore::repo_remove(id).await,
-        Request::AppstoreRepoUpdate { id, run_id } => appstore::repo_update(id, run_id).await,
+        Request::AppstoreStoreUpload {
+            staged,
+            ref_hint,
+            digest,
+        } => appstore::store_upload(staged, ref_hint, digest).await,
         Request::AppstoreInstall {
             pkg_path,
             source,
-            repo_id,
             version,
             action,
             options,
@@ -262,8 +265,8 @@ pub async fn dispatch(req: Request) -> Response {
             run_id,
         } => {
             appstore::install(
-                pkg_path, source, repo_id, version, action, options, instance, provision, user,
-                run_mode, run_id,
+                pkg_path, source, version, action, options, instance, provision, user, run_mode,
+                run_id,
             )
             .await
         }
@@ -284,7 +287,6 @@ pub async fn dispatch(req: Request) -> Response {
         Request::AppstoreUpgrade {
             pkg_path,
             source,
-            repo_id,
             version,
             old_version,
             action,
@@ -298,7 +300,6 @@ pub async fn dispatch(req: Request) -> Response {
             appstore::upgrade(
                 pkg_path,
                 source,
-                repo_id,
                 version,
                 old_version,
                 action,

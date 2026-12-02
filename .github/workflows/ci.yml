@@ -45,12 +45,20 @@ jobs:
           git diff --exit-code -- docs/api docs/en/api \
             docs/.vitepress/api-sidebar.json docs/.vitepress/api-sidebar.en.json
 
-      # require appstore
-      - name: Clone builtin appstore repo
+      # require appstore（zapd 测试从 ../data/appstore/official 读包树）
+      - name: Download builtin appstore package
         run: |
-          mkdir -p data/appstore/repos
-          rm -rf data/appstore/repos/appstore
-          git clone --depth 1 --branch main https://github.com/zapsh/appstore.git data/appstore/repos/appstore
+          set -euo pipefail
+          mkdir -p data/appstore/official data/appstore/cache
+          curl -fsSL "https://codeload.github.com/zapsh/appstore/tar.gz/refs/heads/main" \
+            -o data/appstore/cache/appstore-main.tar.gz
+          tmp="$(mktemp -d)"
+          tar -xzf data/appstore/cache/appstore-main.tar.gz -C "$tmp" --strip-components=1
+          cp -a "$tmp"/. data/appstore/official/
+          rm -rf "$tmp"
+          pkgs="$(find data/appstore/official -mindepth 2 -maxdepth 2 -name app.yaml | wc -l)"
+          printf 'ref: main\ncontent_digest: ""\npackages: %s\nsource: builtin\nupdated_at: %s\nlast_error: ""\n' \
+            "$pkgs" "$(date +%s)" > data/appstore/store.yaml
 
       - name: Cache cargo
         uses: actions/cache@v5

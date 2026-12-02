@@ -23,23 +23,14 @@
             {{ activeCount }}
           </el-tag>
         </el-button>
-        <el-button v-if="isAdmin" size="small" :icon="Goods" @click="repoDrawerRef?.open('list')">
-          {{ t('appstore.manageRepos') }}
-        </el-button>
-        <el-button
-          v-if="isAdmin"
-          size="small"
-          type="primary"
-          :icon="Plus"
-          @click="repoDrawerRef?.open('add')"
-        >
-          {{ t('appstore.addSource') }}
+        <el-button v-if="isAdmin" size="small" :icon="Goods" @click="storeDrawerRef?.open()">
+          {{ t('appstore.storeManage') }}
         </el-button>
       </div>
     </div>
 
-    <!-- 软件园（Git 源）管理抽屉：列表 / 更新 / 删除 / 增加源 -->
-    <RepoManageDrawer ref="repoDrawerRef" @changed="onRepoChanged" @log="onRepoLog" />
+    <!-- 商店源管理抽屉：状态 / 检查更新 / 同步 / 上传源码包 -->
+    <StoreManageDrawer ref="storeDrawerRef" @changed="onStoreChanged" @log="onStoreLog" />
 
     <!-- 已安装实例（按实例操作：启停 / 卸载） -->
     <InstalledPane
@@ -73,14 +64,14 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Goods, List, Plus } from '@/icons'
+import { Goods, List } from '@/icons'
 import { useUserStore } from '@/stores/user'
 import TaskQueuePanel from '@/components/TaskQueuePanel.vue'
 import { getTasks } from '@/api/task'
 import AppStoreLogDrawer from '@/components/AppStoreLogDrawer.vue'
 import InstalledPane from '@/views/appstore/installed.vue'
 import PluginsPane from '@/views/appstore/plugins.vue'
-import RepoManageDrawer from '@/views/appstore/RepoManageDrawer.vue'
+import StoreManageDrawer from '@/views/appstore/StoreManageDrawer.vue'
 import AppStorePackages from '@/views/appstore/AppStorePackages.vue'
 
 const packagesRef = ref<InstanceType<typeof AppStorePackages> | null>(null)
@@ -155,15 +146,15 @@ function onQueueChanged() {
 }
 
 const logDrawerRef = ref<InstanceType<typeof AppStoreLogDrawer> | null>(null)
-const repoDrawerRef = ref<InstanceType<typeof RepoManageDrawer> | null>(null)
+const storeDrawerRef = ref<InstanceType<typeof StoreManageDrawer> | null>(null)
 
-/** 软件园抽屉里的异步任务（拉取 / 删除）也用同一个日志抽屉展示 */
-function onRepoLog(runId: string, title: string) {
+/** 商店源抽屉里的异步任务（检查 / 同步）也用同一个日志抽屉展示 */
+function onStoreLog(runId: string, title: string) {
   logDrawerRef.value?.openDrawer(runId, title)
 }
 
-/** 软件园增删源后刷新当前商店包列表 */
-function onRepoChanged() {
+/** 商店源同步 / 上传后刷新当前商店包列表 */
+function onStoreChanged() {
   packagesRef.value?.reload()
 }
 

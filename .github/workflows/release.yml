@@ -29,11 +29,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Clone builtin appstore repo
+      - name: Download builtin appstore package
         run: |
-          mkdir -p data/appstore/repos
-          rm -rf data/appstore/repos/appstore
-          git clone --depth 1 --branch main https://github.com/zapsh/appstore.git data/appstore/repos/appstore
+          set -euo pipefail
+          mkdir -p data/appstore/official data/appstore/cache
+          curl -fsSL "https://codeload.github.com/zapsh/appstore/tar.gz/refs/heads/main" \
+            -o data/appstore/cache/appstore-main.tar.gz
+          tmp="$(mktemp -d)"
+          tar -xzf data/appstore/cache/appstore-main.tar.gz -C "$tmp" --strip-components=1
+          cp -a "$tmp"/. data/appstore/official/
+          rm -rf "$tmp"
+          # store.yaml 只登记 ref / 包数；内容摘要由 zapexec 首次 check/sync 时就地计算（bootstrap）
+          pkgs="$(find data/appstore/official -mindepth 2 -maxdepth 2 -name app.yaml | wc -l)"
+          printf 'ref: main\ncontent_digest: ""\npackages: %s\nsource: builtin\nupdated_at: %s\nlast_error: ""\n' \
+            "$pkgs" "$(date +%s)" > data/appstore/store.yaml
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

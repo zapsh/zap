@@ -4,42 +4,47 @@ title: App Store
 
 # App Store
 
-> Install, run and inspect Git-sourced apps and scripts
+> Install, run and inspect store apps and scripts
 
-## GET `/appstore/repos`
+## GET `/appstore/store`
 
-List Git repository sources
+Store source status (ref / content digest / package count / channel)
 
 ```bash
-curl -X GET "https://<host>/api/appstore/repos" \
+curl -X GET "https://<host>/api/appstore/store" \
   -H "Authorization: Bearer <token>"
 ```
 
-## POST `/appstore/repos/add`
+## POST `/appstore/store/check`
 
-Add a repository source
+Check the store for updates (query only; async task, returns `task_id`)
 
 ```bash
-curl -X POST "https://<host>/api/appstore/repos/add" \
+curl -X POST "https://<host>/api/appstore/store/check" \
   -H "Authorization: Bearer <token>"
 ```
 
-## POST `/appstore/repos/remove`
+## POST `/appstore/store/sync`
 
-Remove a repository source
+Sync the store to the latest (download source archive → verify content digest → atomically swap into `official/`; async task, returns `task_id`)
 
 ```bash
-curl -X POST "https://<host>/api/appstore/repos/remove" \
-  -H "Authorization: Bearer <token>"
+curl -X POST "https://<host>/api/appstore/store/sync" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"ref_name":"v1.2.3"}'   # optional; defaults to latest
 ```
 
-## POST `/appstore/repos/update`
+## POST `/appstore/store/upload`
 
-Update a repository source
+Upload a store source archive (`.tar.gz` / `.tgz` / `.zip`, multipart, ≤ 64 MiB; for offline / private distribution)
 
 ```bash
-curl -X POST "https://<host>/api/appstore/repos/update" \
-  -H "Authorization: Bearer <token>"
+curl -X POST "https://<host>/api/appstore/store/upload" \
+  -H "Authorization: Bearer <token>" \
+  -F "file=@appstore-v1.2.3.tar.gz" \
+  -F "ref=v1.2.3" \
+  -F "digest=<optional content digest sha256>"
 ```
 
 ## GET `/appstore/packages`

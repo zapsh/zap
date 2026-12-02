@@ -496,7 +496,7 @@ Two caveats:
   first return value first (`local ok, out = zap.try_run(...)`) and do not treat failure output as a result.
 
 Built on top of this you can do multi-tab layouts, checkbox lists and form settings inside an 880px dialog: the Git
-plugin (`data/appstore/repos/appstore/plugins/git`) is the reference implementation. It also demonstrates reading the
+plugin (`data/appstore/official/plugins/git`) is the reference implementation. It also demonstrates reading the
 current directory from the `file.editor` slot (`options.cwd`, filled in by the parent page from the file manager when
 missing) and passing file lists as a JSON array string (so filenames with spaces or commas are not mangled).
 
@@ -679,7 +679,7 @@ unaffected.
 
 ### Package structure
 
-Create `plugins/<name>/` under the App Store repository (e.g. `data/appstore/repos/appstore/`):
+Create `plugins/<name>/` under the App Store repository (e.g. `data/appstore/official/`):
 
 ```
 plugins/hello-plugin/
@@ -732,7 +732,7 @@ cleans up its own installation metadata (`apps/plugins/<name>/default/meta.yaml`
 App Store upgrades reuse the same `install.sh`: copy the new version's repository content over
 `$ZAP_PATH/plugins/<name>` again; you can also provide an `upgrade.sh` in `app.yaml` for a differential upgrade.
 
-> A complete runnable example lives in `data/appstore/repos/appstore/plugins/hello-plugin/`
+> A complete runnable example lives in `data/appstore/official/plugins/hello-plugin/`
 > (a plugin demonstrating an HTTP interface; after installation it appears on the `site.detail` slot in site detail).
 
 ---

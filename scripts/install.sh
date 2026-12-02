@@ -794,16 +794,19 @@ info "$(printf "$L_PKG_CONTENT" "$SRC")"
 
 deploy_appstore() {
     local DEST="$ZAP_DIR/data/appstore"
-    local BUILTIN="$DEST/repos/appstore"
-    mkdir -p "$DEST"/{repos,custom,cache,tmp,logs}
+    local OFFICIAL="$DEST/official"
+    mkdir -p "$DEST"/{official,custom,cache,tmp,logs}
     mkdir -p "$ZAP_DIR/data/apps"
 
-    [ -f "$DEST/repos.yaml" ]       || cp -f "$SRC/data/appstore/repos.yaml" "$DEST/repos.yaml" 2>/dev/null || true
     [ -f "$DEST/custom/README.md" ] || cp -f "$SRC/data/appstore/custom/README.md" "$DEST/custom/README.md" 2>/dev/null || true
 
-    if [ ! -d "$BUILTIN/.git" ] && [ ! -d "$BUILTIN/database" ]; then
-        mkdir -p "$BUILTIN"
-        cp -Rf "$SRC/data/appstore/repos/appstore/." "$BUILTIN/" 2>/dev/null || true
+    # 内置官方包树：仅在 official/ 为空（全新安装）时换入；
+    # 升级安装保留现场，避免把用户已同步到的版本回退成发行包内置版。
+    # store.yaml 的内容摘要留空，zapexec 首次 check/sync 时就地计算钉住。
+    if [ -z "$(ls -A "$OFFICIAL" 2>/dev/null)" ]; then
+        cp -Rf "$SRC/data/appstore/official/." "$OFFICIAL/" 2>/dev/null || true
+        [ -f "$DEST/store.yaml" ] || cp -f "$SRC/data/appstore/store.yaml" "$DEST/store.yaml" 2>/dev/null || true
+        cp -f "$SRC"/data/appstore/cache/appstore-*.tar.gz "$DEST/cache/" 2>/dev/null || true
     fi
     chmod -R 755 "$DEST" 2>/dev/null || true
 }
@@ -921,9 +924,11 @@ for f in zap.db zap.db-wal zap.db-shm; do
 done
 if [ -d "$ZAP_DIR/data/appstore" ]; then
     chown -R zapadm:zapadm "$ZAP_DIR/data/appstore" 2>/dev/null || true
-    if [ -d "$ZAP_DIR/data/appstore/repos" ]; then
-        chown -R root:root "$ZAP_DIR/data/appstore/repos" 2>/dev/null || true
+    # 官方包树与状态文件由 zapexec（root）维护，zapd 只读
+    if [ -d "$ZAP_DIR/data/appstore/official" ]; then
+        chown -R root:root "$ZAP_DIR/data/appstore/official" 2>/dev/null || true
     fi
+    [ -f "$ZAP_DIR/data/appstore/store.yaml" ] && chown root:root "$ZAP_DIR/data/appstore/store.yaml" 2>/dev/null || true
 fi
 ok "$L_CFG_DONE"
 

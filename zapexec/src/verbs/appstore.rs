@@ -2,8 +2,9 @@
 //! AppStore 特权动词（全部以 root 执行）。
 //!
 //! 职责：
-//! - `repo_add` / `repo_remove` / `repo_update`：多 Git 源管理
-//!   （clone/fetch 到 data/appstore/repos/<id>/，刷新 repos.yaml）
+//! - `store_check` / `store_sync` / `store_upload`：官方商店源管理（单源）
+//!   （GitHub 源码包 + 双镜像下载到 data/appstore/official/，刷新 store.yaml；
+//!   上传口供离线 / 私有分发）
 //! - `install` / `uninstall` / `upgrade`：运行包脚本，日志写入 logs/run-{id}.log
 //! - `script_run` / `script_stop`：运行/停止自定义脚本（进程组管理）
 //! - `script_read` / `script_write`：读写 appstore 内脚本（写仅限 custom/）
@@ -21,14 +22,41 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{bash_bin, root_cmd};
+use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use zap_proto::Response;
 
-// 内置源（跟随 zap 发行包发布）
+// 官方商店源（单源：GitHub 源码包 + 双镜像）
+//
+// 通道顺序即尝试顺序。GitHub 的 tarball 与镜像自打包**字节不同但内容一致**
+// （实测 codeload / api tarball / archive 三种 URL 形态 sha256 各不相同、
+// 解包后逐文件摘要相同），所以跨通道只比内容摘要，不比字节 sha256。
+const CHANNELS: &[(&str, &str, &str)] = &[
+    (
+        "github",
+        "https://api.github.com/repos/zapsh/appstore/releases/latest",
+        "https://codeload.github.com/zapsh/appstore/tar.gz/refs/tags/{ref}",
+    ),
+    (
+        "cn",
+        "https://mirrors.zap.cn/appstore/latest.txt",
+        "https://mirrors.zap.cn/appstore/{ref}/appstore-{ref}.tar.gz",
+    ),
+    (
+        "sh",
+        "https://mirrors.zap.sh/appstore/latest.txt",
+        "https://mirrors.zap.sh/appstore/{ref}/appstore-{ref}.tar.gz",
+    ),
+];
 
-pub const BUILTIN_REPO_ID: &str = "appstore";
-pub const BUILTIN_REPO_NAME: &str = "Zap AppStore";
-pub const BUILTIN_REPO_URL: &str = "https://github.com/zapsh/appstore.git";
+/// ref 白名单：只允许 tag / 完整 sha 形态，挡掉注入与路径穿越。
+fn valid_ref(ref_name: &str) -> bool {
+    !ref_name.is_empty()
+        && ref_name.len() <= 64
+        && ref_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+}
 
 // 目录定位
 
@@ -287,13 +315,23 @@ pub(crate) fn logs_dir() -> PathBuf {
     appstore_dir().join("logs")
 }
 
-/// 所有 Git 源根目录：repos/<id>/
-fn repos_dir() -> PathBuf {
-    appstore_dir().join("repos")
+/// 官方商店包树（取代原 repos/<id>/ 多源布局）。
+fn official_dir() -> PathBuf {
+    appstore_dir().join("official")
 }
 
-fn repos_yaml_path() -> PathBuf {
-    appstore_dir().join("repos.yaml")
+fn store_yaml_path() -> PathBuf {
+    appstore_dir().join("store.yaml")
+}
+
+/// 商店源码包下载缓存：只保留当前 ref 的 tarball。
+fn store_cache_dir() -> PathBuf {
+    appstore_dir().join("cache")
+}
+
+/// 解包暂存 / 回滚备份目录。
+fn store_tmp_dir() -> PathBuf {
+    appstore_dir().join("tmp")
 }
 
 // 运行快照：可编辑脚本副本
@@ -603,9 +641,8 @@ fn validate_pkg_path(pkg_path: &str) -> Result<(String, String), String> {
     Ok((parts[0].to_string(), parts[1].to_string()))
 }
 
-/// 定位包目录：custom 优先于官方源；官方源按 repo_id 定位到 repos/<repo_id>/，
-/// 未指定 repo_id 时遍历所有源目录。
-fn find_package(pkg_path: &str, source: &str, repo_id: Option<&str>) -> Result<PathBuf, String> {
+/// 定位包目录：custom 优先于官方源（覆盖语义保留）；官方源固定 official/ 单目录。
+fn find_package(pkg_path: &str, source: &str) -> Result<PathBuf, String> {
     let (cat, name) = validate_pkg_path(pkg_path)?;
     if source == "custom" {
         let dir = safe_join(&appstore_dir().join("custom"), &format!("{cat}/{name}"))?;
@@ -614,26 +651,11 @@ fn find_package(pkg_path: &str, source: &str, repo_id: Option<&str>) -> Result<P
         }
         return Err(format!("自定义包不存在: {pkg_path}"));
     }
-    if let Some(rid) = repo_id {
-        let rid = safe_rel(rid)?;
-        let rid_str = rid.to_string_lossy().to_string();
-        let dir = repos_dir().join(rid).join(&cat).join(&name);
-        if dir.is_dir() {
-            return Ok(dir);
-        }
-        return Err(format!("官方包不存在: {pkg_path}（源 {rid_str}）"));
+    let dir = official_dir().join(&cat).join(&name);
+    if dir.is_dir() {
+        return Ok(dir);
     }
-    let mut found: Option<PathBuf> = None;
-    if let Ok(entries) = std::fs::read_dir(repos_dir()) {
-        for entry in entries.flatten() {
-            let dir = entry.path().join(&cat).join(&name);
-            if dir.is_dir() {
-                found = Some(dir);
-                break;
-            }
-        }
-    }
-    found.ok_or_else(|| format!("官方包不存在: {pkg_path}"))
+    Err(format!("官方包不存在: {pkg_path}"))
 }
 
 /// 包脚本文件与解释器：app.yaml 的 `scripts.{install|uninstall|upgrade}` 可覆盖默认约定。
@@ -678,95 +700,62 @@ fn script_file(pkg_dir: &Path, key: &str, default: &str) -> Result<(PathBuf, Int
 
 // repos.yaml / meta.yaml
 
-/// 单个 Git 源配置项。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RepoEntry {
-    pub id: String,
-    pub name: String,
-    pub url: String,
-    /// 系统内置源（随 zap 发行包发布，禁止删除）
+/// 官方商店源状态（单条记录，取代原 repos.yaml 的源列表）。
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct StoreState {
+    /// 当前生效的 ref（tag 或完整 sha）
+    #[serde(rename = "ref", default)]
+    pub ref_name: String,
+    /// 内容摘要（跨通道唯一校验锚，见 [`zap_proto::catalog::store_digest`]）
     #[serde(default)]
-    pub builtin: bool,
-    #[serde(default = "default_enabled")]
-    pub enabled: bool,
-    /// 最近一次同步的 commit 短哈希
+    pub content_digest: String,
     #[serde(default)]
-    pub version: String,
+    pub packages: usize,
+    /// 最近一次换入来源：github / cn / sh / upload / builtin
     #[serde(default)]
-    pub commit: String,
+    pub source: String,
     #[serde(default)]
     pub updated_at: i64,
-}
-
-fn default_enabled() -> bool {
-    true
-}
-
-impl RepoEntry {
-    fn builtin() -> RepoEntry {
-        RepoEntry {
-            id: BUILTIN_REPO_ID.into(),
-            name: BUILTIN_REPO_NAME.into(),
-            url: BUILTIN_REPO_URL.into(),
-            builtin: true,
-            enabled: true,
-            version: String::new(),
-            commit: String::new(),
-            updated_at: 0,
-        }
-    }
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct ReposFile {
+    /// 最近一次失败原因（成功清空），面板直接展示
     #[serde(default)]
-    pub repos: Vec<RepoEntry>,
+    pub last_error: String,
 }
 
-/// 读取源列表；repos.yaml 不存在或为空时自动补内置源记录。
-fn read_repos() -> Result<Vec<RepoEntry>, String> {
-    let mut file = match std::fs::read_to_string(repos_yaml_path()) {
-        Ok(content) => serde_yaml::from_str::<ReposFile>(&content)
-            .map_err(|e| format!("解析 repos.yaml 失败: {e}"))?,
-        Err(_) => ReposFile::default(),
-    };
-    if file.repos.is_empty() {
-        file.repos.push(RepoEntry::builtin());
-        write_repos(&file.repos)?;
-    }
-    Ok(file.repos)
+/// 读取商店状态；store.yaml 不存在时返回空状态（首次同步前 official/ 可能为空）。
+pub fn read_store() -> StoreState {
+    std::fs::read_to_string(store_yaml_path())
+        .ok()
+        .and_then(|c| serde_yaml::from_str::<StoreState>(&c).ok())
+        .unwrap_or_default()
 }
 
-fn write_repos(repos: &[RepoEntry]) -> Result<(), String> {
-    std::fs::create_dir_all(appstore_dir()).map_err(|e| e.to_string())?;
-    let file = ReposFile {
-        repos: repos.to_vec(),
-    };
-    let yaml = serde_yaml::to_string(&file).map_err(|e| format!("序列化 repos.yaml 失败: {e}"))?;
-    std::fs::write(repos_yaml_path(), yaml).map_err(|e| format!("写入 repos.yaml 失败: {e}"))
-}
-
-/// 从 Git URL 末段生成源 id（去 .git，保留 [a-z0-9-]）。
-fn id_from_url(url: &str) -> String {
-    let base = url
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or("store")
-        .trim_end_matches(".git");
-    let mut id = String::new();
-    for c in base.to_ascii_lowercase().chars() {
-        if c.is_ascii_alphanumeric() {
-            id.push(c);
-        } else {
-            id.push('-');
-        }
+/// 写商店状态：flock 互斥 + 临时文件 rename 原子落盘。
+///
+/// 裸 `fs::write` 在并发下会留下半截 yaml（zapd 与 zapexec 都可能读它），
+/// 读方一旦吃到半截内容就把商店渲染成空的。
+fn write_store(state: &StoreState) -> Result<(), String> {
+    let dir = appstore_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let lock_path = dir.join("store.lock");
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|e| format!("打开商店锁失败: {e}"))?;
+    // 排他锁：同步与上传可能并发触发，状态文件与 official/ 必须成对换入
+    let rc = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
+    if rc != 0 {
+        return Err(format!(
+            "获取商店锁失败: {}",
+            std::io::Error::last_os_error()
+        ));
     }
-    while id.contains("--") {
-        id = id.replace("--", "-");
-    }
-    let id = id.trim_matches('-').to_string();
-    if id.is_empty() { "store".into() } else { id }
+    let yaml = serde_yaml::to_string(state).map_err(|e| format!("序列化 store.yaml 失败: {e}"))?;
+    let tmp = dir.join("store.yaml.tmp");
+    std::fs::write(&tmp, yaml).map_err(|e| format!("写入 store.yaml 临时文件失败: {e}"))?;
+    std::fs::rename(&tmp, store_yaml_path()).map_err(|e| format!("替换 store.yaml 失败: {e}"))?;
+    let _ = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
+    Ok(())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -775,8 +764,6 @@ pub struct MetaInfo {
     pub version: String,
     pub category: String,
     pub source: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repo_id: Option<String>,
     pub installed_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upgraded_from: Option<String>,
@@ -842,13 +829,10 @@ fn run_capture_env(
     args: &[&str],
     envs: &[(&str, String)],
 ) -> Result<String, String> {
-    // git 远程操作（clone/fetch）在网络不可达时可能无限挂起，导致任务永久 running。
-    // 统一用 timeout 限时；同时禁止 git 交互式认证提示（避免等待输入用户名/密码）。
+    // 网络命令（curl/wget 取商店源码包、检查更新）在不可达时可能无限挂起，
+    // 导致任务永久 running，统一用 timeout 限时。
     let mut cmd = root_cmd("timeout");
-    cmd.env("GIT_TERMINAL_PROMPT", "0")
-        .arg("180")
-        .arg(program)
-        .args(args);
+    cmd.arg("180").arg(program).args(args);
     for (k, v) in envs {
         cmd.env(k, v);
     }
@@ -865,46 +849,6 @@ fn run_capture_env(
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-fn is_dubious_ownership(err: &str) -> bool {
-    err.contains("unsafe repository") || err.contains("dubious ownership")
-}
-
-/// git 包装：显式放行仓库属主检查。
-///
-/// 正常情况下 `data/appstore/repos/` 子树归 root（install.sh 保证），与 zapexec 的
-/// 运行身份一致，属主检查天然通过。这里兜底两种历史偏差：
-///
-/// 1. 上游 git 2.35.2+：仓库属主 ≠ euid 时报 `dubious ownership`，`-c safe.directory=*`
-///    即可放行（不动宿主配置）。
-/// 2. 发行版回移植的旧 git（如 Ubuntu 22.04 的 2.34.1）同样报错，但**只从
-///    system/global 配置文件里读 safe.directory，忽略 `-c`**——此时用
-///    `GIT_CONFIG_GLOBAL` 指向一个临时 shim（include 真实全局配置 + `safe.directory=*`）
-///    重试一次，同样不修改宿主任何配置文件。
-fn run_git(args: &[&str]) -> Result<String, String> {
-    let mut full: Vec<&str> = Vec::with_capacity(args.len() + 2);
-    full.push("-c");
-    full.push("safe.directory=*");
-    full.extend_from_slice(args);
-    match run_capture("git", &full) {
-        Err(e) if is_dubious_ownership(&e) => run_capture_env("git", &full, &git_safe_global_env()),
-        r => r,
-    }
-}
-
-/// 构造回移植版 git 可读的 global 配置 shim（include 原全局配置，避免丢用户设置）。
-fn git_safe_global_env() -> Vec<(&'static str, String)> {
-    let real_global = std::env::var("GIT_CONFIG_GLOBAL").unwrap_or_else(|_| {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
-        format!("{home}/.gitconfig")
-    });
-    let shim = std::env::temp_dir().join(format!("zap-git-safe-{}.gitconfig", now_ts()));
-    let _ = std::fs::write(
-        &shim,
-        format!("[include]\n\tpath = {real_global}\n[safe]\n\tdirectory = *\n"),
-    );
-    vec![("GIT_CONFIG_GLOBAL", shim.to_string_lossy().into_owned())]
 }
 
 /// 包脚本的运行身份模式（`app.yaml` 的 `run_as` / `scope` 推导结果）。
@@ -1482,24 +1426,53 @@ fn push_actor_env(env: &mut Vec<(String, String)>, user: Option<&str>, run_mode:
 
 // 动词实现
 
-/// 校验 Git 源 URL：只允许 http(s) 或 git@ 形式，禁止命令注入。
-fn validate_repo_url(url: &str) -> Result<(), String> {
-    let trimmed = url.trim();
-    if trimmed.is_empty() {
-        return Err("Git 地址不能为空".into());
-    }
-    if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("git@")
-    {
-        Ok(())
+fn has_cmd(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(name).is_file()))
+}
+
+/// 下载器选择：curl 优先，wget 兜底（与 waf 模块同一约定）。
+fn downloader() -> Result<(&'static str, Vec<&'static str>), String> {
+    if has_cmd("curl") {
+        Ok((
+            "curl",
+            vec![
+                "-fsSL",
+                "--connect-timeout",
+                "10",
+                "--retry",
+                "2",
+                "--retry-delay",
+                "2",
+            ],
+        ))
+    } else if has_cmd("wget") {
+        Ok(("wget", vec!["-q", "-T", "30", "-t", "2"]))
     } else {
-        Err("Git 地址必须以 http(s):// 或 git@ 开头".into())
+        Err("缺少下载工具: curl/wget 均不可用".into())
     }
 }
 
-/// 后台执行仓库操作，进度写入 run-{run_id}.log，结束写 `__ZAP_DONE__ <code>`。
-fn spawn_repo_task(
+fn http_get_text(url: &str) -> Result<String, String> {
+    let (bin, mut args) = downloader()?;
+    args.push(url);
+    run_capture(bin, &args)
+}
+
+fn http_download(url: &str, dest: &Path) -> Result<(), String> {
+    let (bin, mut args) = downloader()?;
+    let dest_s = dest.to_string_lossy().to_string();
+    if bin == "curl" {
+        args.extend(["-o", &dest_s]);
+    } else {
+        args.extend(["-O", &dest_s]);
+    }
+    args.push(url);
+    run_capture(bin, &args).map(|_| ())
+}
+
+/// 后台执行商店操作，进度写入 run-{run_id}.log，结束写 `__ZAP_DONE__ <code>`。
+fn spawn_store_task(
     run_id: String,
     op: impl FnOnce() -> Result<String, String> + Send + 'static,
     title: String,
@@ -1554,140 +1527,495 @@ fn spawn_repo_task(
     )
 }
 
-/// 添加 Git 源（后台执行）：clone 到 repos/<id>/，并写入 repos.yaml。
-pub async fn repo_add(name: String, url: String, run_id: String) -> Response {
-    validate_repo_url(&url).map_or_else(
-        |e| Response::err(-1, e),
-        |_| {
-            let title = format!("添加 Git 源: {name} ({url})");
-            spawn_repo_task(run_id.clone(), move || repo_add_inner(&name, &url), title)
-        },
-    )
+// 通道检查 / 下载 / 换入
+
+struct StoreTarget {
+    ref_name: String,
+    /// 通道公布的期望内容摘要（github 通道没有，下载后 TOFU 记录）
+    digest: Option<String>,
+    channel: &'static str,
 }
 
-fn repo_add_inner(name: &str, url: &str) -> Result<String, String> {
-    let mut repos = read_repos()?;
-    // 生成唯一 id（来自 URL 末段，冲突自动加后缀）
-    let base_id = id_from_url(url);
-    let mut id = base_id.clone();
-    let mut n = 2;
-    while repos.iter().any(|r| r.id == id) {
-        id = format!("{base_id}-{n}");
-        n += 1;
+fn check_channel(ch: &'static (&str, &str, &str)) -> Result<StoreTarget, String> {
+    let (id, check, _) = *ch;
+    if id == "github" {
+        let body = http_get_text(check)?;
+        let v: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|e| format!("解析 GitHub releases 响应失败: {e}"))?;
+        let tag = v["tag_name"]
+            .as_str()
+            .ok_or_else(|| "GitHub 响应缺少 tag_name".to_string())?;
+        if !valid_ref(tag) {
+            return Err(format!("GitHub 返回非法 tag: {tag}"));
+        }
+        return Ok(StoreTarget {
+            ref_name: tag.to_string(),
+            digest: None,
+            channel: id,
+        });
     }
-    let dir = repos_dir().join(&id);
-    if dir.exists() {
-        return Err(format!("源目录已存在: {}", dir.display()));
-    }
-    std::fs::create_dir_all(repos_dir()).map_err(|e| e.to_string())?;
-    let tmp_clone = repos_dir().join(format!(".tmp-{id}"));
-    let _ = std::fs::remove_dir_all(&tmp_clone);
-    run_git(&["clone", "--depth", "1", url, tmp_clone.to_str().unwrap()])?;
-    // 临时目录非空校验，防止克隆出空目录
-    if std::fs::read_dir(&tmp_clone)
-        .map_err(|e| e.to_string())?
+    // 镜像 latest.txt：一行 "<ref> <content_digest>"（摘要可选）
+    let body = http_get_text(check)?;
+    let line = body.lines().next().unwrap_or("").trim().to_string();
+    let mut it = line.split_whitespace();
+    let ref_name = it
         .next()
-        .is_none()
-    {
-        let _ = std::fs::remove_dir_all(&tmp_clone);
-        return Err("克隆结果为空".into());
+        .ok_or_else(|| format!("{id} latest.txt 为空"))?
+        .to_string();
+    if !valid_ref(&ref_name) {
+        return Err(format!("{id} latest.txt 含非法 ref: {ref_name}"));
     }
-    std::fs::rename(&tmp_clone, &dir).map_err(|e| format!("移动到源目录失败: {e}"))?;
-    let commit = run_git(&["-C", dir.to_str().unwrap(), "rev-parse", "HEAD"])?;
-    let short = commit.chars().take(7).collect::<String>();
-    repos.push(RepoEntry {
-        id: id.clone(),
-        name: name.to_string(),
-        url: url.to_string(),
-        builtin: false,
-        enabled: true,
-        version: short.clone(),
-        commit: commit.clone(),
-        updated_at: now_ts(),
-    });
-    write_repos(&repos)?;
-    Ok(format!("id={id} commit={short}"))
+    let digest = it
+        .next()
+        .map(|s| s.to_string())
+        .filter(|s| zap_proto::catalog::is_hex64(s));
+    Ok(StoreTarget {
+        ref_name,
+        digest,
+        channel: id,
+    })
 }
 
-/// 删除 Git 源（同步执行）：内置源禁止删除。
-pub async fn repo_remove(id: String) -> Response {
-    tokio::task::spawn_blocking(move || -> Result<Response, String> {
-        let id = safe_rel(&id)?.to_string_lossy().to_string();
-        let mut repos = read_repos()?;
-        let Some(idx) = repos.iter().position(|r| r.id == id) else {
-            return Err(format!("源不存在: {id}"));
+/// 按通道顺序检查更新，返回第一个成功的目标；全部失败时汇总各通道错误。
+fn check_store() -> Result<StoreTarget, String> {
+    let mut errs: Vec<String> = Vec::new();
+    for ch in CHANNELS {
+        match check_channel(ch) {
+            Ok(t) => return Ok(t),
+            Err(e) => errs.push(format!("{}: {e}", ch.0)),
+        }
+    }
+    Err(format!("所有通道检查更新失败: {}", errs.join("; ")))
+}
+
+fn download_store(target: &StoreTarget, cache: &Path) -> Result<&'static str, String> {
+    if let Some(parent) = cache.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut errs: Vec<String> = Vec::new();
+    for ch in CHANNELS {
+        let url = ch.2.replace("{ref}", &target.ref_name);
+        match http_download(&url, cache) {
+            Ok(()) => return Ok(ch.0),
+            Err(e) => {
+                let _ = std::fs::remove_file(cache);
+                errs.push(format!("{}: {e}", ch.0));
+            }
+        }
+    }
+    Err(format!("所有通道下载失败: {}", errs.join("; ")))
+}
+
+/// 安全解包商店源码包到暂存目录，返回暂存树路径（调用方负责换入与清理）。
+///
+/// 拒绝绝对路径 / `..` / 符号链接等非普通条目；**不信任归档里的权限位**，
+/// 统一由 [`normalize_tree`] 归一（脚本以 root 执行，权限必须可控）。
+fn unpack_store_archive(archive: &Path) -> Result<PathBuf, String> {
+    let raw = store_tmp_dir().join(format!(".raw-{}", now_ts()));
+    let _ = std::fs::remove_dir_all(&raw);
+    std::fs::create_dir_all(&raw).map_err(|e| format!("创建暂存目录失败: {e}"))?;
+    let name = archive
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+        let file = std::fs::File::open(archive).map_err(|e| format!("打开源码包失败: {e}"))?;
+        let gz = flate2::read::GzDecoder::new(file);
+        let mut ar = tar::Archive::new(gz);
+        for entry in ar.entries().map_err(|e| format!("读取 tar 失败: {e}"))? {
+            let mut entry = entry.map_err(|e| format!("读取 tar 条目失败: {e}"))?;
+            unpack_tar_entry(&mut entry, &raw)?;
+        }
+    } else if name.ends_with(".zip") {
+        let file = std::fs::File::open(archive).map_err(|e| format!("打开源码包失败: {e}"))?;
+        let mut zr = zip::ZipArchive::new(file).map_err(|e| format!("读取 zip 失败: {e}"))?;
+        for i in 0..zr.len() {
+            let mut e = zr
+                .by_index(i)
+                .map_err(|e| format!("读取 zip 条目失败: {e}"))?;
+            let rel = normalize_archive_rel(e.name())?;
+            let dest = raw.join(&rel);
+            if e.is_dir() {
+                std::fs::create_dir_all(&dest).map_err(|e_| format!("创建目录失败: {e_}"))?;
+            } else if e.is_file() {
+                if let Some(p) = dest.parent() {
+                    std::fs::create_dir_all(p).map_err(|e_| format!("创建目录失败: {e_}"))?;
+                }
+                let mut out =
+                    std::fs::File::create(&dest).map_err(|e_| format!("创建文件失败: {e_}"))?;
+                std::io::copy(&mut e, &mut out).map_err(|e_| format!("写入文件失败: {e_}"))?;
+            } else {
+                return Err(format!("源码包含不支持的条目类型: {rel}"));
+            }
+        }
+    } else {
+        return Err("仅支持 .tar.gz / .tgz / .zip 源码包".into());
+    }
+    // GitHub tarball 带 <repo>-<ref>/ 顶层前缀，镜像自打包可能没有：统一剥离单层根
+    strip_single_root(&raw)?;
+    Ok(raw)
+}
+
+fn normalize_archive_rel(raw_name: &str) -> Result<String, String> {
+    let rel = raw_name.replace('\\', "/");
+    let rel = rel.trim_start_matches("./").to_string();
+    if rel.is_empty() {
+        return Err("源码包含空路径条目".into());
+    }
+    if !zap_proto::catalog::is_safe_rel(&rel) {
+        return Err(format!("源码包含非法路径: {rel}"));
+    }
+    Ok(rel)
+}
+
+fn unpack_tar_entry<R: std::io::Read>(
+    entry: &mut tar::Entry<R>,
+    root: &Path,
+) -> Result<(), String> {
+    use tar::EntryType;
+    let raw_name = entry
+        .path()
+        .map_err(|e| format!("读取 tar 路径失败: {e}"))?
+        .to_string_lossy()
+        .to_string();
+    let rel = normalize_archive_rel(&raw_name)?;
+    let dest = root.join(&rel);
+    match entry.header().entry_type() {
+        EntryType::Directory => {
+            std::fs::create_dir_all(&dest).map_err(|e| format!("创建目录失败: {e}"))?;
+        }
+        EntryType::Regular | EntryType::Continuous => {
+            if let Some(p) = dest.parent() {
+                std::fs::create_dir_all(p).map_err(|e| format!("创建目录失败: {e}"))?;
+            }
+            let mut out = std::fs::File::create(&dest).map_err(|e| format!("创建文件失败: {e}"))?;
+            std::io::copy(entry, &mut out).map_err(|e| format!("写入文件失败: {e}"))?;
+        }
+        other => return Err(format!("源码包含不支持的条目类型 {other:?}: {rel}")),
+    }
+    Ok(())
+}
+
+/// 若目录下只有一个子目录且无文件，则把该子目录内容上提一层。
+fn strip_single_root(dir: &Path) -> Result<(), String> {
+    let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)
+        .map_err(|e| format!("读取暂存目录失败: {e}"))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("遍历暂存目录失败: {e}"))?;
+    if entries.len() != 1 || !entries[0].path().is_dir() {
+        return Ok(());
+    }
+    let inner = entries[0].path();
+    let tmp_lift = dir.join(".lift");
+    std::fs::rename(&inner, &tmp_lift).map_err(|e| format!("剥离顶层目录失败: {e}"))?;
+    for child in std::fs::read_dir(&tmp_lift)
+        .map_err(|e| format!("读取顶层目录失败: {e}"))?
+        .flatten()
+    {
+        let dest = dir.join(child.file_name());
+        std::fs::rename(child.path(), &dest).map_err(|e| format!("上提条目失败: {e}"))?;
+    }
+    let _ = std::fs::remove_dir_all(&tmp_lift);
+    Ok(())
+}
+
+/// 结构校验：至少一个 `<category>/<name>/app.yaml` 且全部可解析。返回包数。
+fn validate_store_tree(root: &Path) -> Result<usize, String> {
+    let mut n = 0;
+    let cats = std::fs::read_dir(root).map_err(|e| format!("读取商店树失败: {e}"))?;
+    for cat in cats.flatten() {
+        if !cat.path().is_dir() {
+            continue;
+        }
+        let Ok(pkgs) = std::fs::read_dir(cat.path()) else {
+            continue;
         };
-        if repos[idx].builtin {
-            return Err("内置源不可删除".into());
+        for pkg in pkgs.flatten() {
+            let manifest = pkg.path().join("app.yaml");
+            if !pkg.path().is_dir() || !manifest.is_file() {
+                continue;
+            }
+            let content = std::fs::read_to_string(&manifest)
+                .map_err(|e| format!("读取 app.yaml 失败 {}: {e}", manifest.display()))?;
+            serde_yaml::from_str::<serde_yaml::Value>(&content)
+                .map_err(|e| format!("解析 app.yaml 失败 {}: {e}", manifest.display()))?;
+            n += 1;
         }
-        let dir = repos_dir().join(&id);
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).map_err(|e| format!("删除源目录失败: {e}"))?;
+    }
+    if n == 0 {
+        return Err("源码包内未找到任何 <category>/<name>/app.yaml".into());
+    }
+    Ok(n)
+}
+
+/// 权限归一：目录 0755、文件 0644、`*.sh` 与归档中带执行位的文件 0755。
+///
+/// zapexec 以 root 运行，新建文件天然 root 属主；这里只归一权限位，
+/// 保证换入后的树不存在「别的账号可写」的脚本。
+fn normalize_tree(root: &Path) -> Result<(), String> {
+    fn walk(dir: &Path) -> Result<(), String> {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("设置目录权限失败 {}: {e}", dir.display()))?;
+        for entry in std::fs::read_dir(dir)
+            .map_err(|e| format!("读取目录失败 {}: {e}", dir.display()))?
+            .flatten()
+        {
+            let p = entry.path();
+            if p.is_dir() {
+                walk(&p)?;
+            } else if p.is_file() {
+                let exec = p
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().ends_with(".sh"));
+                std::fs::set_permissions(
+                    &p,
+                    std::fs::Permissions::from_mode(if exec { 0o755 } else { 0o644 }),
+                )
+                .map_err(|e| format!("设置文件权限失败 {}: {e}", p.display()))?;
+            }
         }
-        repos.remove(idx);
-        write_repos(&repos)?;
-        Ok(Response::ok("源已删除", Some(json!({ "id": id }))))
+        Ok(())
+    }
+    walk(root)
+}
+
+/// 原子换入 official/：旧树先挪到 tmp/.old-store-<ts>，失败自动回滚。
+fn swap_official(new_tree: &Path) -> Result<(), String> {
+    let official = official_dir();
+    let tmp = store_tmp_dir();
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("创建暂存目录失败: {e}"))?;
+    let old = tmp.join(format!(".old-store-{}", now_ts()));
+    let had_old = official.exists();
+    if had_old {
+        std::fs::rename(&official, &old).map_err(|e| format!("移走旧商店树失败: {e}"))?;
+    }
+    if let Err(e) = std::fs::rename(new_tree, &official) {
+        if had_old {
+            let _ = std::fs::rename(&old, &official);
+        }
+        return Err(format!("换入官方商店树失败: {e}"));
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+/// 校验 + 归一 + 换入的公共路径（下载与上传共用）。返回 (内容摘要, 包数)。
+fn install_store_tree(archive: &Path, expect: Option<&str>) -> Result<(String, usize), String> {
+    let raw = unpack_store_archive(archive)?;
+    let result = (|| -> Result<(String, usize), String> {
+        let pkgs = validate_store_tree(&raw)?;
+        let digest = zap_proto::catalog::store_digest(&raw)?;
+        if let Some(expect) = expect {
+            if digest != expect {
+                return Err(format!("内容摘要不符: 期望 {expect} 实际 {digest}"));
+            }
+        }
+        normalize_tree(&raw)?;
+        swap_official(&raw)?;
+        Ok((digest, pkgs))
+    })();
+    let _ = std::fs::remove_dir_all(&raw);
+    result
+}
+
+/// 缓存只保留当前 ref 的源码包。
+fn prune_cache(keep_ref: &str) {
+    let Ok(entries) = std::fs::read_dir(store_cache_dir()) else {
+        return;
+    };
+    let keep = format!("appstore-{keep_ref}.tar.gz");
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy() != keep {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// 内置商店树首次引导：发行包里带 official/ 但 store.yaml 没有摘要（CI 无法离线
+/// 复算内容摘要），首次 check / sync 时就地计算并钉住，之后跨通道校验才有锚点。
+fn bootstrap_store_state() {
+    let dir = official_dir();
+    if !dir.is_dir() {
+        return;
+    }
+    let mut st = read_store();
+    if !st.content_digest.is_empty() {
+        return;
+    }
+    let Ok(digest) = zap_proto::catalog::store_digest(&dir) else {
+        return;
+    };
+    st.content_digest = digest;
+    st.packages = zap_proto::catalog::store_package_count(&dir);
+    if st.ref_name.is_empty() {
+        st.ref_name = "builtin".into();
+    }
+    if st.source.is_empty() {
+        st.source = "builtin".into();
+    }
+    let _ = write_store(&st);
+}
+
+/// 检查商店更新（只查不装）：返回当前与最新 ref 的对比描述。
+fn store_check_inner() -> Result<String, String> {
+    bootstrap_store_state();
+    let cur = read_store();
+    let target = check_store()?;
+    if target.ref_name == cur.ref_name {
+        return Ok(format!(
+            "已是最新: {}（通道 {}）",
+            target.ref_name, target.channel
+        ));
+    }
+    let digest = target
+        .digest
+        .as_deref()
+        .map(|d| format!("，摘要 {}", &d[..12.min(d.len())]))
+        .unwrap_or_default();
+    Ok(format!(
+        "发现新版本: {} → {}（通道 {}{digest}）",
+        cur.ref_name, target.ref_name, target.channel
+    ))
+}
+
+/// 同步商店源：检查更新 → 下载源码包 → 内容摘要校验 → 原子换入 official/。
+fn store_sync_inner(force_ref: Option<String>) -> Result<String, String> {
+    bootstrap_store_state();
+    let cur = read_store();
+    let target = match force_ref {
+        Some(r) => StoreTarget {
+            ref_name: r,
+            digest: None,
+            channel: "manual",
+        },
+        None => {
+            let t = check_store()?;
+            if t.ref_name == cur.ref_name && !cur.ref_name.is_empty() {
+                return Ok(format!("已是最新: {}（通道 {}）", t.ref_name, t.channel));
+            }
+            t
+        }
+    };
+    let cache = store_cache_dir().join(format!("appstore-{}.tar.gz", target.ref_name));
+    let mut channel = target.channel;
+    if !cache.is_file() {
+        channel = download_store(&target, &cache)?;
+    }
+    // 期望摘要：通道公布的优先；同 ref 重下时沿用本地已钉住的值（防同 ref 被换内容）
+    let expect_owned;
+    let expect = match target.digest.as_deref() {
+        Some(d) => Some(d),
+        None => {
+            if target.ref_name == cur.ref_name && !cur.content_digest.is_empty() {
+                expect_owned = cur.content_digest.clone();
+                Some(expect_owned.as_str())
+            } else {
+                None
+            }
+        }
+    };
+    match install_store_tree(&cache, expect) {
+        Ok((digest, pkgs)) => {
+            prune_cache(&target.ref_name);
+            write_store(&StoreState {
+                ref_name: target.ref_name.clone(),
+                content_digest: digest.clone(),
+                packages: pkgs,
+                source: channel.to_string(),
+                updated_at: now_ts(),
+                last_error: String::new(),
+            })?;
+            Ok(format!(
+                "ref={} 摘要={} 包数={} 通道={channel}",
+                target.ref_name,
+                &digest[..12.min(digest.len())],
+                pkgs
+            ))
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&cache);
+            let mut st = cur;
+            st.last_error = e.clone();
+            let _ = write_store(&st);
+            Err(e)
+        }
+    }
+}
+
+/// 上传商店源码包（离线 / 私有分发）：staged 为 zapd 已落盘的文件。
+fn store_upload_inner(
+    staged: &Path,
+    ref_hint: Option<String>,
+    digest_hint: Option<String>,
+) -> Result<(String, usize, String), String> {
+    let ref_name = ref_hint.unwrap_or_else(|| format!("upload-{}", now_ts()));
+    if !valid_ref(&ref_name) {
+        return Err(format!("ref 非法: {ref_name}"));
+    }
+    let (digest, pkgs) = install_store_tree(staged, digest_hint.as_deref())?;
+    write_store(&StoreState {
+        ref_name: ref_name.clone(),
+        content_digest: digest.clone(),
+        packages: pkgs,
+        source: "upload".into(),
+        updated_at: now_ts(),
+        last_error: String::new(),
+    })?;
+    let _ = std::fs::remove_file(staged);
+    Ok((digest, pkgs, ref_name))
+}
+
+/// 检查商店更新（后台执行）。
+pub async fn store_check(run_id: String) -> Response {
+    spawn_store_task(run_id, store_check_inner, "检查商店更新".into())
+}
+
+/// 同步商店源（后台执行）。
+pub async fn store_sync(force_ref: Option<String>, run_id: String) -> Response {
+    if let Some(r) = &force_ref {
+        if !valid_ref(r) {
+            return Response::err(-1, format!("ref 非法: {r}"));
+        }
+    }
+    let title = match &force_ref {
+        Some(r) => format!("同步商店源: {r}"),
+        None => "同步商店源".into(),
+    };
+    spawn_store_task(run_id, move || store_sync_inner(force_ref), title)
+}
+
+/// 上传商店源码包（同步执行，返回新摘要供面板回显）。
+pub async fn store_upload(
+    staged: String,
+    ref_hint: Option<String>,
+    digest_hint: Option<String>,
+) -> Response {
+    tokio::task::spawn_blocking(move || -> Result<Response, String> {
+        let path = PathBuf::from(&staged);
+        if !path.is_file() {
+            return Err(format!("上传文件不存在: {staged}"));
+        }
+        match store_upload_inner(&path, ref_hint, digest_hint) {
+            Ok((digest, pkgs, ref_name)) => Ok(Response::ok(
+                "商店包已换入",
+                Some(json!({ "ref": ref_name, "content_digest": digest, "packages": pkgs })),
+            )),
+            Err(e) => {
+                let _ = std::fs::remove_file(&path);
+                Err(e)
+            }
+        }
     })
     .await
     .unwrap_or_else(|e| Ok(Response::err(-1, format!("任务执行失败: {e}"))))
     .unwrap_or_else(|e| Response::err(-1, e))
 }
 
-/// 更新单个 Git 源（后台执行）：fetch + reset，或首次 clone。
-pub async fn repo_update(id: String, run_id: String) -> Response {
-    let valid =
-        safe_rel(&id).and_then(|_| read_repos().map(|repos| repos.iter().any(|r| r.id == id)));
-    match valid {
-        Ok(true) => {
-            let title = format!("更新 Git 源: {id}");
-            spawn_repo_task(run_id.clone(), move || repo_update_inner(&id), title)
-        }
-        Ok(false) => Response::err(-1, format!("源不存在: {id}")),
-        Err(e) => Response::err(-1, e),
-    }
-}
-
-fn repo_update_inner(id: &str) -> Result<String, String> {
-    let repos = read_repos()?;
-    let Some(entry) = repos.iter().find(|r| r.id == id) else {
-        return Err(format!("源不存在: {id}"));
-    };
-    let dir = repos_dir().join(id);
-    if !dir.exists() || !dir.join(".git").exists() {
-        // 首次 clone（内置源发行时无 .git，直接重建）
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(repos_dir()).map_err(|e| e.to_string())?;
-        let tmp_clone = repos_dir().join(format!(".tmp-{id}"));
-        let _ = std::fs::remove_dir_all(&tmp_clone);
-        run_git(&[
-            "clone",
-            "--depth",
-            "1",
-            &entry.url,
-            tmp_clone.to_str().unwrap(),
-        ])?;
-        std::fs::rename(&tmp_clone, &dir).map_err(|e| format!("移动到源目录失败: {e}"))?;
-    } else {
-        run_git(&["-C", dir.to_str().unwrap(), "fetch", "origin"])?;
-        run_git(&["-C", dir.to_str().unwrap(), "reset", "--hard", "FETCH_HEAD"])?;
-    }
-    let commit = run_git(&["-C", dir.to_str().unwrap(), "rev-parse", "HEAD"])?;
-    let short = commit.chars().take(7).collect::<String>();
-    let mut new_repos = repos;
-    if let Some(r) = new_repos.iter_mut().find(|r| r.id == id) {
-        r.version = short.clone();
-        r.commit = commit.clone();
-        r.updated_at = now_ts();
-    }
-    write_repos(&new_repos)?;
-    Ok(format!("commit={short}"))
-}
-
 #[allow(clippy::too_many_arguments)] // 安装需携带完整包描述与选项，参数固定
 pub async fn install(
     pkg_path: String,
     source: String,
-    repo_id: Option<String>,
     version: String,
     action: Option<String>,
     options: Option<BTreeMap<String, String>>,
@@ -1703,7 +2031,7 @@ pub async fn install(
         // 插件类包只装系统目录 $ZAP_PATH/plugins（仅管理员可装），不再落到任何用户家目录；
         // 与「上传插件」统一，用户只能使用、不能自行安装。
         let plugin_base = zap_path().join("plugins");
-        let pkg_dir = find_package(&pkg_path, &source, repo_id.as_deref())?;
+        let pkg_dir = find_package(&pkg_path, &source)?;
         // 运行身份：webapps 建站包（run_as: user / scope: site）降权为 Linux 账号执行
         let run_as = resolve_run_as(&pkg_dir, &cat, user.as_deref())?;
         // 复制脚本副本到 runs/<run_id>/pkg 并从副本执行，失败后用户可编辑重跑
@@ -1711,7 +2039,6 @@ pub async fn install(
             "kind": "install",
             "pkg_path": pkg_path.clone(),
             "source": source.clone(),
-            "repo_id": repo_id.clone(),
             "version": version.clone(),
             "action": action.clone(),
             "options": options.clone(),
@@ -1771,7 +2098,6 @@ pub async fn install(
         let done_run_id = run_id.clone();
         let done_pkg_path = pkg_path.clone();
         let done_source = source.clone();
-        let done_repo_id = repo_id.clone();
         let done_cat = cat.clone();
         let on_done = Box::new(move |code: i32| {
             if code == 0 {
@@ -1780,7 +2106,6 @@ pub async fn install(
                     version: version.clone(),
                     category: done_cat.clone(),
                     source: done_source.clone(),
-                    repo_id: done_repo_id.clone(),
                     installed_at: now_ts(),
                     upgraded_from: None,
                     run_id: done_run_id.clone(),
@@ -1842,10 +2167,10 @@ pub async fn uninstall(
         if !app_path.is_dir() {
             return Err("该包未安装".into());
         }
-        let (source, repo_id) = read_meta(&app_path)
-            .map(|m| (m.source, m.repo_id))
-            .unwrap_or_else(|_| ("official".into(), None));
-        let pkg_dir = find_package(&pkg_path, &source, repo_id.as_deref())?;
+        let source = read_meta(&app_path)
+            .map(|m| m.source)
+            .unwrap_or_else(|_| "official".into());
+        let pkg_dir = find_package(&pkg_path, &source)?;
         // 运行身份与安装时保持一致（降权脚本才能删掉自己写入的文件）
         let run_as = resolve_run_as(&pkg_dir, &cat, user.as_deref())?;
         // 与 install 一致：复制脚本副本到 runs/<run_id>/pkg 并从副本执行
@@ -1853,7 +2178,6 @@ pub async fn uninstall(
             "kind": "uninstall",
             "pkg_path": pkg_path.clone(),
             "source": source.clone(),
-            "repo_id": repo_id.clone(),
             "options": options.clone(),
             "instance": instance.clone(),
             "provision": provision.clone(),
@@ -1924,7 +2248,6 @@ pub async fn uninstall(
 pub async fn upgrade(
     pkg_path: String,
     source: String,
-    repo_id: Option<String>,
     version: String,
     old_version: String,
     action: Option<String>,
@@ -1961,7 +2284,7 @@ pub async fn upgrade(
                 format!("已安装 v{version}，无需重复升级（如需重装请使用「再次安装」）"),
             ));
         }
-        let pkg_dir = find_package(&pkg_path, &source, repo_id.as_deref())?;
+        let pkg_dir = find_package(&pkg_path, &source)?;
         // 运行身份与安装时保持一致
         let run_as = resolve_run_as(&pkg_dir, &cat, user.as_deref())?;
         // 与 install 一致：复制脚本副本到 runs/<run_id>/pkg 并从副本执行
@@ -1969,7 +2292,6 @@ pub async fn upgrade(
             "kind": "upgrade",
             "pkg_path": pkg_path.clone(),
             "source": source.clone(),
-            "repo_id": repo_id.clone(),
             "version": version.clone(),
             "old_version": old_version.clone(),
             "action": action.clone(),
@@ -2045,7 +2367,6 @@ pub async fn upgrade(
         let done_run_id = run_id.clone();
         let done_pkg_path = pkg_path.clone();
         let done_source = source.clone();
-        let done_repo_id = repo_id.clone();
         let done_cat = cat.clone();
         let on_done = Box::new(move |code: i32| {
             if code == 0 {
@@ -2054,7 +2375,6 @@ pub async fn upgrade(
                     version: version.clone(),
                     category: done_cat.clone(),
                     source: done_source.clone(),
-                    repo_id: done_repo_id.clone(),
                     installed_at: now_ts(),
                     upgraded_from: Some(old_version.clone()),
                     run_id: done_run_id.clone(),
@@ -2286,7 +2606,6 @@ pub async fn run_retry(run_id: String, new_run_id: String) -> Response {
                 }
                 let category = pkg_path.split('/').next().unwrap_or("").to_string();
                 let done_source = spec["source"].as_str().unwrap_or("").to_string();
-                let done_repo = spec["repo_id"].as_str().map(|s| s.to_string());
                 let done_old = old_version.clone();
                 let done_name = name.clone();
                 let done_ver = version.clone();
@@ -2297,7 +2616,6 @@ pub async fn run_retry(run_id: String, new_run_id: String) -> Response {
                             version: done_ver.clone(),
                             category: category.clone(),
                             source: done_source.clone(),
-                            repo_id: done_repo.clone(),
                             installed_at: now_ts(),
                             upgraded_from: Some(done_old.clone()),
                             run_id: done_run_id.clone(),
@@ -2329,7 +2647,6 @@ pub async fn run_retry(run_id: String, new_run_id: String) -> Response {
                 });
                 let category = pkg_path.split('/').next().unwrap_or("").to_string();
                 let done_source = spec["source"].as_str().unwrap_or("").to_string();
-                let done_repo = spec["repo_id"].as_str().map(|s| s.to_string());
                 let done_name = name.clone();
                 let done_ver = version.clone();
                 Some(Box::new(move |code: i32| {
@@ -2339,7 +2656,6 @@ pub async fn run_retry(run_id: String, new_run_id: String) -> Response {
                             version: done_ver.clone(),
                             category: category.clone(),
                             source: done_source.clone(),
-                            repo_id: done_repo.clone(),
                             installed_at: now_ts(),
                             upgraded_from: None,
                             run_id: done_run_id.clone(),
@@ -2666,7 +2982,6 @@ pub async fn installed() -> Response {
                 "version": meta.version,
                 "category": meta.category,
                 "source": meta.source,
-                "repo_id": meta.repo_id,
                 "installed_at": meta.installed_at,
                 "upgraded_from": meta.upgraded_from,
                 "run_id": meta.run_id,
@@ -2829,7 +3144,7 @@ mod tests {
 
     /// 建立独立 ZAP_PATH，返回 (guard, zap_root)。
     fn with_zap_root() -> (std::sync::MutexGuard<'static, ()>, PathBuf) {
-        let guard = ENV_GUARD.lock().unwrap();
+        let guard = ENV_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!(
             "appstore-test-{}-{:?}",
             std::process::id(),
@@ -3003,51 +3318,163 @@ mod tests {
     }
 
     #[test]
-    fn repos_round_trip_and_builtin_fallback() {
+    fn store_state_round_trip() {
         let (_g, _root) = with_zap_root();
-        // 空 repos.yaml（不存在）→ 自动补内置源
-        let repos = read_repos().unwrap();
-        assert_eq!(repos.len(), 1);
-        assert_eq!(repos[0].id, BUILTIN_REPO_ID);
-        assert!(repos[0].builtin);
+        // store.yaml 不存在 → 空状态
+        let st = read_store();
+        assert!(st.ref_name.is_empty());
         // 往返写入
-        let mut repos = repos;
-        repos.push(RepoEntry {
-            id: "my-store".into(),
-            name: "My Store".into(),
-            url: "https://github.com/user/store.git".into(),
-            builtin: false,
-            enabled: true,
-            version: "abc1234".into(),
-            commit: "abc1234".repeat(8),
+        write_store(&StoreState {
+            ref_name: "v1.0.0".into(),
+            content_digest: "a".repeat(64),
+            packages: 17,
+            source: "cn".into(),
             updated_at: 1_700_000_000,
-        });
-        write_repos(&repos).unwrap();
-        let back = read_repos().unwrap();
-        assert_eq!(back.len(), 2);
-        assert_eq!(back[1].id, "my-store");
-        assert_eq!(back[1].version, "abc1234");
+            last_error: String::new(),
+        })
+        .unwrap();
+        let back = read_store();
+        assert_eq!(back.ref_name, "v1.0.0");
+        assert_eq!(back.packages, 17);
+        assert_eq!(back.source, "cn");
+        // 原子写不留临时文件
+        assert!(!appstore_dir().join("store.yaml.tmp").exists());
     }
 
     #[test]
-    fn id_from_url_extracts_repo_name() {
-        assert_eq!(
-            id_from_url("https://github.com/zapsh/appstore.git"),
-            "appstore"
-        );
-        assert_eq!(id_from_url("https://gitlab.com/org/store"), "store");
-        assert_eq!(id_from_url("git@github.com:user/store.git"), "store");
-        assert_eq!(id_from_url("https://x.io/A_B-C.d/"), "a-b-c-d");
+    fn ref_whitelist_rules() {
+        assert!(valid_ref("v1.0.0"));
+        assert!(valid_ref("cdf7c9c7372e48c0d89e1f46b3f4c4af079678ec"));
+        assert!(valid_ref("upload-1700000000"));
+        assert!(!valid_ref(""));
+        // 白名单只管字符集；「是不是 tag」由通道内容决定，这里不猜
+        assert!(valid_ref("main"));
+        assert!(!valid_ref("../evil"));
+        assert!(!valid_ref("v1.0.0; rm -rf /"));
+        assert!(!valid_ref(&"v".repeat(65)));
+    }
+
+    /// 手工构造原始 tar.gz 字节：`tar::Builder` 拒写 `..` / 危险条目，
+    /// 而恶意包测试恰恰需要它们，只能自己拼 512 字节 GNU 头。
+    /// 条目格式：(name, typeflag, linkname, data)。
+    fn raw_tar_gz(entries: &[(&str, u8, &str, &[u8])]) -> Vec<u8> {
+        use std::io::Write as _;
+        let mut raw = Vec::new();
+        for (name, typeflag, link, data) in entries {
+            let mut h = [0u8; 512];
+            h[..name.len()].copy_from_slice(name.as_bytes());
+            h[100..107].copy_from_slice(b"0000644"); // mode
+            h[108..115].copy_from_slice(b"0000000"); // uid
+            h[116..123].copy_from_slice(b"0000000"); // gid
+            h[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+            h[136..147].copy_from_slice(b"00000000000"); // mtime
+            h[156] = *typeflag;
+            h[157..157 + link.len()].copy_from_slice(link.as_bytes());
+            h[257..263].copy_from_slice(b"ustar "); // GNU magic
+            h[263..265].copy_from_slice(b" \0"); // GNU version
+            h[148..156].copy_from_slice(b"        "); // cksum 先按空格计
+            let sum: u32 = h.iter().map(|b| *b as u32).sum();
+            h[148..154].copy_from_slice(format!("{:06o}", sum).as_bytes());
+            h[154] = 0;
+            h[155] = b' ';
+            raw.extend_from_slice(&h);
+            raw.extend_from_slice(data);
+            let pad = (512 - data.len() % 512) % 512;
+            raw.extend(std::iter::repeat(0u8).take(pad));
+        }
+        raw.extend(std::iter::repeat(0u8).take(1024)); // 结束块
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(&raw).unwrap();
+        enc.finish().unwrap()
     }
 
     #[test]
-    fn validate_repo_url_rules() {
-        assert!(validate_repo_url("https://github.com/a/b.git").is_ok());
-        assert!(validate_repo_url("git@github.com:a/b.git").is_ok());
-        assert!(validate_repo_url("http://x/y.git").is_ok());
-        assert!(validate_repo_url("").is_err());
-        assert!(validate_repo_url("; rm -rf /").is_err());
-        assert!(validate_repo_url("/tmp/store").is_err());
+    fn unpack_rejects_path_traversal_and_symlinks() {
+        let (_g, root) = with_zap_root();
+        // 目录穿越：../escape.sh 必须被拒，且不能在暂存根之外落盘
+        let buf = raw_tar_gz(&[("../escape.sh", b'0', "", b"evil")]);
+        let arc = root.join("evil.tar.gz");
+        std::fs::write(&arc, &buf).unwrap();
+        assert!(unpack_store_archive(&arc).is_err());
+        assert!(!root.join("escape.sh").exists());
+
+        // 符号链接条目同样整体拒绝（不给「链接指向 /etc」留口子）
+        let buf = raw_tar_gz(&[
+            ("appstore-x/library/php/app.yaml", b'0', "", b"name: php\n"),
+            ("appstore-x/library/php/link.sh", b'2', "/etc/passwd", b""),
+        ]);
+        let arc = root.join("evil-link.tar.gz");
+        std::fs::write(&arc, &buf).unwrap();
+        assert!(unpack_store_archive(&arc).is_err());
+    }
+
+    #[test]
+    fn unpack_strips_single_root_and_normalizes_perms() {
+        let (_g, root) = with_zap_root();
+        let mut buf = Vec::new();
+        {
+            let mut ar = tar::Builder::new(flate2::write::GzEncoder::new(
+                &mut buf,
+                flate2::Compression::default(),
+            ));
+            let script = b"#!/bin/bash\necho hi\n";
+            let mut h = tar::Header::new_gnu();
+            h.set_size(script.len() as u64);
+            h.set_mode(0o777); // 归档里给的危险权限，归一后应为 0755
+            h.set_entry_type(tar::EntryType::Regular);
+            h.set_cksum();
+            ar.append_data(&mut h, "appstore-v1/library/php/install.sh", &script[..])
+                .unwrap();
+            let yaml = b"name: php\n";
+            let mut h2 = tar::Header::new_gnu();
+            h2.set_size(yaml.len() as u64);
+            h2.set_mode(0o666);
+            h2.set_entry_type(tar::EntryType::Regular);
+            h2.set_cksum();
+            ar.append_data(&mut h2, "appstore-v1/library/php/app.yaml", &yaml[..])
+                .unwrap();
+            ar.finish().unwrap();
+        }
+        let arc = root.join("store.tar.gz");
+        std::fs::write(&arc, &buf).unwrap();
+        let raw = unpack_store_archive(&arc).unwrap();
+        // 顶层目录已剥离
+        assert!(raw.join("library/php/app.yaml").is_file());
+        assert_eq!(validate_store_tree(&raw).unwrap(), 1);
+        normalize_tree(&raw).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(raw.join("library/php/install.sh"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o755);
+        let mode = std::fs::metadata(raw.join("library/php/app.yaml"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o644);
+        let _ = std::fs::remove_dir_all(&raw);
+    }
+
+    #[test]
+    fn store_digest_matches_across_packaging() {
+        let (_g, root) = with_zap_root();
+        let tree = root.join("tree");
+        std::fs::create_dir_all(tree.join("library/php")).unwrap();
+        std::fs::write(tree.join("library/php/app.yaml"), "name: php\n").unwrap();
+        std::fs::write(tree.join("library/php/install.sh"), "#!/bin/bash\n").unwrap();
+        let d1 = zap_proto::catalog::store_digest(&tree).unwrap();
+        // 内容不变、目录改名 → 摘要不变（与打包形态无关）
+        let tree2 = root.join("tree2");
+        std::fs::create_dir_all(tree2.join("library/php")).unwrap();
+        std::fs::write(tree2.join("library/php/app.yaml"), "name: php\n").unwrap();
+        std::fs::write(tree2.join("library/php/install.sh"), "#!/bin/bash\n").unwrap();
+        assert_eq!(d1, zap_proto::catalog::store_digest(&tree2).unwrap());
+        // 内容变一个字节 → 摘要变
+        std::fs::write(tree2.join("library/php/app.yaml"), "name: php2\n").unwrap();
+        assert_ne!(d1, zap_proto::catalog::store_digest(&tree2).unwrap());
     }
 
     #[test]
@@ -3059,7 +3486,6 @@ mod tests {
             version: "11.4.4".into(),
             category: "database".into(),
             source: "official".into(),
-            repo_id: Some("appstore".into()),
             installed_at: 1_700_000_000,
             upgraded_from: None,
             run_id: "r1".into(),
@@ -3068,7 +3494,6 @@ mod tests {
         let back = read_meta(&app).unwrap();
         assert_eq!(back.version, "11.4.4");
         assert_eq!(back.source, "official");
-        assert_eq!(back.repo_id.as_deref(), Some("appstore"));
         assert!(back.upgraded_from.is_none());
     }
 

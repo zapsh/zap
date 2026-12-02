@@ -9,6 +9,7 @@
 
 pub mod appstore;
 pub mod auth;
+pub mod catalog;
 pub mod cron_sandbox;
 pub mod frame;
 pub mod run_state;

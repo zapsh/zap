@@ -481,7 +481,7 @@ async function callJson(action, extra) {
   （`local ok, out = zap.try_run(...)`），别把失败输出当结果。
 
 写好在这之上，一个 880px 弹窗内做多页签、勾选列表、表单设置都可以： Git 插件
-（`data/appstore/repos/appstore/plugins/git`）就是这套写法的参考实现。它同时演示了
+（`data/appstore/official/plugins/git`）就是这套写法的参考实现。它同时演示了
 从 `file.editor` 槽位拿当前目录（`options.cwd`，缺失时父页面自动补文件管理器当前目录）、
 以及文件列表用 JSON 数组字符串传值（避免空格 / 逗号的文件名被拆坏）。
 
@@ -656,7 +656,7 @@ signature: 3f2a…（64 位十六进制）
 
 ### 包结构
 
-在应用商店仓库（如 `data/appstore/repos/appstore/`）下新建 `plugins/<name>/`：
+在应用商店仓库（如 `data/appstore/official/`）下新建 `plugins/<name>/`：
 
 ```
 plugins/hello-plugin/
@@ -705,7 +705,7 @@ echo "插件 $APP_NAME 已安装到 $DEST"
 应用商店的升级复用同一套 `install.sh`：把新版本仓库内容重新拷到 `$ZAP_PATH/plugins/<name>`
 覆盖即可；也可在 `app.yaml` 里提供 `upgrade.sh` 做差异化升级。
 
-> 完整可运行示例见 `data/appstore/repos/appstore/plugins/hello-plugin/`
+> 完整可运行示例见 `data/appstore/official/plugins/hello-plugin/`
 > （HTTP 界面演示插件，安装后会以 `site.detail` 槽位出现在站点详情）。
 
 ---
