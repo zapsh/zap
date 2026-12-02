@@ -198,7 +198,7 @@ pub fn encrypt(plaintext: &str) -> Result<String, String> {
     let mut nonce = [0u8; NONCE_LEN];
     getrandom::getrandom(&mut nonce).map_err(|e| format!("生成 nonce 失败: {e}"))?;
     let ct = cipher
-        .encrypt(Nonce::from_slice(&nonce), plaintext.as_bytes())
+        .encrypt(&Nonce::from(nonce), plaintext.as_bytes())
         .map_err(|e| format!("加密失败: {e}"))?;
     Ok(format!("{PREFIX}{}:{}", B64.encode(nonce), B64.encode(ct)))
 }
@@ -217,8 +217,11 @@ pub fn decrypt(encrypted: &str) -> Result<String, String> {
     let nonce = B64.decode(nonce_b64).map_err(|e| e.to_string())?;
     let ct = B64.decode(ct_b64).map_err(|e| e.to_string())?;
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| e.to_string())?;
+    // 外部数据，长度不可信：转换失败要报错而不是 panic（旧的 from_slice 会直接 panic）。
+    let nonce = Nonce::try_from(nonce.as_slice())
+        .map_err(|_| format!("密文格式错误（nonce 应为 {NONCE_LEN} 字节）"))?;
     let pt = cipher
-        .decrypt(Nonce::from_slice(&nonce), ct.as_ref())
+        .decrypt(&nonce, ct.as_ref())
         .map_err(|e| format!("解密失败（密钥不匹配或数据损坏）: {e}"))?;
     String::from_utf8(pt).map_err(|e| e.to_string())
 }
@@ -398,6 +401,13 @@ mod tests {
     fn decrypt_tampered_fails() {
         let enc = encrypt("hello").unwrap();
         assert!(decrypt(&format!("{enc}X")).is_err());
+    }
+
+    #[test]
+    fn decrypt_rejects_bad_nonce_length() {
+        // nonce 长度不可信时必须报错，不能 panic
+        let bad = format!("{PREFIX}{}:{}", B64.encode([1u8; 4]), B64.encode([2u8; 16]));
+        assert!(decrypt(&bad).is_err());
     }
 
     #[test]
