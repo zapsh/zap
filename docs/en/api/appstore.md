@@ -17,7 +17,7 @@ curl -X GET "https://<host>/api/appstore/store" \
 
 ## POST `/appstore/store/check`
 
-Check the store for updates (query only; async task, returns `task_id`)
+Check the store for updates (query only; async task, returns task_id)
 
 ```bash
 curl -X POST "https://<host>/api/appstore/store/check" \
@@ -26,26 +26,133 @@ curl -X POST "https://<host>/api/appstore/store/check" \
 
 ## POST `/appstore/store/sync`
 
-Sync the store to the latest (download source archive → verify content digest → atomically swap into `official/`; async task, returns `task_id`)
+Sync the store to the latest (download source archive → verify content digest → atomically swap into official/; async task, returns task_id)
 
 ```bash
 curl -X POST "https://<host>/api/appstore/store/sync" \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"ref_name":"v1.2.3"}'   # optional; defaults to latest
+  -d '{
+     "ref_name": "<string>"
+   }'
 ```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| ref_name | string | No | Pin a ref / tag; empty uses the latest |
 
 ## POST `/appstore/store/upload`
 
-Upload a store source archive (`.tar.gz` / `.tgz` / `.zip`, multipart, ≤ 64 MiB; for offline / private distribution)
+Upload a store source archive (multipart, ≤ 64 MiB; for offline / private distribution)
 
 ```bash
 curl -X POST "https://<host>/api/appstore/store/upload" \
   -H "Authorization: Bearer <token>" \
-  -F "file=@appstore-v1.2.3.tar.gz" \
-  -F "ref=v1.2.3" \
-  -F "digest=<optional content digest sha256>"
+  -H "Content-Type: application/json" \
+  -d '{
+     "file": "<file>",
+     "ref": "<string>",
+     "digest": "<string>"
+   }'
 ```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| file | file | Yes | Source archive: .tar.gz / .tgz / .zip |
+| ref | string | No | Version label; empty becomes upload-&lt;timestamp&gt; |
+| digest | string | No | Expected content digest (sha256); empty is computed and pinned from the unpacked tree |
+
+## GET `/appstore/custom/tree`
+
+Custom package tree (data/appstore/custom/, admin only)
+
+```bash
+curl -X GET "https://<host>/api/appstore/custom/tree" \
+  -H "Authorization: Bearer <token>"
+```
+
+## GET `/appstore/custom/read`
+
+Read a custom package file (text, up to 1 MiB)
+
+```bash
+curl -X GET "https://<host>/api/appstore/custom/read" \
+  -H "Authorization: Bearer <token>"
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| path | string | Yes | File path relative to custom/ |
+
+## POST `/appstore/custom/mkdir`
+
+Create a folder inside the custom package tree
+
+```bash
+curl -X POST "https://<host>/api/appstore/custom/mkdir" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+     "path": "<string>"
+   }'
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| path | string | Yes | Directory path relative to custom/ |
+
+## POST `/appstore/custom/write`
+
+Save a custom package file (.sh gets 755, everything else 644)
+
+```bash
+curl -X POST "https://<host>/api/appstore/custom/write" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+     "path": "<string>",
+     "content": "<string>"
+   }'
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| path | string | Yes | File path relative to custom/ |
+| content | string | Yes | Full file content |
+
+## POST `/appstore/custom/delete`
+
+Delete a custom file or directory (the custom/ root is protected)
+
+```bash
+curl -X POST "https://<host>/api/appstore/custom/delete" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+     "path": "<string>"
+   }'
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| path | string | Yes | Path relative to custom/ |
+
+## POST `/appstore/custom/upload`
+
+Upload a custom package archive (each package atomically swapped into custom/, overriding same-name packages)
+
+```bash
+curl -X POST "https://<host>/api/appstore/custom/upload" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+     "file": "<file>"
+   }'
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | :-: | --- |
+| file | file | Yes | Source archive: .tar.gz / .tgz / .zip containing a &lt;category&gt;/&lt;name&gt;/app.yaml layout |
 
 ## GET `/appstore/packages`
 

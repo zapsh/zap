@@ -4,7 +4,7 @@ title: API Overview
 
 # ZAP Control Panel API Reference
 
-> 181 endpoints in total, base path `/api`. The sidebar groups them by feature.
+> 187 endpoints in total, base path `/api`. The sidebar groups them by feature.
 
 ## Authentication
 
@@ -39,7 +39,7 @@ Any `code` other than 0 means failure; `message` carries a human-readable error 
 | [System Status & Audit](/en/api/audit) | 6 |
 | [Cluster Management](/en/api/cluster) | 19 |
 | [File Management](/en/api/file) | 10 |
-| [App Store](/en/api/appstore) | 16 |
+| [App Store](/en/api/appstore) | 22 |
 | [Plugins](/en/api/plugin) | 8 |
 | [Sites](/en/api/site) | 20 |
 | [Site Applications](/en/api/site-app) | 9 |

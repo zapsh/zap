@@ -307,12 +307,35 @@
     },
     {
       "name": "应用商店 AppStore",
-      "description": "Git 源应用 / 脚本安装、运行与日志", "description_en": "Install, run and inspect Git-sourced apps and scripts",
+      "description": "商店源应用 / 脚本安装、运行与日志", "description_en": "Install, run and inspect store apps and scripts",
       "endpoints": [
-        { "method": "GET", "path": "/appstore/repos", "summary": "Git 仓库源列表", "summary_en": "List Git repository sources" },
-        { "method": "POST", "path": "/appstore/repos/add", "summary": "新增仓库源", "summary_en": "Add a repository source" },
-        { "method": "POST", "path": "/appstore/repos/remove", "summary": "移除仓库源", "summary_en": "Remove a repository source" },
-        { "method": "POST", "path": "/appstore/repos/update", "summary": "更新仓库源配置", "summary_en": "Update a repository source" },
+        { "method": "GET", "path": "/appstore/store", "summary": "商店源状态（版本号 / 内容摘要 / 包数 / 来源通道）", "summary_en": "Store source status (ref / content digest / package count / channel)" },
+        { "method": "POST", "path": "/appstore/store/check", "summary": "检查商店源更新（只查不装，异步任务返回 task_id）", "summary_en": "Check the store for updates (query only; async task, returns task_id)" },
+        { "method": "POST", "path": "/appstore/store/sync", "summary": "同步商店源到最新（下载源码包 → 内容摘要校验 → 原子换入 official/，异步任务返回 task_id）", "summary_en": "Sync the store to the latest (download source archive → verify content digest → atomically swap into official/; async task, returns task_id)", "params": [
+          { "name": "ref_name", "type": "string", "required": false, "desc": "指定版本 / 标签，留空取最新", "desc_en": "Pin a ref / tag; empty uses the latest" }
+        ] },
+        { "method": "POST", "path": "/appstore/store/upload", "summary": "上传商店源码包（multipart，≤ 64 MiB；离线 / 私有分发用）", "summary_en": "Upload a store source archive (multipart, ≤ 64 MiB; for offline / private distribution)", "params": [
+          { "name": "file", "type": "file", "required": true, "desc": "源码包：.tar.gz / .tgz / .zip", "desc_en": "Source archive: .tar.gz / .tgz / .zip" },
+          { "name": "ref", "type": "string", "required": false, "desc": "版本号标识，留空自动记为 upload-<时间戳>", "desc_en": "Version label; empty becomes upload-<timestamp>" },
+          { "name": "digest", "type": "string", "required": false, "desc": "期望内容摘要（sha256），留空则解包后就地计算并钉住", "desc_en": "Expected content digest (sha256); empty is computed and pinned from the unpacked tree" }
+        ] },
+        { "method": "GET", "path": "/appstore/custom/tree", "summary": "自定义包目录树（data/appstore/custom/，仅管理员）", "summary_en": "Custom package tree (data/appstore/custom/, admin only)" },
+        { "method": "GET", "path": "/appstore/custom/read", "summary": "读取自定义包文件内容（限 1MiB 文本）", "summary_en": "Read a custom package file (text, up to 1 MiB)", "params": [
+          { "name": "path", "type": "string", "required": true, "desc": "相对 custom/ 的文件路径", "desc_en": "File path relative to custom/" }
+        ] },
+        { "method": "POST", "path": "/appstore/custom/mkdir", "summary": "在自定义包目录新建文件夹", "summary_en": "Create a folder inside the custom package tree", "params": [
+          { "name": "path", "type": "string", "required": true, "desc": "相对 custom/ 的目录路径", "desc_en": "Directory path relative to custom/" }
+        ] },
+        { "method": "POST", "path": "/appstore/custom/write", "summary": "保存自定义包文件（.sh 自动 755，其余 644）", "summary_en": "Save a custom package file (.sh gets 755, everything else 644)", "params": [
+          { "name": "path", "type": "string", "required": true, "desc": "相对 custom/ 的文件路径", "desc_en": "File path relative to custom/" },
+          { "name": "content", "type": "string", "required": true, "desc": "文件全文", "desc_en": "Full file content" }
+        ] },
+        { "method": "POST", "path": "/appstore/custom/delete", "summary": "删除自定义包文件或目录（custom/ 根不可删）", "summary_en": "Delete a custom file or directory (the custom/ root is protected)", "params": [
+          { "name": "path", "type": "string", "required": true, "desc": "相对 custom/ 的路径", "desc_en": "Path relative to custom/" }
+        ] },
+        { "method": "POST", "path": "/appstore/custom/upload", "summary": "上传自定义包源码包（按包原子换入 custom/，覆盖同名包）", "summary_en": "Upload a custom package archive (each package atomically swapped into custom/, overriding same-name packages)", "params": [
+          { "name": "file", "type": "file", "required": true, "desc": "源码包：.tar.gz / .tgz / .zip，需含 <分类>/<包名>/app.yaml 结构", "desc_en": "Source archive: .tar.gz / .tgz / .zip containing a <category>/<name>/app.yaml layout" }
+        ] },
         { "method": "GET", "path": "/appstore/packages", "summary": "可安装应用 / 包列表", "summary_en": "List installable apps / packages" },
         { "method": "POST", "path": "/appstore/install", "summary": "安装应用", "summary_en": "Install an app" },
         { "method": "POST", "path": "/appstore/uninstall", "summary": "卸载应用", "summary_en": "Uninstall an app" },
@@ -472,7 +495,7 @@
           { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
         { "method": "GET", "path": "/site/app/runtimes", "summary": "可用的运行时版本列表（python / nodejs / go 等及其可选项）", "summary_en": "Available runtime versions (python / nodejs / go and their choices)" },
-        { "method": "GET", "path": "/site/app/list_all", "summary": "全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir / orphan），用于两级下拉；orphan=true 是服务器上仍装着 systemd unit、数据库里却已无记录的遗留服务", "summary_en": "Every site with its applications (site_id / site_name / name / app_type / workdir / orphan), for the two-level dropdown; orphan=true marks a leftover systemd unit the database no longer has a record for" },
+        { "method": "GET", "path": "/site/app/list_all", "summary": "全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir / orphan），用于两级下拉。其中 orphan=true 是遗留服务：服务器上仍装着 zap-app-*.service，数据库里却已没有对应记录（误删记录、数据库回档所致）。这类行没有 id、app_type 为空，工作目录与端口取自 unit 本身，面板据此只开放启停 / 日志 / 清理，删除走的仍是 POST /site/app/remove", "summary_en": "Every site with its applications (site_id / site_name / name / app_type / workdir / orphan), for the two-level dropdown. A row with orphan=true is a leftover service: the zap-app-*.service unit is still installed on the server while the database no longer has a record for it (deleted record, restored backup). Such rows have no id and an empty app_type; their workdir and port are read from the unit itself, so the panel only offers start / stop / log / clean. Removal still goes through POST /site/app/remove" },
         { "method": "GET", "path": "/site/app/list", "summary": "某个站点的应用列表", "summary_en": "List the applications of one site", "params": [
           { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
