@@ -51,6 +51,9 @@ pub const CRED_SUFFIX: &str = ".cred";
 ///
 /// 由 `ZAP_PATH` 注入项目根（`rundev.sh` 把它设成仓库根 `$ROOT_DIR`），未设置时回退到
 /// 当前工作目录相对的 `conf/secret.key`——约定都是以项目根为 CWD 启动，两者等价。
+///
+/// 测试构建里 `key_paths` 不再引用它（见该函数），保留编译但不使用，故豁免 dead_code。
+#[cfg_attr(test, allow(dead_code))]
 fn dev_key_path() -> PathBuf {
     match std::env::var("ZAP_PATH") {
         Ok(p) if !p.is_empty() => PathBuf::from(p).join("conf/secret.key"),
@@ -61,9 +64,20 @@ fn dev_key_path() -> PathBuf {
 /// 主密钥候选路径（按优先级探测 / 生成）。
 ///
 /// - `/etc/zap/secret.key`：生产态绝对路径，root 写入、面板组可读（0640），优先；
-/// - `conf/secret.key`：开发态，落在项目根 `conf/`（与 `conf/zap.yaml` 同源，已被
+/// - `conf/secret.key`：开发态，落在项目根 `conf/`（与 `conf/zap.yaml` 同源，已被 .gitignore 忽略）
 fn key_paths() -> Vec<PathBuf> {
-    vec![PathBuf::from("/etc/zap/secret.key"), dev_key_path()]
+    #[cfg(test)]
+    {
+        vec![
+            std::env::temp_dir()
+                .join(format!("zap-crypto-test-{}", std::process::id()))
+                .join("secret.key"),
+        ]
+    }
+    #[cfg(not(test))]
+    {
+        vec![PathBuf::from("/etc/zap/secret.key"), dev_key_path()]
+    }
 }
 
 /// 当前生效的密钥文件路径（按生产 → 开发优先级探测），不存在返回 `None`。
@@ -102,8 +116,6 @@ fn chgrp_panel(path: &Path) {
         Some(gid) => {
             let _ = std::os::unix::fs::chown(path, None, Some(gid));
         }
-        // 组不存在时 chgrp 必然失败，但绝不能静默跳过：凭据会留在 root:root，
-        // zapd 读不到，症状（如数据库菜单的能力门禁）离根因很远，极难排查。
         None => eprintln!(
             "[zap-crypto] warning: panel group '{}' not found; {} left root-owned \
              and the panel process may be unable to read it \
@@ -120,9 +132,6 @@ fn chgrp_panel(_path: &Path) {}
 #[cfg(unix)]
 fn set_key_permissions(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    // 0640 + 属组=面板组：zapd(zapadm) 必须能读主密钥。生产态主密钥在 /etc/zap/secret.key，
-    // 若 zapd 读不到会回退到 conf/secret.key 自行生成一把，与 root 侧（zapctl/zapexec）写入的
-    // 密钥分裂，导致凭据互相解不开——故生产部署须保证 /etc/zap/secret.key 对 zapadm 可读。
     chgrp_panel(path);
     fs::set_permissions(path, fs::Permissions::from_mode(0o640)).is_ok()
 }
@@ -408,6 +417,20 @@ mod tests {
         // nonce 长度不可信时必须报错，不能 panic
         let bad = format!("{PREFIX}{}:{}", B64.encode([1u8; 4]), B64.encode([2u8; 16]));
         assert!(decrypt(&bad).is_err());
+    }
+
+    /// 回归护栏：测试用的主密钥既不能是开发机上的 `/etc/zap/secret.key`，
+    /// 也不能落到源码树（`conf/secret.key`）。
+    #[test]
+    fn master_key_is_isolated_from_the_real_install() {
+        encrypt("probe").unwrap(); // 触发 SECRET_KEY 惰性初始化（缺失时会生成并落盘）
+        let active = active_key_path().expect("主密钥未写入");
+        assert!(
+            active.starts_with(std::env::temp_dir()),
+            "主密钥路径未隔离到临时目录: {}",
+            active.display()
+        );
+        assert_ne!(active, PathBuf::from("/etc/zap/secret.key"));
     }
 
     #[test]

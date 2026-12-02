@@ -151,9 +151,9 @@ pub fn config_path() -> PathBuf {
     }
     #[cfg(test)]
     {
-        return std::env::temp_dir()
+        std::env::temp_dir()
             .join(format!("zapd-test-{}", std::process::id()))
-            .join("zap.yaml");
+            .join("zap.yaml")
     }
     #[cfg(not(test))]
     {
