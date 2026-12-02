@@ -62,9 +62,6 @@ fn dev_key_path() -> PathBuf {
 ///
 /// - `/etc/zap/secret.key`：生产态绝对路径，root 写入、面板组可读（0640），优先；
 /// - `conf/secret.key`：开发态，落在项目根 `conf/`（与 `conf/zap.yaml` 同源，已被
-///   `.gitignore` 忽略，不入库）。
-///
-/// 不做旧路径兼容：早期按 CWD 相对的 `zapd/conf/secret.key` 等位置不再读取。
 fn key_paths() -> Vec<PathBuf> {
     vec![PathBuf::from("/etc/zap/secret.key"), dev_key_path()]
 }

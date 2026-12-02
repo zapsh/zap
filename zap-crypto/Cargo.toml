@@ -6,7 +6,7 @@ edition = "2024"
 description = "ZAP 统一加密库（AES-256-GCM）与服务凭据文件存储"
 
 [dependencies]
-aes-gcm = "0.10"
-base64 = "0.22"
+aes-gcm = "0.11.1"
+base64 = "0.23.1"
 getrandom = "0.2"
 once_cell = "1.21"
