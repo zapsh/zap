@@ -260,6 +260,7 @@
     v-model="dirVisible"
     :title="t('site.appPickDir')"
     :start-path="dirStartPath"
+    :owner-id="dirOwnerId"
     @confirm="onDirPick"
   />
 </template>
@@ -296,6 +297,8 @@ interface SiteOption {
   name: string
   /** 站点归属的 unix 用户名：非 admin 部署时用它做应用名前缀 */
   owner?: string
+  /** 站点归属用户 id：目录选择器据此浏览 / 建到他的家目录 */
+  userId?: number
   /** 站点文档根目录：选已有站点时自动作为项目目录（workdir）默认值 */
   web_root?: string
 }
@@ -376,6 +379,15 @@ const selectedSiteWebRoot = computed(() => {
  * 都为空时留空——DirPicker 会落回当前用户家目录（home）。
  */
 const dirStartPath = computed(() => form.value.workdir.trim() || selectedSiteWebRoot.value || '')
+/**
+ * 目录选择器的归属用户：选已有站点时用该站点的归属用户，于是管理员 / 经销商
+ * 给客户部署时，浏览与新建都落在客户的家目录里（否则起始路径一进对方 home 就被沙箱拒掉）。
+ * 填新域名（站点还没建、归属未定）时留空，落回当前账号自己的家目录。
+ */
+const dirOwnerId = computed(() => {
+  const s = sites.value.find((x) => x.id === form.value.site_id)
+  return s?.userId ? s.userId : null
+})
 
 /**
  * 选「已有站点」时自动把项目目录（workdir）设为该站点的文档根，省去手动挑目录。
@@ -461,6 +473,7 @@ async function loadMeta() {
       id: r.id,
       name: r.name,
       owner: r.owner_username || '',
+      userId: Number(r.user_id) || 0,
       web_root: r.web_root || '',
     }))
   } catch {

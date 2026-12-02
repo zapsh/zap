@@ -46,10 +46,13 @@ export interface FileReadData {
  * `path` 传空串（默认）表示"由后端决定"：落到当前用户的家目录（管理员同样如此），
  * 文件管理首次打开就是这个语义，保证始终从家目录开始。
  * 响应里的 `current_path` 是服务端确认后的实际目录，`home` 即家目录。
+ *
+ * `userId` 仅管理员 / 经销商可用：替站点归属用户浏览他的家目录（目录选择器给客户
+ * 部署时用），越界与身份都由后端把关。
  */
-export function listFiles(path: string = '') {
+export function listFiles(path: string = '', userId?: number | null) {
   return http.get<ApiResponse<FileListData>>('/system/files/list', {
-    params: { path },
+    params: { path, ...(userId ? { user_id: userId } : {}) },
   })
 }
 
@@ -105,17 +108,26 @@ export function purgeTrash(id: string) {
   return http.post<ApiResponse>('/system/files/purge', { id })
 }
 
-/** Create directory */
-export function mkdir(path: string) {
-  return http.post<ApiResponse<{ path: string }>>('/system/files/mkdir', { path })
+/**
+ * Create directory
+ *
+ * `userId` 同 `listFiles`：管理员 / 经销商替归属用户建目录时传，后端会以该用户的
+ * Linux 账号执行，建出来的属主就是他本人（否则客户进程写不进去）。
+ */
+export function mkdir(path: string, userId?: number | null) {
+  return http.post<ApiResponse<{ path: string }>>('/system/files/mkdir', {
+    path,
+    ...(userId ? { user_id: userId } : {}),
+  })
 }
 
 /** Rename / move file */
-export function renameFile(path: string, newPath: string) {
+export function renameFile(path: string, newPath: string, userId?: number | null) {
   return http.post<ApiResponse<{ old_path: string; new_path: string }>>('/system/files/rename', {
     path,
     new_path: newPath,
     content: '',
+    ...(userId ? { user_id: userId } : {}),
   })
 }
 

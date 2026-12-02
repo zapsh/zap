@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt;
 use crate::db;
 use crate::zap::{
     ZapError, ZapJsonResult, audit,
-    jwt::{Claims, is_admin},
+    jwt::{Claims, is_admin, is_reseller},
 };
 use zap_proto::Request;
 
@@ -24,6 +24,10 @@ use zap_proto::Request;
 #[derive(Deserialize)]
 pub struct PathQuery {
     path: Option<String>,
+    /// 站点归属用户：管理员 / 经销商「替客户挑目录」时用（见 `scoped_owner`）。
+    /// 只有 `/system/files/list` 认这个参数，`file_info` / `file_dir_size` 忽略它。
+    #[serde(default)]
+    user_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -33,11 +37,16 @@ pub struct FileOpPayload {
     content: String,
     #[serde(default)]
     new_path: String,
+    /// 仅 `/system/files/rename` 认这个参数（见 `scoped_owner`）；`file_write` 忽略它。
+    #[serde(default)]
+    user_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
 pub struct MkdirPayload {
     path: String,
+    #[serde(default)]
+    user_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -193,6 +202,81 @@ pub(crate) async fn actor_identity(claims: &Claims) -> Result<(Option<String>, b
     }
 }
 
+/// 「替站点归属用户浏览 / 建目录」时的目标身份：`(家目录, 执行用 Linux 账号)`。
+///
+/// 管理员 / 经销商给客户部署时，项目目录要挑在**客户**的家目录里，而文件管理那套接口
+/// 默认只按当前登录账号的家目录划边界，于是 picker 一进客户目录就被拒。这里把两件事一起解决：
+///
+/// - **边界**：路径必须落在该用户自己的家目录内，越界即拒（不影响管理员自己的文件管理）；
+/// - **身份**：以该用户的 Linux 账号执行，新建目录的属主也就是他本人——若仍以管理员名义建，
+///   客户进程反而写不进去，站点起不来。
+///
+/// `user_id` 为空或就是自己时返回 `None`，走原本各自的身份与沙箱。
+pub(crate) async fn scoped_owner(
+    claims: &Claims,
+    user_id: Option<i64>,
+) -> Result<Option<(String, String)>, ZapError> {
+    let Some(uid) = user_id else {
+        return Ok(None);
+    };
+    if uid == claims.id as i64 {
+        return Ok(None);
+    }
+    if !is_admin(claims) && !is_reseller(claims) {
+        return Err(ZapError::New(
+            -1,
+            "只有管理员或经销商能浏览其他用户的目录".to_string(),
+        ));
+    }
+    // 归属校验复用站点那套：经销商只能挑自己或自己名下的客户，只读演示账号不能作为归属
+    crate::routers::site::resolve_target_user(claims, uid).await?;
+    let pool = db::get_db_pool().await;
+    let row: Option<(String, String, String)> =
+        sqlx::query_as("SELECT username, home_dir, linux_user FROM user WHERE id = ?")
+            .bind(uid)
+            .fetch_optional(pool)
+            .await?;
+    let (username, home_dir, linux_user) =
+        row.ok_or_else(|| ZapError::New(-1, "归属用户不存在".to_string()))?;
+    let home = if home_dir.trim().is_empty() {
+        format!("/home/{username}")
+    } else {
+        home_dir.trim().to_string()
+    };
+    let linux_user = linux_user.trim().to_string();
+    if linux_user.is_empty() {
+        return Err(ZapError::New(
+            -1,
+            "归属用户尚未绑定系统账号：请先创建并同步一次站点".to_string(),
+        ));
+    }
+    Ok(Some((home, linux_user)))
+}
+
+/// 替归属用户操作时的硬边界：路径必须落在他自己的家目录内。
+///
+/// 这一步不能省、也不能指望 `check_access` / `check_write_access`：管理员在那两个函数里
+/// 是恒放行的，而 scoped 模式恰恰主要是管理员在用——不单独卡一道，`user_id` 就等于把
+/// 「以客户身份在任意路径读写」的口子开了出来。
+fn require_within_scoped(path: &Path, home: &str) -> Result<(), ZapError> {
+    if path_within(path, home) {
+        Ok(())
+    } else {
+        Err(ZapError::New(
+            -1,
+            format!("只能浏览或修改归属用户家目录（{home}）内的路径"),
+        ))
+    }
+}
+
+/// 审计详情：替归属用户操作时，把「以谁的身份、在谁的家目录里」写清楚，便于事后追溯。
+fn scoped_detail(scoped: &Option<(String, String)>) -> String {
+    match scoped {
+        Some((home, linux_user)) => format!("as={linux_user} home={home}"),
+        None => String::new(),
+    }
+}
+
 /// `path` 是否位于 `prefix` 之内（`prefix` 自身也算在内）。
 ///
 /// 用于 home / 私有 tmp 这类「目录前缀」判断。必须比对到 `/` 边界，
@@ -270,16 +354,43 @@ pub(crate) async fn list_local_dir(
     claims: &Claims,
     requested: &str,
 ) -> Result<serde_json::Value, ZapError> {
-    let (home, tmp) = user_private_prefixes(claims).await;
+    list_local_dir_as(claims, requested, None).await
+}
+
+/// `user_id` 非空即「替该归属用户浏览」（见 `scoped_owner`）：边界换成他的家目录，
+/// 执行身份也换成他的 Linux 账号，于是「管理员给客户挑目录」和「客户自己挑」看到的是同一棵树。
+pub(crate) async fn list_local_dir_as(
+    claims: &Claims,
+    requested: &str,
+    user_id: Option<i64>,
+) -> Result<serde_json::Value, ZapError> {
+    let scoped = scoped_owner(claims, user_id).await?;
+    let (home, tmp) = match &scoped {
+        // 替别人浏览只放开他的家目录，不带私有 tmp：挑项目目录用不到
+        Some((h, _)) => (h.clone(), String::new()),
+        None => user_private_prefixes(claims).await,
+    };
     // 执行身份：普通用户以自己的 Linux 账号运行（zapexec 侧再卡一道路径沙箱），
     // 管理员跳过属主校验。无绑定系统账号的普通用户在此直接拒绝，避免以 root 裸跑。
-    let (as_user, skip_owner_check) = actor_identity(claims).await?;
-    let raw_path = resolve_list_target(is_admin(claims), requested, &home);
+    let (as_user, skip_owner_check) = match &scoped {
+        Some((_, lu)) => (Some(lu.clone()), true),
+        None => actor_identity(claims).await?,
+    };
+    // 替别人浏览时不做「传 / 就回落到 home」的改写，让越界明确报错而不是被悄悄吞掉
+    let raw_path = resolve_list_target(is_admin(claims) || scoped.is_some(), requested, &home);
     let resolved = resolve_path(&raw_path)?;
+    if let Some((h, _)) = &scoped {
+        require_within_scoped(&resolved, h)?;
+    }
     check_access(claims, &resolved, &home, &tmp)?;
 
-    // 首次访问自己的 home 时自动创建（以该用户名义创建，属主即本人）
-    if !is_admin(claims) && resolved.as_path() == Path::new(&home) && !resolved.exists() {
+    // 首次访问自己的 home 时自动创建（以该用户名义创建，属主即本人）；
+    // 替别人浏览不建目录——家目录由站点同步负责，且 zapd 非 root 也 stat 不准
+    if scoped.is_none()
+        && !is_admin(claims)
+        && resolved.as_path() == Path::new(&home)
+        && !resolved.exists()
+    {
         let _ = crate::zapexec::call(Request::FileMkdir {
             path: home.clone(),
             as_user: as_user.clone(),
@@ -289,12 +400,14 @@ pub(crate) async fn list_local_dir(
     }
 
     // 管理员的家目录可能压根没建过：默认进 home 失败时退回根目录，
-    // 否则文件管理一打开就报「目录不存在」。
-    let resolved = if is_admin(claims) && requested.is_empty() && !resolved.exists() {
-        PathBuf::from("/")
-    } else {
-        resolved
-    };
+    // 否则文件管理一打开就报「目录不存在」。替别人浏览不能这么兜底——
+    // zapd 非 root，stat 不准客户家目录，退到 `/` 等于把边界整个让开。
+    let resolved =
+        if scoped.is_none() && is_admin(claims) && requested.is_empty() && !resolved.exists() {
+            PathBuf::from("/")
+        } else {
+            resolved
+        };
 
     let resp = crate::zapexec::call(Request::FileList {
         path: resolved.to_string_lossy().to_string(),
@@ -318,7 +431,8 @@ pub(crate) async fn list_local_dir(
 /// 不传 `path` 时进入个人家目录；响应额外带上 `home`，前端用它做侧栏根节点
 /// 与地址栏起点（cPanel 风格：文件管理始终从家目录开始）。
 pub async fn file_list(claims: Claims, Query(query): Query<PathQuery>) -> ZapJsonResult {
-    let data = list_local_dir(&claims, query.path.as_deref().unwrap_or("")).await?;
+    let data =
+        list_local_dir_as(&claims, query.path.as_deref().unwrap_or(""), query.user_id).await?;
     Ok(Json(json!({ "code": 0, "message": "ok", "data": data })))
 }
 
@@ -550,11 +664,22 @@ pub async fn file_mkdir(
     Extension(client_addr): Extension<SocketAddr>,
     Json(payload): Json<MkdirPayload>,
 ) -> ZapJsonResult {
-    let (home, tmp) = user_private_prefixes(&claims).await;
+    let scoped = scoped_owner(&claims, payload.user_id).await?;
+    let (home, tmp) = match &scoped {
+        Some((h, _)) => (h.clone(), String::new()),
+        None => user_private_prefixes(&claims).await,
+    };
     let resolved = resolve_path(&payload.path)?;
+    if let Some((h, _)) = &scoped {
+        require_within_scoped(&resolved, h)?;
+    }
     check_write_access(&claims, &resolved, &home, &tmp)?;
 
-    let (as_user, skip_owner_check) = actor_identity(&claims).await?;
+    // 替归属用户建目录：以他的 Linux 账号执行，建出来的属主就是他本人
+    let (as_user, skip_owner_check) = match &scoped {
+        Some((_, lu)) => (Some(lu.clone()), true),
+        None => actor_identity(&claims).await?,
+    };
     let resp = crate::zapexec::call(Request::FileMkdir {
         path: resolved.to_string_lossy().to_string(),
         as_user,
@@ -569,7 +694,7 @@ pub async fn file_mkdir(
         Some(client_addr.ip().to_string().as_str()),
         "file_mkdir",
         &resolved.to_string_lossy(),
-        "",
+        &scoped_detail(&scoped),
     )
     .await;
     Ok(Json(
@@ -583,18 +708,34 @@ pub async fn file_rename(
     Extension(client_addr): Extension<SocketAddr>,
     Json(payload): Json<FileOpPayload>,
 ) -> ZapJsonResult {
-    let (home, tmp) = user_private_prefixes(&claims).await;
+    let scoped = scoped_owner(&claims, payload.user_id).await?;
+    let (home, tmp) = match &scoped {
+        Some((h, _)) => (h.clone(), String::new()),
+        None => user_private_prefixes(&claims).await,
+    };
     let old_path = resolve_path(&payload.path)?;
+    // 新旧两端都要在归属用户家目录内，否则一次改名就能把目录「搬出」去
+    if let Some((h, _)) = &scoped {
+        require_within_scoped(&old_path, h)?;
+    }
     check_write_access(&claims, &old_path, &home, &tmp)?;
 
-    if !old_path.exists() {
+    // 存在性只在「操作自己的文件」时由 zapd 预检：zapd 非 root，stat 不到别人的目录，
+    // 替归属用户改名时这步交给 zapexec（root）判定
+    if scoped.is_none() && !old_path.exists() {
         return Err(ZapError::New(-1, "源文件不存在".to_string()));
     }
 
     let new_path = resolve_path(&payload.new_path)?;
+    if let Some((h, _)) = &scoped {
+        require_within_scoped(&new_path, h)?;
+    }
     check_write_access(&claims, &new_path, &home, &tmp)?;
 
-    let (as_user, skip_owner_check) = actor_identity(&claims).await?;
+    let (as_user, skip_owner_check) = match &scoped {
+        Some((_, lu)) => (Some(lu.clone()), true),
+        None => actor_identity(&claims).await?,
+    };
     let resp = crate::zapexec::call(Request::FileRename {
         path: old_path.to_string_lossy().to_string(),
         new_path: new_path.to_string_lossy().to_string(),
@@ -614,7 +755,7 @@ pub async fn file_rename(
             old_path.to_string_lossy(),
             new_path.to_string_lossy()
         ),
-        "",
+        &scoped_detail(&scoped),
     )
     .await;
     Ok(Json(
@@ -1175,6 +1316,21 @@ mod tests {
         // 结尾斜杠宽容处理；空前缀一律不命中（否则会命中所有路径）
         assert!(path_within(Path::new("/home/admin/x"), "/home/admin/"));
         assert!(!path_within(Path::new("/anything"), ""));
+    }
+
+    #[test]
+    fn scoped_owner_boundary_holds_even_for_admin() {
+        // 替归属用户浏览 / 建目录时，边界必须独立成立：check_access 对管理员是恒放行的，
+        // 少了这道卡控，user_id 就等于「以客户身份在任意路径读写」
+        let home = "/home/u123";
+        assert!(require_within_scoped(Path::new("/home/u123"), home).is_ok());
+        assert!(require_within_scoped(Path::new("/home/u123/site/dist"), home).is_ok());
+        // 同前缀的兄弟账号不是同一个家目录
+        assert!(require_within_scoped(Path::new("/home/u1234/secret"), home).is_err());
+        assert!(require_within_scoped(Path::new("/etc/passwd"), home).is_err());
+        assert!(require_within_scoped(Path::new("/"), home).is_err());
+        // 归属用户为空家目录时不放开任何路径
+        assert!(require_within_scoped(Path::new("/home/u123/a"), "").is_err());
     }
 
     #[test]

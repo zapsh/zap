@@ -110,6 +110,25 @@ Supported types: **Python / Node.js / Static site / Generic**.
 4. The application must listen on the **`PORT` environment variable**: the panel allocates a port, injects
    `PORT=xxxx`, and Nginx reverse-proxies to `127.0.0.1:PORT`.
 
+### The directory chooser
+
+Working directories and site document roots are picked in the same chooser, and it does more than list
+folders:
+
+- **Create a folder**: `a/b` creates several levels at once, and the chooser steps into the new folder right
+  away. Type a path that does not exist yet in the address bar and press Enter — the error row comes with a
+  "create it" button, which is how a deploy usually starts: decide the directory name first.
+- **Rename**: hovering a folder row reveals the rename action. Sites/apps referencing it still record the old
+  path, so re-sync or redeploy after a rename.
+- **Breadcrumbs**: the current path is split into clickable levels, so jumping across layers no longer means
+  clicking "up" repeatedly.
+- **Choosing for a customer**: when an admin or reseller deploys for someone else, the chooser browses the
+  **site owner's** home directory, and folders it creates are owned by that user — a folder created under the
+  admin's own account would not be writable by the customer's process.
+- The boundary is enforced server-side: a normal user stays inside their own home and private temp directory,
+  acting for someone else is limited to that user's home, anything outside is refused, and both create and
+  rename are written to the audit log.
+
 ### Static sites: no process, so no start/stop and no autostart
 
 Plain HTML, or a site that is **built once into static files** (VitePress / Vite / Hugo …) should choose
