@@ -330,6 +330,12 @@ pub async fn dispatch(req: Request) -> Response {
         Request::AppstoreScriptDelete { path, username } => {
             appstore::script_delete(path, username).await
         }
+        Request::AppstoreCustomMkdir { path } => appstore::custom_mkdir(path).await,
+        Request::AppstoreCustomWrite { path, content } => {
+            appstore::custom_write(path, content).await
+        }
+        Request::AppstoreCustomDelete { path } => appstore::custom_delete(path).await,
+        Request::AppstoreCustomUpload { staged } => appstore::custom_upload(staged).await,
         Request::AppstoreRunFiles { run_id } => appstore::run_files(run_id).await,
         Request::AppstoreRunFileRead { run_id, path } => {
             appstore::run_file_read(run_id, path).await

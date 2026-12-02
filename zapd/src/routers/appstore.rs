@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, net::SocketAddr};
 
 use axum::{
     Json,
-    extract::{Extension, Multipart, Path, Query},
+    extract::{Extension, Multipart, Path, Query, multipart::Field},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -430,48 +430,7 @@ pub async fn store_upload(
         let name = field.name().unwrap_or_default().to_string();
         match name.as_str() {
             "file" => {
-                let dir = ast::data_dir().join("store-upload");
-                fs::create_dir_all(&dir)
-                    .map_err(|e| ZapError::New(-1, format!("创建上传目录失败: {e}")))?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-                }
-                // 原始文件名不参与路径拼接，只认扩展名
-                let fname = field
-                    .file_name()
-                    .map(|s| s.to_ascii_lowercase())
-                    .unwrap_or_default();
-                let ext = if fname.ends_with(".tar.gz") {
-                    ".tar.gz"
-                } else if fname.ends_with(".tgz") {
-                    ".tgz"
-                } else if fname.ends_with(".zip") {
-                    ".zip"
-                } else {
-                    return Err(ZapError::New(
-                        -1,
-                        "仅支持 .tar.gz / .tgz / .zip 源码包".to_string(),
-                    ));
-                };
-                let path = dir.join(format!("upload-{}{ext}", ast::generate_run_id()));
-                let mut out = tokio::fs::File::create(&path)
-                    .await
-                    .map_err(|e| ZapError::New(-1, format!("创建暂存文件失败: {e}")))?;
-                while let Some(chunk) = field
-                    .chunk()
-                    .await
-                    .map_err(|e| ZapError::New(-1, format!("读取上传数据失败: {e}")))?
-                {
-                    tokio::io::AsyncWriteExt::write_all(&mut out, &chunk)
-                        .await
-                        .map_err(|e| ZapError::New(-1, format!("写入暂存文件失败: {e}")))?;
-                }
-                tokio::io::AsyncWriteExt::shutdown(&mut out)
-                    .await
-                    .map_err(|e| ZapError::New(-1, format!("关闭暂存文件失败: {e}")))?;
-                staged = Some(path);
+                staged = Some(stage_multipart_file(&mut field).await?);
             }
             "ref" => {
                 let v = field
@@ -511,6 +470,262 @@ pub async fn store_upload(
             )
             .await;
             info!("AppStore store uploaded: {}", staged.display());
+            Ok(Json(json!({
+                "code": 0,
+                "message": resp.message,
+                "data": resp.data
+            })))
+        }
+        Ok(resp) => {
+            let _ = fs::remove_file(&staged);
+            Err(ZapError::New(resp.code, resp.message))
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&staged);
+            Err(e)
+        }
+    }
+}
+
+// 自定义包管理（data/appstore/custom/：zapd 只读树，写操作走 zapexec）
+
+/// 自定义包目录根。
+fn custom_root() -> PathBuf {
+    ast::appstore_dir().join("custom")
+}
+
+/// custom 域路径校验：相对路径、无 `..`、无空段；zapexec 侧 safe_join 兜底。
+fn validate_custom_path(path: &str) -> Result<(), ZapError> {
+    if path.is_empty() || path.len() > 512 {
+        return Err(ZapError::New(-1, "路径不合法".to_string()));
+    }
+    if path.starts_with('/') || path.contains("..") {
+        return Err(ZapError::New(-1, "路径不合法".to_string()));
+    }
+    if path.split('/').any(|s| s.is_empty()) {
+        return Err(ZapError::New(-1, "路径不合法".to_string()));
+    }
+    Ok(())
+}
+
+/// 上传文件流式落盘到 data/store-upload/（0700）：data/appstore 归 root，
+/// zapd 无写权限，暂存后交 zapexec（root）校验换入。
+async fn stage_multipart_file(field: &mut Field<'_>) -> Result<PathBuf, ZapError> {
+    let dir = ast::data_dir().join("store-upload");
+    fs::create_dir_all(&dir).map_err(|e| ZapError::New(-1, format!("创建上传目录失败: {e}")))?;
+    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+    // 原始文件名不参与路径拼接，只认扩展名
+    let fname = field
+        .file_name()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let ext = if fname.ends_with(".tar.gz") {
+        ".tar.gz"
+    } else if fname.ends_with(".tgz") {
+        ".tgz"
+    } else if fname.ends_with(".zip") {
+        ".zip"
+    } else {
+        return Err(ZapError::New(
+            -1,
+            "仅支持 .tar.gz / .tgz / .zip 源码包".to_string(),
+        ));
+    };
+    let path = dir.join(format!("upload-{}{ext}", ast::generate_run_id()));
+    let mut out = tokio::fs::File::create(&path)
+        .await
+        .map_err(|e| ZapError::New(-1, format!("创建暂存文件失败: {e}")))?;
+    while let Some(chunk) = field
+        .chunk()
+        .await
+        .map_err(|e| ZapError::New(-1, format!("读取上传数据失败: {e}")))?
+    {
+        tokio::io::AsyncWriteExt::write_all(&mut out, &chunk)
+            .await
+            .map_err(|e| ZapError::New(-1, format!("写入暂存文件失败: {e}")))?;
+    }
+    tokio::io::AsyncWriteExt::shutdown(&mut out)
+        .await
+        .map_err(|e| ZapError::New(-1, format!("关闭暂存文件失败: {e}")))?;
+    Ok(path)
+}
+
+/// 自定义包文件树（zapd 只读，无需过 zapexec）。
+pub async fn custom_tree(claims: ValidatedClaims) -> ZapJsonResult {
+    require_admin(&claims)?;
+    let root = custom_root();
+    let tree = if root.is_dir() {
+        build_script_tree(&root, &root).await
+    } else {
+        json!({ "type": "dir", "name": "custom", "path": "", "children": [] })
+    };
+    Ok(Json(
+        json!({ "code": 0, "message": "ok", "data": { "tree": tree } }),
+    ))
+}
+
+/// 读取自定义包文件内容（限 1MiB 文本）。
+pub async fn custom_read(
+    claims: ValidatedClaims,
+    Query(q): Query<ScriptPathQuery>,
+) -> ZapJsonResult {
+    require_admin(&claims)?;
+    validate_custom_path(&q.path)?;
+    let resolved = custom_root().join(&q.path);
+    let md = tokio::fs::metadata(&resolved)
+        .await
+        .map_err(|e| ZapError::New(-1, format!("路径不存在: {e}")))?;
+    if !md.is_file() {
+        return Err(ZapError::New(-1, "不是文件".to_string()));
+    }
+    if md.len() > 1024 * 1024 {
+        return Err(ZapError::New(
+            -1,
+            "文件过大（>1MiB），不支持在线编辑".to_string(),
+        ));
+    }
+    let content = tokio::fs::read_to_string(&resolved)
+        .await
+        .map_err(|e| ZapError::New(-1, format!("读取失败（二进制文件？）: {e}")))?;
+    Ok(Json(
+        json!({ "code": 0, "message": "ok", "data": { "path": q.path, "content": content } }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct CustomPathPayload {
+    pub path: String,
+}
+
+#[derive(Deserialize)]
+pub struct CustomWritePayload {
+    pub path: String,
+    pub content: String,
+}
+
+pub async fn custom_mkdir(
+    claims: ValidatedClaims,
+    Extension(client_addr): Extension<SocketAddr>,
+    Json(payload): Json<CustomPathPayload>,
+) -> ZapJsonResult {
+    require_admin(&claims)?;
+    validate_custom_path(&payload.path)?;
+    let resp = zapexec::call(Request::AppstoreCustomMkdir {
+        path: payload.path.clone(),
+    })
+    .await?;
+    if resp.code != 0 {
+        return Err(ZapError::New(resp.code, resp.message));
+    }
+    audit::log(
+        Some(&claims),
+        Some(client_addr.ip().to_string().as_str()),
+        "appstore_custom_mkdir",
+        &payload.path,
+        "",
+    )
+    .await;
+    Ok(Json(json!({
+        "code": 0,
+        "message": resp.message,
+        "data": resp.data
+    })))
+}
+
+pub async fn custom_write(
+    claims: ValidatedClaims,
+    Extension(client_addr): Extension<SocketAddr>,
+    Json(payload): Json<CustomWritePayload>,
+) -> ZapJsonResult {
+    require_admin(&claims)?;
+    validate_custom_path(&payload.path)?;
+    let resp = zapexec::call(Request::AppstoreCustomWrite {
+        path: payload.path.clone(),
+        content: payload.content.clone(),
+    })
+    .await?;
+    if resp.code != 0 {
+        return Err(ZapError::New(resp.code, resp.message));
+    }
+    audit::log(
+        Some(&claims),
+        Some(client_addr.ip().to_string().as_str()),
+        "appstore_custom_write",
+        &payload.path,
+        &format!("{} bytes", payload.content.len()),
+    )
+    .await;
+    Ok(Json(json!({
+        "code": 0,
+        "message": resp.message,
+        "data": resp.data
+    })))
+}
+
+pub async fn custom_delete(
+    claims: ValidatedClaims,
+    Extension(client_addr): Extension<SocketAddr>,
+    Json(payload): Json<CustomPathPayload>,
+) -> ZapJsonResult {
+    require_admin(&claims)?;
+    validate_custom_path(&payload.path)?;
+    let resp = zapexec::call(Request::AppstoreCustomDelete {
+        path: payload.path.clone(),
+    })
+    .await?;
+    if resp.code != 0 {
+        return Err(ZapError::New(resp.code, resp.message));
+    }
+    audit::log(
+        Some(&claims),
+        Some(client_addr.ip().to_string().as_str()),
+        "appstore_custom_delete",
+        &payload.path,
+        "",
+    )
+    .await;
+    Ok(Json(json!({
+        "code": 0,
+        "message": resp.message,
+        "data": resp.data
+    })))
+}
+
+/// 上传自定义包源码包：解包校验 `<分类>/<包名>/app.yaml` 后按包原子换入 custom/。
+pub async fn custom_upload(
+    claims: ValidatedClaims,
+    Extension(client_addr): Extension<SocketAddr>,
+    mut multipart: Multipart,
+) -> ZapJsonResult {
+    require_admin(&claims)?;
+    let mut staged: Option<PathBuf> = None;
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ZapError::New(-1, format!("读取上传表单失败: {e}")))?
+    {
+        if field.name() == Some("file") {
+            staged = Some(stage_multipart_file(&mut field).await?);
+        }
+    }
+    let Some(staged) = staged else {
+        return Err(ZapError::New(-1, "缺少上传文件".to_string()));
+    };
+    let resp = zapexec::call(Request::AppstoreCustomUpload {
+        staged: staged.to_string_lossy().to_string(),
+    })
+    .await;
+    match resp {
+        Ok(resp) if resp.code == 0 => {
+            audit::log(
+                Some(&claims),
+                Some(client_addr.ip().to_string().as_str()),
+                "appstore_custom_upload",
+                &staged.to_string_lossy(),
+                &resp.message,
+            )
+            .await;
+            info!("AppStore custom package uploaded: {}", staged.display());
             Ok(Json(json!({
                 "code": 0,
                 "message": resp.message,

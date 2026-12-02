@@ -1086,6 +1086,16 @@ fn api_routers() -> Router {
             "/appstore/store/upload",
             post(appstore::store_upload).layer(DefaultBodyLimit::max(STORE_UPLOAD_LIMIT)),
         )
+        // 自定义包（finder 式管理 + 源码包导入）
+        .route("/appstore/custom/tree", get(appstore::custom_tree))
+        .route("/appstore/custom/read", get(appstore::custom_read))
+        .route("/appstore/custom/mkdir", post(appstore::custom_mkdir))
+        .route("/appstore/custom/write", post(appstore::custom_write))
+        .route("/appstore/custom/delete", post(appstore::custom_delete))
+        .route(
+            "/appstore/custom/upload",
+            post(appstore::custom_upload).layer(DefaultBodyLimit::max(STORE_UPLOAD_LIMIT)),
+        )
         .route("/appstore/packages", get(appstore::packages))
         .route("/appstore/install", post(appstore::install))
         .route("/appstore/uninstall", post(appstore::uninstall))

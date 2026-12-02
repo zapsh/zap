@@ -41,6 +41,9 @@
     <InstalledPane v-if="activeTab === 'mine'" scope="mine" @task="onPaneTask" :key="'mine'" />
     <PluginsPane v-if="activeTab === 'plugins'" :key="'plugins'" />
 
+    <!-- 自定义包（仅管理员）：finder 式管理 data/appstore/custom/ + 源码包导入 -->
+    <CustomPackagesPanel v-if="activeTab === 'custom'" :key="'custom'" @changed="onCustomChanged" />
+
     <!-- 应用商店（全部分类；安装/升级/卸载在组件内完成） -->
     <AppStorePackages
       ref="packagesRef"
@@ -73,6 +76,7 @@ import InstalledPane from '@/views/appstore/installed.vue'
 import PluginsPane from '@/views/appstore/plugins.vue'
 import StoreManageDrawer from '@/views/appstore/StoreManageDrawer.vue'
 import AppStorePackages from '@/views/appstore/AppStorePackages.vue'
+import CustomPackagesPanel from '@/views/appstore/CustomPackagesPanel.vue'
 
 const packagesRef = ref<InstanceType<typeof AppStorePackages> | null>(null)
 
@@ -87,10 +91,12 @@ const tabs = computed<{ value: AppstoreTab; label: string }[]>(() => [
   { value: 'installed', label: t('appstore.tabInstalled') },
   { value: 'mine', label: t('appstore.tabMine') },
   { value: 'plugins', label: t('appstore.tabPlugins') },
+  // 自定义包管理仅管理员可见（写操作后端也按 admin 把关）
+  ...(isAdmin.value ? [{ value: 'custom' as AppstoreTab, label: t('appstore.tabCustom') }] : []),
 ])
 
-/** 当前页签：store=应用商店；installed=已安装实例；mine=我的站点应用；plugins=插件管理 */
-const activeTab = ref<'store' | 'installed' | 'mine' | 'plugins'>('store')
+/** 当前页签：store=应用商店；installed=已安装实例；mine=我的站点应用；plugins=插件管理；custom=自定义包 */
+const activeTab = ref<AppstoreTab>('store')
 
 // 支持通过 ?tab=plugins 深链到「插件」页签（旧 /dev/plugins 入口重定向到这里）
 // 切换页签时把 tab 写回地址栏（replace，不留历史记录），浏览器刷新后停留在当前页签
@@ -100,12 +106,14 @@ function syncTabFromQuery() {
   const q = route.query.tab
   if (q === 'store' || q === 'installed' || q === 'mine' || q === 'plugins') {
     activeTab.value = q
+  } else if (q === 'custom' && isAdmin.value) {
+    activeTab.value = q
   }
 }
 syncTabFromQuery()
 watch(() => route.query.tab, syncTabFromQuery)
 
-type AppstoreTab = 'store' | 'installed' | 'mine' | 'plugins'
+type AppstoreTab = 'store' | 'installed' | 'mine' | 'plugins' | 'custom'
 
 function switchTab(v: AppstoreTab) {
   activeTab.value = v
@@ -155,6 +163,11 @@ function onStoreLog(runId: string, title: string) {
 
 /** 商店源同步 / 上传后刷新当前商店包列表 */
 function onStoreChanged() {
+  packagesRef.value?.reload()
+}
+
+/** 自定义包变更（保存 / 删除 / 上传）后刷新商店列表：custom 覆盖同名官方包 */
+function onCustomChanged() {
   packagesRef.value?.reload()
 }
 

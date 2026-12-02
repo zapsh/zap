@@ -1659,6 +1659,9 @@ fn unpack_store_archive(archive: &Path) -> Result<PathBuf, String> {
 fn normalize_archive_rel(raw_name: &str) -> Result<String, String> {
     let rel = raw_name.replace('\\', "/");
     let rel = rel.trim_start_matches("./").to_string();
+    // tar/zip 的目录条目带尾随 "/"（如 wrapper/），校验前先剥掉，
+    // 否则 is_safe_rel 会把空组件当非法路径
+    let rel = rel.trim_end_matches('/').to_string();
     if rel.is_empty() {
         return Err("源码包含空路径条目".into());
     }
@@ -2861,6 +2864,218 @@ pub async fn script_delete(path: String, username: String) -> Response {
     .unwrap_or_else(|e| Response::err(-1, e))
 }
 
+// ── 自定义包（data/appstore/custom/，覆盖同名官方包）─────────────
+//
+// zapd 只读（树 / 扫描），写操作全部走这里：data/appstore 归 root，
+// zapd 无写权限，权限链与 store_upload 一致。
+
+/// 自定义包根目录。
+fn custom_dir() -> PathBuf {
+    appstore_dir().join("custom")
+}
+
+/// 确保 custom 根目录存在且对 zapd 可读（目录 755）。
+fn ensure_custom_dir() -> Result<PathBuf, String> {
+    let dir = custom_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建 custom 目录失败: {e}"))?;
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+    Ok(dir)
+}
+
+/// 分类 / 包名组件字符集（与 validate_pkg_path 一致：字母数字与 _-，≤64）。
+fn validate_custom_component(s: &str) -> Result<(), String> {
+    if s.is_empty()
+        || s.len() > 64
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(format!("名称只允许字母数字与 _-（≤64 字符）: {s}"));
+    }
+    Ok(())
+}
+
+pub async fn custom_mkdir(path: String) -> Response {
+    tokio::task::spawn_blocking(move || {
+        let root = ensure_custom_dir()?;
+        let resolved = safe_join(&root, &path)?;
+        if resolved == root {
+            return Err("不能创建根目录".to_string());
+        }
+        if resolved.exists() {
+            return Err(format!("已存在: {path}"));
+        }
+        std::fs::create_dir_all(&resolved).map_err(|e| format!("创建目录失败: {e}"))?;
+        Ok::<_, String>(Response::ok("目录已创建", Some(json!({ "path": path }))))
+    })
+    .await
+    .unwrap_or_else(|e| Ok(Response::err(-1, format!("任务执行失败: {e}"))))
+    .unwrap_or_else(|e| Response::err(-1, e))
+}
+
+pub async fn custom_write(path: String, content: String) -> Response {
+    tokio::task::spawn_blocking(move || {
+        use std::os::unix::fs::PermissionsExt;
+        let root = ensure_custom_dir()?;
+        let resolved = safe_join(&root, &path)?;
+        if resolved == root {
+            return Err("不能写入根目录".to_string());
+        }
+        if let Ok(md) = std::fs::metadata(&resolved)
+            && md.is_dir()
+        {
+            return Err("不能覆盖目录".to_string());
+        }
+        if let Some(parent) = resolved.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {e}"))?;
+        }
+        std::fs::write(&resolved, &content).map_err(|e| format!("写入失败: {e}"))?;
+        // 与官方树权限归一一致：.sh 保持可执行，其余 644
+        let mode = if path.ends_with(".sh") { 0o755 } else { 0o644 };
+        let _ = std::fs::set_permissions(&resolved, std::fs::Permissions::from_mode(mode));
+        Ok::<_, String>(Response::ok("保存成功", Some(json!({ "path": path }))))
+    })
+    .await
+    .unwrap_or_else(|e| Ok(Response::err(-1, format!("任务执行失败: {e}"))))
+    .unwrap_or_else(|e| Response::err(-1, e))
+}
+
+pub async fn custom_delete(path: String) -> Response {
+    tokio::task::spawn_blocking(move || {
+        let root = custom_dir();
+        let resolved = safe_join(&root, &path)?;
+        if resolved == root {
+            return Err("不能删除 custom 根目录".to_string());
+        }
+        let md = std::fs::metadata(&resolved).map_err(|e| format!("路径不存在: {e}"))?;
+        if md.is_dir() {
+            std::fs::remove_dir_all(&resolved).map_err(|e| format!("删除失败: {e}"))?;
+        } else {
+            std::fs::remove_file(&resolved).map_err(|e| format!("删除失败: {e}"))?;
+        }
+        Ok::<_, String>(Response::ok("删除成功", Some(json!({ "path": path }))))
+    })
+    .await
+    .unwrap_or_else(|e| Ok(Response::err(-1, format!("任务执行失败: {e}"))))
+    .unwrap_or_else(|e| Response::err(-1, e))
+}
+
+/// 枚举 root 下含 app.yaml 的 `<cat>/<name>/` 组合。
+fn list_package_dirs(root: &Path) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Ok(cats) = std::fs::read_dir(root) else {
+        return out;
+    };
+    for cat in cats.flatten() {
+        if !cat.path().is_dir() {
+            continue;
+        }
+        let Ok(pkgs) = std::fs::read_dir(cat.path()) else {
+            continue;
+        };
+        for pkg in pkgs.flatten() {
+            if pkg.path().is_dir() && pkg.path().join("app.yaml").is_file() {
+                out.push((
+                    cat.file_name().to_string_lossy().to_string(),
+                    pkg.file_name().to_string_lossy().to_string(),
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// 单包目录原子换入 custom/<cat>/<name>，失败回滚旧包。
+fn swap_custom_package(src: &Path, dest: &Path) -> Result<(), String> {
+    let tmp = store_tmp_dir();
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("创建暂存目录失败: {e}"))?;
+    let old = tmp.join(format!(".old-custom-{}", now_ts()));
+    let had_old = dest.exists();
+    if had_old {
+        std::fs::rename(dest, &old).map_err(|e| format!("移走旧自定义包失败: {e}"))?;
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建分类目录失败: {e}"))?;
+    }
+    if let Err(e) = std::fs::rename(src, dest) {
+        if had_old {
+            let _ = std::fs::rename(&old, dest);
+        }
+        return Err(format!("换入自定义包失败: {e}"));
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+/// 解包暂存源码包 → 校验 `<cat>/<name>/app.yaml` 结构 → 逐包原子换入 custom/。
+/// 允许一层外包目录（GitHub tarball 根 / 手工打包的顶层文件夹）。
+fn custom_upload_inner(staged: &Path) -> Result<String, String> {
+    let raw = unpack_store_archive(staged)?;
+    let result = (|| -> Result<String, String> {
+        let mut root = raw.clone();
+        let mut pkgs = list_package_dirs(&root);
+        if pkgs.is_empty() {
+            let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(&root)
+                .map_err(|e| format!("读取解包目录失败: {e}"))?
+                .collect::<Result<_, _>>()
+                .map_err(|e| format!("遍历解包目录失败: {e}"))?;
+            if entries.len() == 1 && entries[0].path().is_dir() {
+                root = entries[0].path();
+                pkgs = list_package_dirs(&root);
+            }
+        }
+        if pkgs.is_empty() {
+            return Err("压缩包需包含 <分类>/<包名>/app.yaml 结构".to_string());
+        }
+        for (cat, name) in &pkgs {
+            validate_custom_component(cat)?;
+            validate_custom_component(name)?;
+            let manifest = root.join(cat).join(name).join("app.yaml");
+            let content = std::fs::read_to_string(&manifest)
+                .map_err(|e| format!("读取 app.yaml 失败: {e}"))?;
+            serde_yaml::from_str::<serde_yaml::Value>(&content)
+                .map_err(|e| format!("解析 app.yaml 失败 {cat}/{name}: {e}"))?;
+        }
+        ensure_custom_dir()?;
+        let mut swapped = Vec::new();
+        for (cat, name) in &pkgs {
+            let src = root.join(cat).join(name);
+            normalize_tree(&src)?;
+            swap_custom_package(&src, &custom_dir().join(cat).join(name))?;
+            swapped.push(format!("{cat}/{name}"));
+        }
+        Ok(swapped.join(", "))
+    })();
+    let _ = std::fs::remove_dir_all(&raw);
+    result
+}
+
+pub async fn custom_upload(staged: String) -> Response {
+    tokio::task::spawn_blocking(move || {
+        let path = PathBuf::from(&staged);
+        if !path.is_file() {
+            return Err(format!("上传文件不存在: {staged}"));
+        }
+        match custom_upload_inner(&path) {
+            Ok(pkgs) => {
+                let _ = std::fs::remove_file(&path);
+                Ok(Response::ok(
+                    format!("自定义包已换入: {pkgs}"),
+                    Some(json!({ "packages": pkgs })),
+                ))
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&path);
+                Err(e)
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|e| Ok(Response::err(-1, format!("任务执行失败: {e}"))))
+    .unwrap_or_else(|e| Response::err(-1, e))
+}
+
 /// 扫描全部实例槽位（含用户私有的 webapps 与旧布局）。
 ///
 /// 布局（规则见 `zap_proto::appstore`）：
@@ -3475,6 +3690,64 @@ mod tests {
         // 内容变一个字节 → 摘要变
         std::fs::write(tree2.join("library/php/app.yaml"), "name: php2\n").unwrap();
         assert_ne!(d1, zap_proto::catalog::store_digest(&tree2).unwrap());
+    }
+
+    #[test]
+    fn custom_upload_swaps_packages_and_normalizes_modes() {
+        let (_g, root) = with_zap_root();
+        let src = root.join("srcpkg");
+        std::fs::create_dir_all(src.join("library/demo")).unwrap();
+        std::fs::write(
+            src.join("library/demo/app.yaml"),
+            "name: demo\nversion: [\"1.0\"]\n",
+        )
+        .unwrap();
+        std::fs::write(src.join("library/demo/install.sh"), "#!/bin/bash\n").unwrap();
+        // 带外包目录的 tar.gz（模拟 GitHub tarball 根）
+        let pack = |tree: &Path, out: &Path| {
+            let file = std::fs::File::create(out).unwrap();
+            let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+            let mut tb = tar::Builder::new(gz);
+            tb.append_dir_all("wrapper", tree).unwrap();
+            tb.into_inner().unwrap().finish().unwrap();
+        };
+        let archive = root.join("pkg.tar.gz");
+        pack(&src, &archive);
+        let pkgs = custom_upload_inner(&archive).unwrap();
+        assert_eq!(pkgs, "library/demo");
+        let dest = root.join("data/appstore/custom/library/demo");
+        assert!(dest.join("app.yaml").is_file());
+        use std::os::unix::fs::PermissionsExt;
+        let md = std::fs::metadata(dest.join("install.sh")).unwrap();
+        assert_eq!(md.permissions().mode() & 0o777, 0o755);
+        let md = std::fs::metadata(dest.join("app.yaml")).unwrap();
+        assert_eq!(md.permissions().mode() & 0o777, 0o644);
+        // 二次上传覆盖旧包
+        std::fs::write(
+            src.join("library/demo/app.yaml"),
+            "name: demo\nversion: [\"2.0\"]\n",
+        )
+        .unwrap();
+        let archive2 = root.join("pkg2.tar.gz");
+        pack(&src, &archive2);
+        custom_upload_inner(&archive2).unwrap();
+        let yaml = std::fs::read_to_string(dest.join("app.yaml")).unwrap();
+        assert!(yaml.contains("2.0"));
+    }
+
+    #[test]
+    fn custom_upload_rejects_tree_without_manifest() {
+        let (_g, root) = with_zap_root();
+        let src = root.join("badpkg");
+        std::fs::create_dir_all(src.join("library/demo")).unwrap();
+        std::fs::write(src.join("library/demo/install.sh"), "#!/bin/bash\n").unwrap();
+        let archive = root.join("bad.tar.gz");
+        let file = std::fs::File::create(&archive).unwrap();
+        let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        let mut tb = tar::Builder::new(gz);
+        tb.append_dir_all("wrapper", &src).unwrap();
+        tb.into_inner().unwrap().finish().unwrap();
+        assert!(custom_upload_inner(&archive).is_err());
     }
 
     #[test]

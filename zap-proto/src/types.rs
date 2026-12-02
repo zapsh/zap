@@ -1297,6 +1297,18 @@ pub enum Request {
     /// 删除自定义脚本或目录（仅限 `{data}/users/<username>/scripts/` 内）
     #[serde(rename = "appstore.script_delete")]
     AppstoreScriptDelete { path: String, username: String },
+    /// 在自定义包目录建目录（仅限 `data/appstore/custom/` 内）
+    #[serde(rename = "appstore.custom_mkdir")]
+    AppstoreCustomMkdir { path: String },
+    /// 写自定义包文件（仅限 `data/appstore/custom/` 内；父目录不存在则创建）
+    #[serde(rename = "appstore.custom_write")]
+    AppstoreCustomWrite { path: String, content: String },
+    /// 删除自定义包文件或目录（仅限 `data/appstore/custom/` 内；根目录不可删）
+    #[serde(rename = "appstore.custom_delete")]
+    AppstoreCustomDelete { path: String },
+    /// 导入自定义包源码包：暂存文件解包校验后按包原子换入 custom/
+    #[serde(rename = "appstore.custom_upload")]
+    AppstoreCustomUpload { staged: String },
     /// 列出一次运行的可编辑脚本快照（runs/<run_id>/pkg/ 递归文件树）
     #[serde(rename = "appstore.run_files")]
     AppstoreRunFiles { run_id: String },

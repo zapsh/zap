@@ -129,6 +129,33 @@ export const syncStore = (data: { ref_name?: string }) =>
 export const uploadStore = (form: FormData) =>
   http.post<any>('/appstore/store/upload', form)
 
+// ── 自定义包（data/appstore/custom/，覆盖同名官方包）──────────
+
+export interface CustomTreeNode {
+  type: 'dir' | 'file'
+  name: string
+  path: string
+  children?: CustomTreeNode[]
+}
+
+export const getCustomTree = () => http.get<any>('/appstore/custom/tree')
+
+export const readCustomFile = (path: string) =>
+  http.get<any>('/appstore/custom/read', { params: { path } })
+
+export const mkdirCustom = (data: { path: string }) =>
+  http.post<any>('/appstore/custom/mkdir', data)
+
+export const writeCustomFile = (data: { path: string; content: string }) =>
+  http.post<any>('/appstore/custom/write', data)
+
+export const deleteCustom = (data: { path: string }) =>
+  http.post<any>('/appstore/custom/delete', data)
+
+/** 上传自定义包源码包（需含 <分类>/<包名>/app.yaml 结构） */
+export const uploadCustom = (form: FormData) =>
+  http.post<any>('/appstore/custom/upload', form)
+
 // ── 包 ──────────────────────────────────────────────────────
 
 export const getPackages = () => http.get<any>('/appstore/packages')

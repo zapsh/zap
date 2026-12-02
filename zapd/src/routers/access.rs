@@ -717,6 +717,37 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::Admin,
         Some(Perm::action("appstore.store", "upload")),
     ),
+    // 自定义包（finder 管理 + 源码包导入）：仅管理员
+    (
+        "/appstore/custom/tree",
+        Required::Admin,
+        Some(Perm::action("appstore.custom", "view")),
+    ),
+    (
+        "/appstore/custom/read",
+        Required::Admin,
+        Some(Perm::action("appstore.custom", "view")),
+    ),
+    (
+        "/appstore/custom/mkdir",
+        Required::Admin,
+        Some(Perm::action("appstore.custom", "write")),
+    ),
+    (
+        "/appstore/custom/write",
+        Required::Admin,
+        Some(Perm::action("appstore.custom", "write")),
+    ),
+    (
+        "/appstore/custom/delete",
+        Required::Admin,
+        Some(Perm::action("appstore.custom", "write")),
+    ),
+    (
+        "/appstore/custom/upload",
+        Required::Admin,
+        Some(Perm::action("appstore.custom", "write")),
+    ),
     (
         "/appstore/scripts/tree",
         Required::Admin,
@@ -1466,8 +1497,10 @@ const NS_LABELS: &[(&str, &str)] = &[
     ("crontab", "计划任务"),
     ("app", "应用管理"),
     ("appstore", "应用商店"),
-    ("appstore.repo", "应用源管理"),
+    ("appstore.store", "商店源管理"),
+    ("appstore.custom", "自定义包"),
     ("appstore.script", "自定义脚本"),
+    ("appstore.secret", "脚本密钥"),
     ("plugin", "插件"),
     ("dev", "开发者接口"),
     ("webapp.phpmyadmin", "phpMyAdmin"),
