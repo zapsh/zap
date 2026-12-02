@@ -564,6 +564,7 @@ pub async fn dispatch(req: Request) -> Response {
             action,
         } => app::action(site_id, &name, &action).await,
         Request::AppStatus { site_id, names } => app::status(site_id, &names).await,
+        Request::AppInstalled => app::installed().await,
         Request::AppRemove { site_id, name } => app::remove(site_id, &name).await,
         Request::AppLog {
             site_id,

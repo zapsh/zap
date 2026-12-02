@@ -39,7 +39,14 @@
       <el-table-column :label="t('site.appColApp')" min-width="150">
         <template #default="{ row }">
           <div class="app-cell">
-            <span class="app-name">{{ row.name }}</span>
+            <span class="app-name">
+              {{ row.name }}
+              <el-tooltip v-if="row.orphan" :content="t('site.appOrphanTip')" placement="top">
+                <el-tag type="warning" size="small" effect="dark">
+                  {{ t('site.appOrphanTag') }}
+                </el-tag>
+              </el-tooltip>
+            </span>
             <span class="app-dir">{{ row.workdir }}</span>
             <span v-if="row.git_commit" class="app-ver">@{{ row.git_commit }}</span>
           </div>
@@ -80,7 +87,9 @@
       </el-table-column>
       <el-table-column :label="t('site.appColDeployStatus')" width="110" align="center">
         <template #default="{ row }">
-          <el-tag :type="deployStatusType(row)" size="small" effect="light">
+          <!-- 遗留服务没有部署记录，硬套一个「部署成功」的绿标是骗人的 -->
+          <span v-if="row.orphan">-</span>
+          <el-tag v-else :type="deployStatusType(row)" size="small" effect="light">
             {{ deployStatusLabel(row) }}
           </el-tag>
         </template>
@@ -99,12 +108,18 @@
               {{ t('site.appRestart') }}
             </el-button>
           </template>
-          <el-button link type="primary" @click="updateRow(row)">
+          <!-- 遗留服务没有数据库记录：重新部署 / 编辑都要按 (站点, 名称) 回查记录，
+               点了只会报错，所以只留启停、日志和清理 -->
+          <el-button v-if="!row.orphan" link type="primary" @click="updateRow(row)">
             {{ t('site.appRedeploy') }}
           </el-button>
           <el-button link @click="openLog(row)">{{ t('site.appLog') }}</el-button>
-          <el-button link @click="openEdit(row)">{{ t('common.edit') }}</el-button>
-          <el-button link type="danger" @click="removeRow(row)">{{ t('common.delete') }}</el-button>
+          <el-button v-if="!row.orphan" link @click="openEdit(row)">
+            {{ t('common.edit') }}
+          </el-button>
+          <el-button link type="danger" @click="removeRow(row)">
+            {{ row.orphan ? t('site.appOrphanClean') : t('common.delete') }}
+          </el-button>
         </template>
       </el-table-column>
       <template #empty>
@@ -317,7 +332,9 @@ async function openLog(row: AllAppItem) {
 async function removeRow(row: AllAppItem) {
   try {
     await ElMessageBox.confirm(
-      t('site.appRemoveConfirm', { name: row.name }),
+      row.orphan
+        ? t('site.appRemoveOrphanConfirm', { name: row.name })
+        : t('site.appRemoveConfirm', { name: row.name }),
       t('common.deleteConfirm'),
       { type: 'warning' },
     )

@@ -30,7 +30,10 @@ curl -X GET "https://<host>/api/site/app/runtimes" \
 
 ## GET `/site/app/list_all`
 
-全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir），用于两级下拉
+全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir / orphan），用于两级下拉。
+其中 `orphan=true` 是**遗留服务**：服务器上仍装着 `zap-app-*.service`，数据库里却已没有对应记录
+（误删记录、数据库回档所致）。这类行没有 `id`、`app_type` 为空，工作目录与端口取自 unit 本身，
+面板据此只开放启停 / 日志 / 清理，删除走的仍是 `POST /site/app/remove`
 
 ```bash
 curl -X GET "https://<host>/api/site/app/list_all" \

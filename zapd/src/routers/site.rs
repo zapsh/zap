@@ -3125,6 +3125,39 @@ pub async fn site_purge(
             }
         }
     }
+    // 兜底：上面按 site_apps 逐个删，记录一旦丢失（历史误删、DB 回档、老版本迁移）就再也
+    // 扫不到，站点删完进程还在跑。这里改问执行端的真实安装态，把本次被删站点名下**所有**
+    // 遗留 unit 一并清掉——只多不少，不碰别人的站点。
+    if let Ok(resp) = crate::zapexec::call(Request::AppInstalled).await
+        && resp.code == 0
+        && let Some(list) = resp
+            .data
+            .as_ref()
+            .and_then(|d| d.get("apps"))
+            .and_then(|v| v.as_array())
+    {
+        for a in list {
+            let sid = a.get("site_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            if sid <= 0 || name.is_empty() || !payload.ids.contains(&sid) {
+                continue;
+            }
+            if let Ok(r) = crate::zapexec::call(Request::AppRemove {
+                site_id: sid,
+                name: name.to_string(),
+            })
+            .await
+                && r.code != 0
+            {
+                tracing::warn!(
+                    "remove orphan app {} of site {} failed: {}",
+                    name,
+                    sid,
+                    r.message
+                );
+            }
+        }
+    }
 
     // 勾选「同时删除网站数据」：删除前先取回目录规划（DB 记录删除后就没了），
     // 再让执行端 rm -rf 文档根与日志目录（日志随网站数据一起删，避免残留）。

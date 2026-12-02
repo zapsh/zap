@@ -30,7 +30,11 @@ curl -X GET "https://<host>/api/site/app/runtimes" \
 
 ## GET `/site/app/list_all`
 
-Every site with its applications (site_id / site_name / name / app_type / workdir), for the two-level dropdown
+Every site with its applications (site_id / site_name / name / app_type / workdir / orphan), for the two-level dropdown.
+A row with `orphan=true` is a **leftover service**: the `zap-app-*.service` unit is still installed on the server while the
+database no longer has a record for it (deleted record, restored backup). Such rows have no `id` and an empty `app_type`;
+their workdir and port are read from the unit itself, so the panel only offers start / stop / log / clean. Removal still
+goes through `POST /site/app/remove`
 
 ```bash
 curl -X GET "https://<host>/api/site/app/list_all" \

@@ -248,12 +248,29 @@ fn ensure_owner_matches(
 /// 应用日志超过这个体积就在重新部署时归档一份（100 MB）
 const APP_LOG_MAX_BYTES: u64 = 100 * 1024 * 1024;
 
+/// 面板部署的应用 unit 都落在这里（见 `unit_path`），也是 `installed()` 唯一的扫描目录
+const UNIT_DIR: &str = "/etc/systemd/system";
+/// unit 名前缀：`zap-app-{site_id}-{name}.service`
+const UNIT_PREFIX: &str = "zap-app-";
+
 fn unit_name(site_id: i64, name: &str) -> String {
-    format!("zap-app-{site_id}-{name}.service")
+    format!("{UNIT_PREFIX}{site_id}-{name}.service")
 }
 
 fn unit_path(site_id: i64, name: &str) -> PathBuf {
-    PathBuf::from("/etc/systemd/system").join(unit_name(site_id, name))
+    PathBuf::from(UNIT_DIR).join(unit_name(site_id, name))
+}
+
+/// 反解 unit 文件名 → `(site_id, 应用名)`。站点号非正或应用名不合法（即不是面板装的）
+/// 一律 `None`，让调用方跳过目录里其它陌生文件。
+fn parse_unit_file(fname: &str) -> Option<(i64, &str)> {
+    let rest = fname.strip_prefix(UNIT_PREFIX)?.strip_suffix(".service")?;
+    let (site, name) = rest.split_once('-')?;
+    let site_id: i64 = site.parse().ok()?;
+    if site_id <= 0 || !valid_name(name) {
+        return None;
+    }
+    Some((site_id, name))
 }
 
 // 以站点用户身份执行命令
@@ -1655,6 +1672,19 @@ pub async fn action(site_id: i64, name: &str, action: &str) -> Response {
     .await
 }
 
+/// 探测单个 unit 的实时状态 → `(state, active, enabled, pid)`。
+/// unit 不存在或 systemctl 不可用时降级为 unknown / false / false / 0，绝不报错。
+fn probe_unit(unit: &str) -> (String, bool, bool, i64) {
+    let (_, state) = systemctl(&["is-active", unit]).unwrap_or((false, "unknown".into()));
+    let (_, enabled) = systemctl(&["is-enabled", unit]).unwrap_or((false, "disabled".into()));
+    let (_, pid) =
+        systemctl(&["show", "-p", "MainPID", "--value", unit]).unwrap_or((false, "0".into()));
+    let active = state == "active";
+    let enabled = enabled == "enabled";
+    let pid = pid.trim().parse::<i64>().unwrap_or(0);
+    (state, active, enabled, pid)
+}
+
 /// 批量查询实时状态：active / enabled / pid
 pub async fn status(site_id: i64, names: &[String]) -> Response {
     let names = names.to_vec();
@@ -1664,18 +1694,70 @@ pub async fn status(site_id: i64, names: &[String]) -> Response {
             if !valid_name(&n) {
                 continue;
             }
-            let unit = unit_name(site_id, &n);
-            let (_, active) = systemctl(&["is-active", &unit]).unwrap_or((false, "unknown".into()));
-            let (_, enabled) =
-                systemctl(&["is-enabled", &unit]).unwrap_or((false, "disabled".into()));
-            let (_, pid) = systemctl(&["show", "-p", "MainPID", "--value", &unit])
-                .unwrap_or((false, "0".into()));
+            let (state, active, enabled, pid) = probe_unit(&unit_name(site_id, &n));
             list.push(json!({
                 "name": n,
-                "active": active == "active",
-                "state": active,
-                "enabled": enabled == "enabled",
-                "pid": pid.parse::<i64>().unwrap_or(0),
+                "active": active,
+                "state": state,
+                "enabled": enabled,
+                "pid": pid,
+            }));
+        }
+        Ok(Response::ok("ok", Some(json!({ "apps": list }))))
+    })
+    .await
+}
+
+/// 从 unit 文件里读两条展示用的线索：工作目录、监听端口。
+/// 遗留服务在数据库里没有记录，面板只能靠 unit 自身说明它是谁、跑在哪。
+fn unit_hint(path: &Path) -> (String, i64) {
+    let mut workdir = String::new();
+    let mut port = 0i64;
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return (workdir, port);
+    };
+    for line in raw.lines() {
+        let l = line.trim();
+        if let Some(v) = l.strip_prefix("WorkingDirectory=") {
+            workdir = v.trim_matches('"').to_string();
+        } else if let Some(v) = l.strip_prefix("Environment=") {
+            // 两种写法都要认：Environment="PORT=10000" / Environment=PORT=10000
+            for tok in v.split_whitespace() {
+                if let Some(p) = tok.trim_matches('"').strip_prefix("PORT=") {
+                    port = p.parse().unwrap_or(0);
+                }
+            }
+        }
+    }
+    (workdir, port)
+}
+
+/// 枚举**已安装**的应用 unit（只读 `/etc/systemd/system`，不查数据库）。
+///
+/// 面板的列表与删除都以 `site_apps` 为准，记录一旦丢失（误删、DB 回档、老版本迁移），
+/// unit 就再也扫不到——进程会一直跑着、开机自启，成为无人认领的遗留服务。这个动词把
+/// 真实安装态交出去，让面板能做差集，也让删站点时能兜底清干净。
+pub async fn installed() -> Response {
+    blocking(|| {
+        let dir = Path::new(UNIT_DIR);
+        let rd = std::fs::read_dir(dir).map_err(|e| format!("读取 {UNIT_DIR} 失败: {e}"))?;
+        let mut list = Vec::new();
+        for entry in rd.flatten() {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            let Some((site_id, name)) = parse_unit_file(&fname) else {
+                continue;
+            };
+            let (state, active, enabled, pid) = probe_unit(&fname);
+            let (workdir, port) = unit_hint(&dir.join(&fname));
+            list.push(json!({
+                "site_id": site_id,
+                "name": name,
+                "state": state,
+                "active": active,
+                "enabled": enabled,
+                "pid": pid,
+                "workdir": workdir,
+                "port": port,
             }));
         }
         Ok(Response::ok("ok", Some(json!({ "apps": list }))))
@@ -1739,6 +1821,52 @@ mod tests {
         let d = std::env::temp_dir().join(format!("zap-app-test-{name}"));
         let _ = std::fs::create_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn parse_unit_file_only_recognises_panel_units() {
+        assert_eq!(
+            parse_unit_file("zap-app-1-appphp.service"),
+            Some((1, "appphp"))
+        );
+        // 站点号是变长的：12 不能被当成 1（前缀带短横线才安全）
+        assert_eq!(parse_unit_file("zap-app-12-api.service"), Some((12, "api")));
+        // 应用名本身可以带短横线，只切第一刀
+        assert_eq!(
+            parse_unit_file("zap-app-1-my-app.service"),
+            Some((1, "my-app"))
+        );
+        // 不是面板装的 / 名字不合规则一律忽略，避免把系统 unit 当成遗留应用报给用户
+        assert_eq!(parse_unit_file("zap-app-x-api.service"), None);
+        assert_eq!(parse_unit_file("zap-app-0-api.service"), None);
+        assert_eq!(parse_unit_file("zap-app--api.service"), None);
+        assert_eq!(parse_unit_file("zap-app-1-api.timer"), None);
+        assert_eq!(parse_unit_file("zap-app-1-.service"), None);
+        assert_eq!(parse_unit_file("nginx.service"), None);
+        assert_eq!(parse_unit_file("zap-ssh-api.service"), None);
+    }
+
+    #[test]
+    fn unit_hint_reads_workdir_and_port() {
+        let d = tmp("unit-hint");
+        let f = d.join("zap-app-1-demo.service");
+        std::fs::write(
+            &f,
+            "[Service]\nUser=admin\nWorkingDirectory=/home/admin/www/w4u.cn/test\n\
+             Environment=\"PORT=10000\"\n",
+        )
+        .unwrap();
+        let (workdir, port) = unit_hint(&f);
+        assert_eq!(workdir, "/home/admin/www/w4u.cn/test");
+        assert_eq!(port, 10000);
+
+        // 不带引号的写法同样要认
+        let g = d.join("bare.service");
+        std::fs::write(&g, "[Service]\nEnvironment=PORT=8080\n").unwrap();
+        assert_eq!(unit_hint(&g), (String::new(), 8080));
+
+        // 字段缺失 / 文件不存在都不能炸
+        assert_eq!(unit_hint(&d.join("missing.service")), (String::new(), 0));
     }
 
     #[test]

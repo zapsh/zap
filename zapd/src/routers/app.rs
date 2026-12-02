@@ -1357,7 +1357,51 @@ pub async fn app_list_all(claims: ValidatedClaims) -> ZapJsonResult {
         }
     }
 
-    let apps: Vec<Value> = rows
+    // ── 遗留服务 ────────────────────────────────────────────────────────────────
+    // 列表与删除都以 site_apps 为准，所以「unit 还在、记录没了」（误删记录、DB 回档、
+    // 老版本迁移）的应用在面板里彻底隐身，进程却一直在跑、还开机自启。这里拿执行端的真实
+    // 安装态做差集，把它们补回列表并标记 orphan，用户才有机会点删除；zapexec 不可用则跳过。
+    let site_names: std::collections::HashMap<i64, String> = {
+        let rows = if jwt::is_admin(&claims) {
+            sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM site")
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default()
+        } else if jwt::is_reseller(&claims) {
+            sqlx::query_as::<_, (i64, String)>(
+                "SELECT id, name FROM site \
+                 WHERE user_id = ? OR user_id IN (SELECT id FROM user WHERE owner_id = ?)",
+            )
+            .bind(claims.id as i64)
+            .bind(claims.id as i64)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default()
+        } else {
+            sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM site WHERE user_id = ?")
+                .bind(claims.id as i64)
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default()
+        };
+        rows.into_iter().collect()
+    };
+    let known: std::collections::HashSet<(i64, String)> =
+        rows.iter().map(|r| (r.site_id, r.name.clone())).collect();
+    let installed: Vec<Value> = match crate::zapexec::call(Request::AppInstalled).await {
+        // 执行端不可用 / 报错：列表照常返回，只是这一趟看不见遗留服务
+        Ok(resp) if resp.code == 0 => resp
+            .data
+            .as_ref()
+            .and_then(|d| d.get("apps"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let orphans = orphan_rows(&installed, &known, &site_names, jwt::is_admin(&claims));
+
+    let mut apps: Vec<Value> = rows
         .into_iter()
         .map(
             |AppListRow {
@@ -1411,6 +1455,7 @@ pub async fn app_list_all(claims: ValidatedClaims) -> ZapJsonResult {
                     "site_id": site_id,
                     "site_name": site_name,
                     "name": name,
+                    "orphan": false,
                     "mount_path": mount_path,
                     "mount_mode": mount_mode,
                     "app_type": app_type,
@@ -1443,6 +1488,7 @@ pub async fn app_list_all(claims: ValidatedClaims) -> ZapJsonResult {
             },
         )
         .collect();
+    apps.extend(orphans);
     Ok(Json(json!({ "code": 0, "message": "", "data": apps })))
 }
 
@@ -1512,7 +1558,14 @@ pub async fn app_remove(
     Extension(client_addr): Extension<SocketAddr>,
     Json(payload): Json<AppRemovePayload>,
 ) -> ZapJsonResult {
-    site::site_in_scope(&claims, payload.site_id).await?;
+    // 遗留服务兜底：站点记录本身已被删时 site_in_scope 直接报「站点不存在」，于是列表里
+    // 标出来的孤儿永远删不掉，只能登机器 systemctl。这里只对管理员放行——他能干的本来还包括
+    // 直接改 unit 文件；普通用户依旧受站点归属约束，拿不到别人的 site_id。
+    if let Err(e) = site::site_in_scope(&claims, payload.site_id).await
+        && !jwt::is_admin(&claims)
+    {
+        return Err(e);
+    }
     require_caps(&claims).await?;
     let resp = crate::zapexec::call(Request::AppRemove {
         site_id: payload.site_id,
@@ -2028,6 +2081,73 @@ pub(crate) async fn resume_user_apps(user_id: i64) {
     }
 }
 
+/// 从执行端上报的已安装 unit 中挑出**数据库没有记录**的遗留服务，转成列表行。
+///
+/// - `known`：来自 `site_apps` 的 `(site_id, name)`，命中的是正常应用，跳过；
+/// - `site_names`：当前用户**可见**的站点。非管理员只透出自己名下的遗留服务，免得把
+///   别人的应用泄露到列表里；
+/// - 站点记录本身已删（`site_names` 查不到）的只有管理员能看见，站点名给个占位说明。
+///
+/// 遗留行没有数据库主键，`id` 固定 0、`app_type` 留空，工作目录与端口取自 unit 文件本身
+/// ——这是用户判断「这个进程是不是我不要的」的唯一线索。
+fn orphan_rows(
+    installed: &[Value],
+    known: &std::collections::HashSet<(i64, String)>,
+    site_names: &std::collections::HashMap<i64, String>,
+    admin: bool,
+) -> Vec<Value> {
+    let mut out = Vec::new();
+    for a in installed {
+        let sid = a.get("site_id").and_then(|v| v.as_i64()).unwrap_or(0);
+        let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        if sid <= 0 || name.is_empty() || known.contains(&(sid, name.to_string())) {
+            continue;
+        }
+        let site_name = match site_names.get(&sid) {
+            Some(n) => n.clone(),
+            None if admin => format!("site {sid}（站点已删除）"),
+            None => continue,
+        };
+        out.push(json!({
+            "id": 0,
+            "site_id": sid,
+            "site_name": site_name,
+            "name": name,
+            // 前端据此收起「重新部署 / 编辑」（都要回查数据库记录），只留启停、日志、清理
+            "orphan": true,
+            "app_type": "",
+            "runtime_version": "",
+            "build_cmd": "",
+            "workdir": a.get("workdir").and_then(|v| v.as_str()).unwrap_or(""),
+            "entry": "",
+            "command": "",
+            "port": a.get("port").and_then(|v| v.as_i64()).unwrap_or(0),
+            "env": "",
+            "autostart": false,
+            "running": false,
+            "install_deps": false,
+            "deps_cmd": "",
+            "deploy_status": "",
+            "task_id": "",
+            "git_commit": "",
+            "output_dir": "",
+            "mount_path": "",
+            "mount_mode": "",
+            "repo_url": "",
+            "branch": "",
+            "git_ref": "",
+            "git_subdir": "",
+            "git_depth": 0,
+            "build_output": "",
+            "state": a.get("state").and_then(|v| v.as_str()).unwrap_or("unknown"),
+            "active": a.get("active").and_then(|v| v.as_bool()).unwrap_or(false),
+            "enabled": a.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+            "pid": a.get("pid").and_then(|v| v.as_i64()).unwrap_or(0),
+        }));
+    }
+    out
+}
+
 #[cfg(test)]
 mod name_tests {
     use super::*;
@@ -2073,5 +2193,76 @@ mod name_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod orphan_tests {
+    use super::*;
+    use std::collections::{HashMap, HashSet};
+
+    fn unit(site_id: i64, name: &str) -> Value {
+        json!({
+            "site_id": site_id,
+            "name": name,
+            "state": "active",
+            "active": true,
+            "enabled": true,
+            "pid": 955,
+            "workdir": "/home/admin/www/w4u.cn/test",
+            "port": 10000,
+        })
+    }
+
+    fn sites(pairs: &[(i64, &str)]) -> HashMap<i64, String> {
+        pairs.iter().map(|(i, n)| (*i, n.to_string())).collect()
+    }
+
+    #[test]
+    fn only_unregistered_units_are_reported() {
+        let installed = vec![unit(1, "appphp"), unit(1, "blog")];
+        let known: HashSet<(i64, String)> = [(1, "blog")]
+            .into_iter()
+            .map(|(i, n)| (i, n.to_string()))
+            .collect();
+        let rows = orphan_rows(&installed, &known, &sites(&[(1, "w4u.cn")]), false);
+        // blog 在 site_apps 里 → 正常应用；appphp 只有 unit → 遗留
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["name"], "appphp");
+        assert_eq!(rows[0]["orphan"], true);
+        assert_eq!(rows[0]["site_name"], "w4u.cn");
+        // 状态与工作目录取自 unit 自身，前端要据此展示并给出清理入口
+        assert_eq!(rows[0]["active"], true);
+        assert_eq!(rows[0]["pid"], 955);
+        assert_eq!(rows[0]["port"], 10000);
+        assert_eq!(rows[0]["id"], 0);
+        assert_eq!(rows[0]["app_type"], "");
+    }
+
+    #[test]
+    fn non_admin_cannot_see_other_sites_orphans() {
+        let installed = vec![unit(1, "mine"), unit(2, "theirs")];
+        let known = HashSet::new();
+        // 非管理员只看得见自己名下（站点 1）的遗留服务
+        let rows = orphan_rows(&installed, &known, &sites(&[(1, "w4u.cn")]), false);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "mine");
+        // 管理员能看见站点 2，但它已不在 site 表里 → 标注站点已删除
+        let rows = orphan_rows(&installed, &known, &sites(&[(1, "w4u.cn")]), true);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[1]["site_name"], "site 2（站点已删除）");
+    }
+
+    #[test]
+    fn ignores_stray_files_and_missing_fields() {
+        let installed = vec![
+            json!({"site_id": 0, "name": "x"}),
+            json!({"site_id": -1, "name": "x"}),
+            json!({"site_id": 1, "name": ""}),
+            json!({"name": "no-site-id"}),
+            json!({}),
+        ];
+        let rows = orphan_rows(&installed, &HashSet::new(), &sites(&[(1, "w4u.cn")]), true);
+        assert!(rows.is_empty(), "{rows:?}");
     }
 }

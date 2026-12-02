@@ -1621,6 +1621,10 @@ pub enum Request {
     /// 批量查询应用实时状态（active / enabled / pid）
     #[serde(rename = "app.status")]
     AppStatus { site_id: i64, names: Vec<String> },
+    /// 枚举执行端**已安装**的 `zap-app-*.service`（不查数据库）：面板用它比对 `site_apps`，
+    /// 把「记录没了但服务还在跑」的遗留 unit 揪出来，也用于删站点时的兜底清理
+    #[serde(rename = "app.installed")]
+    AppInstalled,
     /// 删除应用：停服务 -> disable -> 删 unit -> daemon-reload
     #[serde(rename = "app.remove")]
     AppRemove { site_id: i64, name: String },

@@ -472,7 +472,7 @@
           { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },
         { "method": "GET", "path": "/site/app/runtimes", "summary": "可用的运行时版本列表（python / nodejs / go 等及其可选项）", "summary_en": "Available runtime versions (python / nodejs / go and their choices)" },
-        { "method": "GET", "path": "/site/app/list_all", "summary": "全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir），用于两级下拉", "summary_en": "Every site with its applications (site_id / site_name / name / app_type / workdir), for the two-level dropdown" },
+        { "method": "GET", "path": "/site/app/list_all", "summary": "全部站点 + 应用清单（含 site_id / site_name / name / app_type / workdir / orphan），用于两级下拉；orphan=true 是服务器上仍装着 systemd unit、数据库里却已无记录的遗留服务", "summary_en": "Every site with its applications (site_id / site_name / name / app_type / workdir / orphan), for the two-level dropdown; orphan=true marks a leftover systemd unit the database no longer has a record for" },
         { "method": "GET", "path": "/site/app/list", "summary": "某个站点的应用列表", "summary_en": "List the applications of one site", "params": [
           { "name": "site_id", "type": "int", "required": true, "desc": "站点 ID", "desc_en": "Site ID" }
         ] },

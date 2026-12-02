@@ -219,6 +219,8 @@ export function getAppRuntimes() {
 
 /** 跨站点应用列表（应用管理面板） */
 export interface AllAppItem {
+  /** 遗留服务：执行端还装着 unit，数据库里却没有记录（误删记录 / DB 回档 / 老版本残留） */
+  orphan?: boolean
   /** 站点上的挂载点（location 前缀），未挂载时为空 */
   mount_path?: string
   /** 挂载点匹配方式：空 = 前缀，exact = `= /api`，prefer = `^~ /api` */

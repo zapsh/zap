@@ -5686,6 +5686,12 @@ export default {
     appDown: '已掉线',
     appStateStatic: '静态文件',
     appRemoveConfirm: '删除应用「{name}」？会停掉进程并移除 systemd unit（项目文件保留）',
+    appOrphanTag: '未登记',
+    appOrphanTip:
+      '服务器上还装着这个应用的 systemd 服务，但面板数据库里已经没有它的记录（多为误删记录或数据库回档所致）。启停、日志照常可用，「清理」会停掉进程并移除 unit。',
+    appOrphanClean: '清理',
+    appRemoveOrphanConfirm:
+      '清理遗留服务「{name}」？面板里没有它的记录，操作会停掉进程并移除 systemd unit（项目文件保留）',
     appActionDone: '操作已提交',
     appActionFailed: '操作失败',
     appOnlySite: '只看站点',

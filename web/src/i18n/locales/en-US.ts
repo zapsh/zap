@@ -5854,6 +5854,12 @@ const enUS: Messages = {
     appStateStatic: 'Static files',
     appRemoveConfirm:
       'Delete app "{name}"? The process is stopped and its unit removed (project files stay)',
+    appOrphanTag: 'Unregistered',
+    appOrphanTip:
+      'The systemd unit for this app is still installed on the server, but the panel database no longer has a record for it (usually a deleted record or a restored backup). Start/stop and logs still work; Clean stops the process and removes the unit.',
+    appOrphanClean: 'Clean',
+    appRemoveOrphanConfirm:
+      'Clean up leftover service "{name}"? The panel has no record of it; this stops the process and removes its systemd unit (project files stay)',
     appActionDone: 'Action submitted',
     appActionFailed: 'Action failed',
     appOnlySite: 'Site only',
