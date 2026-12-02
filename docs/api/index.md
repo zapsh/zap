@@ -4,7 +4,7 @@ title: API 总览
 
 # Zap 管理后台 API 文档
 
-> 共 181 个接口，基址 `/api`。左侧目录按功能分组。
+> 共 187 个接口，基址 `/api`。左侧目录按功能分组。
 
 ## 认证
 
@@ -39,7 +39,7 @@ title: API 总览
 | [系统状态与审计](/api/audit) | 6 |
 | [集群管理](/api/cluster) | 19 |
 | [文件管理](/api/file) | 10 |
-| [应用商店 AppStore](/api/appstore) | 16 |
+| [应用商店 AppStore](/api/appstore) | 22 |
 | [插件 Plugin](/api/plugin) | 8 |
 | [站点管理](/api/site) | 20 |
 | [域名站点应用管理](/api/site-app) | 9 |
