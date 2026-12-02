@@ -122,6 +122,10 @@ folders:
   path, so re-sync or redeploy after a rename.
 - **Breadcrumbs**: the current path is split into clickable levels, so jumping across layers no longer means
   clicking "up" repeatedly.
+- **Non-empty warning**: with Git enabled, choosing a folder that already contains files warns right in the
+  chooser, and the deploy log names what is already there instead of only quoting Git's raw
+  "destination path '.' already exists" — a site root usually holds an `index.html`, so reusing it as a Git
+  working directory can never work.
 - **Choosing for a customer**: when an admin or reseller deploys for someone else, the chooser browses the
   **site owner's** home directory, and folders it creates are owned by that user — a folder created under the
   admin's own account would not be writable by the customer's process.

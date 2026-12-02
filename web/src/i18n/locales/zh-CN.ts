@@ -1296,6 +1296,7 @@ export default {
     nameAbsolute: '只填目录名，不要填绝对路径',
     nameInvalid: '目录名不能包含 .. 或空层级',
     nameTooLong: '目录名过长',
+    notEmptyWarn: '该目录非空，Git 无法克隆进来；请进入或新建一个空目录（已有 .git 的目录除外）',
   },
 
   /** 服务器文件选择窗口（Compose 导入 / 云存储「从服务器选择」这类场景） */
@@ -5617,6 +5618,7 @@ export default {
     appWorkdir: '工作目录',
     appWorkdirPh: '选择已有站点后自动填入站点根目录',
     appWorkdirTip: '部署到已有站点时会自动填入该站点根目录；也可点右侧按钮从服务器选择其它目录',
+    appWorkdirGitTip: '开启 Git 后仓库会克隆进这个目录，目录必须是空的；用现成目录请关掉 Git 开关',
     appEntry: '入口',
     appCommand: '启动命令',
     appCommandTip: '留空按类型自动推导；填写后完全覆盖',

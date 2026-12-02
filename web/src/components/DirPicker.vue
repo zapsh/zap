@@ -87,6 +87,16 @@
       </el-button>
     </div>
 
+    <!-- Git 克隆要求目录为空：站点根目录通常已经有 index.html，提前一句胜过部署失败后再猜 -->
+    <el-alert
+      v-if="requireEmpty && occupied"
+      :title="t('dirPicker.notEmptyWarn')"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="dp-alert"
+    />
+
     <div v-loading="loading" class="dp-body">
       <template v-if="dirs.length">
         <div v-for="d in dirs" :key="d.path" class="dp-item" @click="fetch(d.path)">
@@ -165,6 +175,11 @@ const props = withDefaults(
      * 站点归属用户 id：管理员 / 经销商替客户挑目录时传，浏览与新建 / 重命名都落在
      * 他的家目录里（后端 `scoped_owner` 把关）；留空即当前登录账号自己的目录。
      */
+    /**
+     * 选中的目录必须是空目录（Git 克隆的要求）：非空时给出提示。
+     * 目录里已有 `.git` 视为已克隆过，部署走 fetch + reset，不算非空。
+     */
+    requireEmpty?: boolean
     ownerId?: number | null
   }>(),
   {
@@ -172,6 +187,7 @@ const props = withDefaults(
     startPath: '',
     confirmText: '',
     confirmLoading: false,
+    requireEmpty: false,
     ownerId: null,
   },
 )
@@ -213,6 +229,8 @@ const error = ref('')
 const busy = ref(false)
 /** 读取失败且原因是「目录不存在」时记下这个路径，用于就地创建 */
 const missingTarget = ref('')
+/** 当前目录里已经有别的东西（Git 克隆会失败），由 `fetch` 按实际条目算出来 */
+const occupied = ref(false)
 
 const canGoUp = computed(() => {
   const up = parentPath.value
@@ -252,13 +270,18 @@ async function fetch(target: string) {
     path.value = data?.current_path || target
     pathInput.value = path.value
     parentPath.value = data?.parent_path || ''
-    dirs.value = (data?.entries || []).filter((e) => e.is_dir)
+    const all = data?.entries || []
+    dirs.value = all.filter((e) => e.is_dir)
+    // 已有 `.git` 说明这里克隆过，部署走 fetch + reset，不要求空目录；
+    // 其余任何条目（含隐藏文件）都会让 `git clone` 直接失败
+    occupied.value = all.length > 0 && !all.some((e) => e.name === '.git')
   } catch (e: any) {
     const msg = e?.message || t('dirPicker.loadFailed')
     error.value = msg
     // 后端把「路径不存在」原样透传（zapexec: 路径不存在: ...）；越权 / 不是目录不给创建入口
     if (/不存在|no such file|does not exist/i.test(msg)) missingTarget.value = target
     dirs.value = []
+    occupied.value = false
   } finally {
     loading.value = false
   }
@@ -387,6 +410,7 @@ watch(
     dirs.value = []
     error.value = ''
     missingTarget.value = ''
+    occupied.value = false
     fetch(props.startPath.trim())
   },
 )

@@ -1303,6 +1303,8 @@ const enUS: Messages = {
     nameAbsolute: 'Enter a folder name, not an absolute path',
     nameInvalid: 'Folder name cannot contain .. or empty segments',
     nameTooLong: 'Folder name is too long',
+    notEmptyWarn:
+      'This folder is not empty, so Git cannot clone here — pick or create an empty folder',
   },
 
   /** Server file picker (Compose import, cloud "pick from server", …) */
@@ -5782,6 +5784,8 @@ const enUS: Messages = {
     appWorkdirPh: 'auto-filled with the site root once an existing site is picked',
     appWorkdirTip:
       'Deploying under an existing site auto-fills its root; or pick another directory with the button',
+    appWorkdirGitTip:
+      'Git clones into this directory itself, so it must be empty; turn Git off to reuse one',
     appEntry: 'Entry',
     appCommand: 'Start command',
     appCommandTip: 'Auto-detected from the type when empty',

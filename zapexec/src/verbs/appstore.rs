@@ -3089,10 +3089,22 @@ mod tests {
         c.spawn().unwrap()
     }
 
+    /// 临时输出文件名：线程号在 libtest 里会被回收复用，单靠它做键，同一台机器上
+    /// 并发跑两份测试二进制（本地重跑 / CI 矩阵）就会互相删掉对方的文件，
+    /// 表现为 `read_to_string` 报 NotFound。补上进程号才真正互不干扰。
+    fn isolated_out(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "zap-{}-{}-{:?}",
+            name,
+            std::process::id(),
+            std::thread::current().id()
+        ))
+    }
+
     #[test]
     fn inherited_fds_are_not_visible_to_script() {
         // 测试进程本身握着一堆 fd（cargo test 会开不少），脚本不该看见任何一个
-        let out = std::env::temp_dir().join(format!("zap-fd-{:?}", std::thread::current().id()));
+        let out = isolated_out("fd");
         let mut child = spawn_isolated("ls /proc/self/fd", &out);
         child.wait().unwrap();
         let listed = std::fs::read_to_string(&out).unwrap();
@@ -3108,7 +3120,7 @@ mod tests {
 
     #[test]
     fn wait_timeout_kills_the_process_group() {
-        let out = std::env::temp_dir().join(format!("zap-to-{:?}", std::thread::current().id()));
+        let out = isolated_out("to");
         let mut child = spawn_isolated("sleep 30", &out);
         let mut log = std::fs::OpenOptions::new()
             .append(true)

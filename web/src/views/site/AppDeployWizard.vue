@@ -97,6 +97,8 @@
           <el-button :icon="Folder" @click="dirVisible = true">{{ t('site.appPickDir') }}</el-button>
         </div>
         <div class="wz-tip">{{ t('site.appWorkdirTip') }}</div>
+        <!-- 站点根目录一般已经有文件，直接当 Git 工作目录必然失败，先把话说在前面 -->
+        <div v-if="form.use_git" class="wz-tip">{{ t('site.appWorkdirGitTip') }}</div>
       </el-form-item>
       <el-form-item :label="t('site.appUseGit')">
         <el-switch v-model="form.use_git" />
@@ -261,6 +263,7 @@
     :title="t('site.appPickDir')"
     :start-path="dirStartPath"
     :owner-id="dirOwnerId"
+    :require-empty="form.use_git"
     @confirm="onDirPick"
   />
 </template>

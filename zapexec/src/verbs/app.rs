@@ -271,7 +271,9 @@ fn env_pairs(env: &str) -> Vec<(String, String)> {
             let (k, v) = t.split_once('=')?;
             let k = k.trim();
             let valid = !k.is_empty()
-                && k.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && k.chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
                 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
             if !valid || matches!(k, "HOME" | "PATH" | "ZAP_RUN_USER" | "ZAP_RUN_CMD") {
                 return None;
@@ -1185,6 +1187,34 @@ struct GitCloneArgs<'a> {
     pid_path: &'a str,
 }
 
+/// 目标目录能不能直接 `git clone` 进去：非空又不是仓库时，返回一句可操作的说明。
+///
+/// 存在的意义就是把 git 那句
+/// `fatal: destination path '.' already exists and is not an empty directory`（退出码 128）
+/// 翻译成人话——它只说「目录不是空的」，看不出根因是**工作目录选错了**（站点根目录里
+/// 通常已经有 `index.html` 之类）。读不到目录（不存在 / 没权限）时返回 `None`，
+/// 不抢先下定论，交给 git 自己报错。
+fn clone_blocker(dest: &Path) -> Option<String> {
+    let rd = std::fs::read_dir(dest).ok()?;
+    let mut count = 0usize;
+    let mut sample: Vec<String> = Vec::new();
+    for e in rd.flatten() {
+        count += 1;
+        if sample.len() < 3 {
+            sample.push(e.file_name().to_string_lossy().into_owned());
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    Some(format!(
+        "工作目录 {} 不是空目录（已有 {count} 项，如 {}），也不是 git 仓库，git 无法克隆到这里。\
+         请改用一个空目录（可在目录选择窗口里现建一个），或把代码来源换成「站点已有目录」。",
+        dest.display(),
+        sample.join("、")
+    ))
+}
+
 fn git_clone(a: GitCloneArgs) -> Result<(PathBuf, String), String> {
     let GitCloneArgs {
         log,
@@ -1225,6 +1255,11 @@ fn git_clone(a: GitCloneArgs) -> Result<(PathBuf, String), String> {
             "",
         )?
     } else {
+        if let Some(blocker) = clone_blocker(dest) {
+            // 写进部署日志再退回：任务失败时日志是用户第一眼看到的地方
+            log_line(log, &blocker);
+            return Err(blocker);
+        }
         let mut cmd = String::from("git clone --progress");
         if git_depth > 0 {
             cmd.push_str(&format!(" --depth {git_depth}"));
@@ -1704,6 +1739,38 @@ mod tests {
         let d = std::env::temp_dir().join(format!("zap-app-test-{name}"));
         let _ = std::fs::create_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn clone_blocker_explains_a_non_empty_directory() {
+        // 站点根目录一般已经有 index.html 之类：直接 clone 只会被 git 用一句
+        // "destination path '.' already exists"（128）挡回来。要挡在 git 前面，
+        // 并且把「换空目录 / 改用站点已有目录」说清楚。
+        let dir = tmp("clone-blocker-nonempty");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), "<h1>hi</h1>").unwrap();
+        std::fs::create_dir(dir.join("assets")).unwrap();
+
+        let msg = clone_blocker(&dir).expect("非空目录应给出提示");
+        assert!(msg.contains("不是空目录"), "{msg}");
+        assert!(msg.contains("已有 2 项"), "{msg}");
+        assert!(msg.contains("index.html"), "{msg}");
+        assert!(msg.contains("站点已有目录"), "{msg}");
+
+        // 空目录不拦（首次部署到新建的子目录正是这种）
+        let empty = tmp("clone-blocker-empty");
+        let _ = std::fs::remove_dir_all(&empty);
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(clone_blocker(&empty).is_none());
+
+        // 读不到的目录不抢先下定论，交给 git 自己报错
+        let missing =
+            std::env::temp_dir().join(format!("zap-clone-blocker-missing-{}", std::process::id()));
+        assert!(clone_blocker(&missing).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&empty);
     }
 
     #[test]
