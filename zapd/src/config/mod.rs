@@ -149,11 +149,20 @@ pub fn config_path() -> PathBuf {
     {
         return PathBuf::from(p);
     }
-    let prod = PathBuf::from("/etc/zap/zap.yaml");
-    if prod.exists() {
-        return prod;
+    #[cfg(test)]
+    {
+        return std::env::temp_dir()
+            .join(format!("zapd-test-{}", std::process::id()))
+            .join("zap.yaml");
     }
-    PathBuf::from("conf/zap.yaml")
+    #[cfg(not(test))]
+    {
+        let prod = PathBuf::from("/etc/zap/zap.yaml");
+        if prod.exists() {
+            return prod;
+        }
+        PathBuf::from("conf/zap.yaml")
+    }
 }
 
 /// Generate a random hex string of given byte length
@@ -319,4 +328,34 @@ pub fn init_config() -> Result<(), String> {
     GLOBAL_ZAP_CONFIG
         .set(RwLock::new(conf))
         .map_err(|_| "Configuration re-initialization".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_path_stays_out_of_the_source_tree() {
+        let path = config_path();
+        assert!(
+            path.starts_with(std::env::temp_dir()),
+            "配置路径没有隔离到临时目录: {}",
+            path.display()
+        );
+        assert_ne!(path, PathBuf::from("conf/zap.yaml"));
+        assert_ne!(path, PathBuf::from("/etc/zap/zap.yaml"));
+    }
+
+    #[test]
+    fn save_config_roundtrip() {
+        let mut cnf = new();
+        cnf.server.port = 31234;
+        cnf.jwt.jwt_secure = "unit-test-secret".to_string();
+        save_config(&cnf).expect("save_config failed");
+        let raw = fs::read_to_string(config_path()).expect("配置文件未写入");
+        assert!(raw.contains("port: 31234"), "{raw}");
+        assert!(raw.contains("unit-test-secret"));
+        // 复原成「配置文件不存在」的初始状态，避免影响同进程内其它测试的首次加载
+        let _ = fs::remove_file(config_path());
+    }
 }
