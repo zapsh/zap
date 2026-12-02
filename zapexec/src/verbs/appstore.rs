@@ -1809,9 +1809,10 @@ fn install_store_tree(archive: &Path, expect: Option<&str>) -> Result<(String, u
         let pkgs = validate_store_tree(&raw)?;
         let digest = zap_proto::catalog::store_digest(&raw)?;
         if let Some(expect) = expect
-            && digest != expect {
-                return Err(format!("内容摘要不符: 期望 {expect} 实际 {digest}"));
-            }
+            && digest != expect
+        {
+            return Err(format!("内容摘要不符: 期望 {expect} 实际 {digest}"));
+        }
         normalize_tree(&raw)?;
         swap_official(&raw)?;
         Ok((digest, pkgs))
@@ -1975,9 +1976,10 @@ pub async fn store_check(run_id: String) -> Response {
 /// 同步商店源（后台执行）。
 pub async fn store_sync(force_ref: Option<String>, run_id: String) -> Response {
     if let Some(r) = &force_ref
-        && !valid_ref(r) {
-            return Response::err(-1, format!("ref 非法: {r}"));
-        }
+        && !valid_ref(r)
+    {
+        return Response::err(-1, format!("ref 非法: {r}"));
+    }
     let title = match &force_ref {
         Some(r) => format!("同步商店源: {r}"),
         None => "同步商店源".into(),
