@@ -6094,7 +6094,7 @@ dependencies = [
 
 [[package]]
 name = "zap-crypto"
-version = "1.7.10"
+version = "1.7.11"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
@@ -6104,7 +6104,7 @@ dependencies = [
 
 [[package]]
 name = "zap-platform"
-version = "1.7.10"
+version = "1.7.11"
 dependencies = [
  "libc",
  "thiserror 2.0.21",
@@ -6112,7 +6112,7 @@ dependencies = [
 
 [[package]]
 name = "zap-proto"
-version = "1.7.10"
+version = "1.7.11"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -6127,7 +6127,7 @@ dependencies = [
 
 [[package]]
 name = "zapctl"
-version = "1.7.10"
+version = "1.7.11"
 dependencies = [
  "bcrypt",
  "chrono",
@@ -6150,7 +6150,7 @@ dependencies = [
 
 [[package]]
 name = "zapd"
-version = "1.7.10"
+version = "1.7.11"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6222,7 +6222,7 @@ dependencies = [
 
 [[package]]
 name = "zapexec"
-version = "1.7.10"
+version = "1.7.11"
 dependencies = [
  "base64 0.22.1",
  "bollard",
@@ -6251,7 +6251,7 @@ dependencies = [
 
 [[package]]
 name = "zapupgrade"
-version = "1.7.10"
+version = "1.7.11"
 dependencies = [
  "clap",
  "flate2",
