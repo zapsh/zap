@@ -15,6 +15,7 @@ data/appstore/tmp/*
 data/appstore/runs/*
 data/appstore/cache/*
 data/appstore/custom/*
+data/appstore/official/*
 data/appstore/store.yaml
 data/appstore/store.lock
 data/store-upload/
