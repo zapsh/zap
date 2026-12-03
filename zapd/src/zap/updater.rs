@@ -154,10 +154,7 @@ fn append_log_line(path: &Path, line: &str) {
         .append(true)
         .open(path)
     {
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let _ = writeln!(f, "[{ts}] {line}");
     }
 }
@@ -174,8 +171,11 @@ fn http_get_bytes_progress(url: &str, log: Option<&Path>) -> Result<Vec<u8>, Zap
         .and_then(|v| v.parse::<u64>().ok());
     if let Some(p) = log {
         match total {
-            Some(t) => append_log_line(p, &format!("开始下载（约 {} MB）", t / 1024 / 1024 + 1)),
-            None => append_log_line(p, "开始下载 …"),
+            Some(t) => append_log_line(
+                p,
+                &format!("Download started (~{} MB)", t / 1024 / 1024 + 1),
+            ),
+            None => append_log_line(p, "Download started …"),
         }
     }
     let mut reader = resp.into_reader();
@@ -194,13 +194,13 @@ fn http_get_bytes_progress(url: &str, log: Option<&Path>) -> Result<Vec<u8>, Zap
             && buf.len() as u64 - last_report >= 8 * 1024 * 1024
         {
             last_report = buf.len() as u64;
-            append_log_line(p, &format!("已下载 {} MB …", buf.len() / 1024 / 1024));
+            append_log_line(p, &format!("Downloaded {} MB …", buf.len() / 1024 / 1024));
         }
     }
     if let Some(p) = log {
         append_log_line(
             p,
-            &format!("下载完成，共 {} MB", buf.len() / 1024 / 1024 + 1),
+            &format!("Download complete, {} MB total", buf.len() / 1024 / 1024 + 1),
         );
     }
     Ok(buf)
@@ -553,14 +553,14 @@ async fn run_update_background(p: PreparedUpdate) {
     append_log_line(
         Path::new(&p.log_path),
         &format!(
-            "检测到新版本 v{}，开始下载升级包（弱网下可能需要几分钟）…",
+            "New version v{} detected, downloading upgrade package (may take a few minutes on slow networks) …",
             p.latest
         ),
     );
     let stage = match download_and_stage(&p.channel, &p.latest, &p.run_id).await {
         Ok(s) => s,
         Err(e) => {
-            append_log_line(Path::new(&p.log_path), &format!("下载或解包失败: {e}"));
+            append_log_line(Path::new(&p.log_path), &format!("Download or unpack failed: {e}"));
             ast::finish_run(&p.run_id, "failed", -1).await;
             record_check(&p.latest, true, &e.to_string());
             UPGRADING.store(false, Ordering::SeqCst);
@@ -569,7 +569,7 @@ async fn run_update_background(p: PreparedUpdate) {
     };
     append_log_line(
         Path::new(&p.log_path),
-        "升级包就绪，拉起升级器执行安装（完成后会自动重启面板）…",
+        "Upgrade package ready, launching the upgrader to install (the panel restarts automatically when done) …",
     );
     let resp = match zapexec::call(Request::UpgradeRun {
         run_id: p.run_id.clone(),
@@ -580,7 +580,10 @@ async fn run_update_background(p: PreparedUpdate) {
     {
         Ok(r) => r,
         Err(e) => {
-            append_log_line(Path::new(&p.log_path), &format!("拉起升级器失败: {e}"));
+            append_log_line(
+                Path::new(&p.log_path),
+                &format!("Failed to launch the upgrader: {e}"),
+            );
             ast::finish_run(&p.run_id, "failed", -1).await;
             record_check(&p.latest, true, &e.to_string());
             UPGRADING.store(false, Ordering::SeqCst);
@@ -588,7 +591,7 @@ async fn run_update_background(p: PreparedUpdate) {
         }
     };
     if resp.code != 0 {
-        let msg = format!("启动升级器失败: {}", resp.message);
+        let msg = format!("Failed to start the upgrader: {}", resp.message);
         append_log_line(Path::new(&p.log_path), &msg);
         ast::finish_run(&p.run_id, "failed", resp.code as i64).await;
         record_check(&p.latest, true, &msg);

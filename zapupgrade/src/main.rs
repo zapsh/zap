@@ -133,15 +133,19 @@ struct RunCtx {
 }
 
 fn log_line(log_path: &str, s: &str) {
+    let line = format!(
+        "[{}] {s}",
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+    );
     if ECHO.load(Ordering::SeqCst) {
-        println!("{s}");
+        println!("{line}");
     }
     if let Ok(mut f) = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_path)
     {
-        let _ = writeln!(f, "{s}");
+        let _ = writeln!(f, "{line}");
     }
 }
 
@@ -221,7 +225,7 @@ fn main() {
             }
             // 参数解析失败也必须落到升级日志并写入结束标记：
             // 否则面板只能看到空日志，且运行记录一直停留在「运行中」。
-            let msg = format!("升级器参数解析失败: {e}");
+            let msg = format!("Upgrader argument parsing failed: {e}");
             if let Some(log) = log_from_argv() {
                 log_line(&log, &msg);
                 log_line(&log, &format!("{DONE_MARKER} 1"));
@@ -239,7 +243,7 @@ fn main() {
 
     let code = match (&cli.stage, &cli.command) {
         (Some(stage), _) => {
-            log_line(&log, "==== ZAP 系统升级开始 ====");
+            log_line(&log, "==== ZAP system upgrade started ====");
             let code = run_upgrade(&RunCtx {
                 stage: stage.clone(),
                 dir: cli.dir.clone(),
@@ -275,7 +279,7 @@ fn main() {
         (None, Some(Command::Rollback { list, to })) => cmd_rollback(*list, to, &dir, &log),
         (None, None) => {
             eprintln!(
-                "缺少参数：内部模式需 --stage，命令行模式需 upgrade / rollback 子命令（--help）"
+                "Missing arguments: internal mode needs --stage; CLI mode needs the upgrade / rollback subcommand (--help)"
             );
             1
         }
@@ -309,7 +313,7 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
         .unwrap_or_default()
         .trim()
         .to_string();
-    log_line(&ctx.log, &format!("目标版本: {version}"));
+    log_line(&ctx.log, &format!("Target version: {version}"));
 
     // 2) 待更新二进制 = stage 中存在的清单项
     let mut targets: Vec<&str> = Vec::new();
@@ -319,10 +323,10 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
         }
     }
     if targets.is_empty() {
-        log_line(&ctx.log, "升级包内没有可更新的二进制，中止");
+        log_line(&ctx.log, "No updatable binaries in the package, aborting");
         return 1;
     }
-    log_line(&ctx.log, &format!("待更新二进制: {}", targets.join(", ")));
+    log_line(&ctx.log, &format!("Binaries to update: {}", targets.join(", ")));
 
     // 3) 备份当前二进制到 data/upgrade/backup/{ts}-{version}/
     let ts = SystemTime::now()
@@ -333,7 +337,7 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
         .join("data/upgrade/backup")
         .join(format!("{ts}-{version}"));
     if ensure_dir(&backup_dir, &dir).is_err() {
-        log_line(&ctx.log, "创建备份目录失败");
+        log_line(&ctx.log, "Failed to create the backup directory");
         return 1;
     }
     let mut backed_up: Vec<&str> = Vec::new();
@@ -343,10 +347,10 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
             match fs::copy(&cur, backup_dir.join(b)) {
                 Ok(_) => {
                     backed_up.push(b);
-                    log_line(&ctx.log, &format!("已备份 {b}"));
+                    log_line(&ctx.log, &format!("Backed up {b}"));
                 }
                 Err(e) => {
-                    log_line(&ctx.log, &format!("备份 {b} 失败: {e}，中止"));
+                    log_line(&ctx.log, &format!("Backup of {b} failed: {e}, aborting"));
                     return 1;
                 }
             }
@@ -363,16 +367,16 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
         let dst = dir.join(b);
         if let Err(e) = fs::copy(stage.join(b), &tmp) {
             let _ = fs::remove_file(&tmp);
-            log_line(&ctx.log, &format!("写入 {b} 失败: {e}，中止"));
+            log_line(&ctx.log, &format!("Write of {b} failed: {e}, aborting"));
             return 1;
         }
         let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755));
         if let Err(e) = fs::rename(&tmp, &dst) {
             let _ = fs::remove_file(&tmp);
-            log_line(&ctx.log, &format!("替换 {b} 失败: {e}，中止"));
+            log_line(&ctx.log, &format!("Replace of {b} failed: {e}, aborting"));
             return 1;
         }
-        log_line(&ctx.log, &format!("已替换 {b}"));
+        log_line(&ctx.log, &format!("Replaced {b}"));
     }
 
     // 4.5) 同步发行包内的文档 md：面板「文档」菜单只读 {dir}/data/www/html/*.md，
@@ -394,16 +398,16 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
             log_line(
                 &ctx.log,
                 &format!(
-                    "{unit} 未注册为系统服务（开发/容器环境），新二进制已替换，请手动重启 {svc} 生效"
+                    "{unit} is not registered as a system service (dev / container environment); the new binary is in place, restart {svc} manually to take effect"
                 ),
             );
             manual.push(svc.to_string());
             continue;
         }
         if svc_cmd(&restart_args(&unit)) {
-            log_line(&ctx.log, &format!("{unit} 已重启"));
+            log_line(&ctx.log, &format!("{unit} restarted"));
         } else {
-            log_line(&ctx.log, &format!("重启 {unit} 失败，尝试回滚 {svc}"));
+            log_line(&ctx.log, &format!("Failed to restart {unit}, rolling back {svc}"));
             failed.push(svc.to_string());
         }
     }
@@ -414,31 +418,31 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
             let dst = dir.join(svc);
             if fs::copy(&src, &dst).is_ok() {
                 let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                log_line(&ctx.log, &format!("已回滚 {svc} 到旧版本"));
+                log_line(&ctx.log, &format!("{svc} rolled back to the previous version"));
             }
         }
         let unit = service_unit(svc);
         if svc_cmd(&restart_args(&unit)) {
-            log_line(&ctx.log, &format!("回滚后 {unit} 已重启"));
+            log_line(&ctx.log, &format!("{unit} restarted after rollback"));
         } else {
-            log_line(&ctx.log, &format!("{unit} 回滚后仍无法启动，请人工介入"));
+            log_line(&ctx.log, &format!("{unit} still fails to start after rollback; manual intervention required"));
         }
     }
 
     if failed.is_empty() {
         if manual.is_empty() {
-            log_line(&ctx.log, "升级完成");
+            log_line(&ctx.log, "Upgrade complete");
         } else {
             log_line(
                 &ctx.log,
-                &format!("升级完成（{} 需手动重启后生效）", manual.join(", ")),
+                &format!("Upgrade complete ({} need a manual restart to take effect)", manual.join(", ")),
             );
         }
         0
     } else {
         log_line(
             &ctx.log,
-            &format!("升级未完全成功（失败服务: {}）", failed.join(", ")),
+            &format!("Upgrade not fully successful (failed services: {})", failed.join(", ")),
         );
         1
     }
@@ -453,7 +457,7 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
 fn backup_db_before_upgrade(dir: &Path, backup_dir: &Path, log: &str) {
     let db = dir.join("data/zap.db");
     if !db.is_file() {
-        log_line(log, "未找到数据库，跳过数据库快照");
+        log_line(log, "Database not found, skipping the database snapshot");
         return;
     }
     let bak = backup_dir.join("zap.db");
@@ -479,12 +483,12 @@ fn backup_db_before_upgrade(dir: &Path, backup_dir: &Path, log: &str) {
     if done {
         // 数据库含敏感数据，快照同样收紧为仅属主可读写
         let _ = fs::set_permissions(&bak, fs::Permissions::from_mode(0o600));
-        log_line(log, &format!("已快照数据库: {}", bak.display()));
+        log_line(log, &format!("Database snapshotted: {}", bak.display()));
     } else {
         log_line(
             log,
             &format!(
-                "升级前数据库快照失败（data/zap.db → {}），迁移中途失败将无数据库回退点，请人工备份后重试",
+                "Pre-upgrade database snapshot failed (data/zap.db → {}); there will be no database restore point if the upgrade fails midway — back the database up manually and retry",
                 bak.display()
             ),
         );
@@ -502,12 +506,12 @@ fn sync_docs(stage: &Path, dir: &Path, log: &str) {
         .into_iter()
         .find(|p| p.is_dir());
     let Some(src) = src else {
-        log_line(log, "升级包内未包含文档 md，跳过文档同步");
+        log_line(log, "No docs md in the package, skipping docs sync");
         return;
     };
     let dst = dir.join("data/www/html");
     if let Err(e) = fs::create_dir_all(&dst) {
-        log_line(log, &format!("创建文档目录失败({e})，跳过文档同步"));
+        log_line(log, &format!("Failed to create the docs directory ({e}), skipping docs sync"));
         return;
     }
     let mut copied = 0usize;
@@ -526,14 +530,14 @@ fn sync_docs(stage: &Path, dir: &Path, log: &str) {
             }
             match fs::copy(&path, dst.join(name)) {
                 Ok(_) => copied += 1,
-                Err(e) => log_line(log, &format!("同步文档 {name} 失败: {e}")),
+                Err(e) => log_line(log, &format!("Failed to sync doc {name}: {e}")),
             }
         }
     }
     if copied > 0 {
         log_line(
             log,
-            &format!("已同步 {copied} 份文档 md 到 {}", dst.display()),
+            &format!("Synced {copied} docs md to {}", dst.display()),
         );
     }
 }
@@ -593,7 +597,7 @@ fn target_arch() -> Result<&'static str, String> {
     match std::env::consts::ARCH {
         "x86_64" => Ok("amd64"),
         "aarch64" => Ok("arm64"),
-        other => Err(format!("暂不支持该架构自动升级: {other}")),
+        other => Err(format!("Automatic upgrade is not supported on this architecture: {other}")),
     }
 }
 
@@ -610,20 +614,20 @@ fn http_get_text(url: &str) -> Result<String, String> {
     let resp = http_agent()
         .get(url)
         .call()
-        .map_err(|e| format!("请求失败 {url}: {e}"))?;
+        .map_err(|e| format!("Request failed {url}: {e}"))?;
     resp.into_string()
-        .map_err(|e| format!("读取响应失败 {url}: {e}"))
+        .map_err(|e| format!("Failed to read response {url}: {e}"))
 }
 
 fn http_get_bytes(url: &str) -> Result<Vec<u8>, String> {
     let resp = http_agent()
         .get(url)
         .call()
-        .map_err(|e| format!("下载失败 {url}: {e}"))?;
+        .map_err(|e| format!("Download failed {url}: {e}"))?;
     let mut buf = Vec::new();
     resp.into_reader()
         .read_to_end(&mut buf)
-        .map_err(|e| format!("读取响应体失败 {url}: {e}"))?;
+        .map_err(|e| format!("Failed to read response body {url}: {e}"))?;
     Ok(buf)
 }
 
@@ -640,7 +644,7 @@ fn resolve_version(channel: &str, to: &str) -> Result<String, String> {
         let text = http_get_text(&url)?;
         let s = text.trim().trim_start_matches('v').to_string();
         if s.is_empty() {
-            return Err(format!("{url} 返回空内容"));
+            return Err(format!("{url} returned empty content"));
         }
         return Ok(s);
     }
@@ -676,7 +680,7 @@ fn download_and_stage(
     let channel = channel.trim_end_matches('/');
     let arch = target_arch()?;
     let base = format!("{channel}/zap-v{version}-linux-{arch}.tar.gz");
-    log_line(log, &format!("下载发行包: {base}"));
+    log_line(log, &format!("Downloading release package: {base}"));
 
     let data = http_get_bytes(&base)?;
     // 校验：发行侧上传同名 .sha256（build.sh），远端缺失/为空时跳过强校验。
@@ -689,7 +693,7 @@ fn download_and_stage(
     let actual = to_hex(&sha2::Sha256::digest(&data)).to_ascii_lowercase();
     if !expected.is_empty() && !actual.eq_ignore_ascii_case(&expected) {
         return Err(format!(
-            "发行包校验失败：sha256 不匹配（期望 {expected}，实际 {actual}）"
+            "Release package verification failed: sha256 mismatch (expected {expected}, actual {actual})"
         ));
     }
 
@@ -706,8 +710,7 @@ fn unpack_into_stage(data: &[u8], version: &str, dir: &Path) -> Result<PathBuf, 
         .join(format!("cli-{}-v{version}", now_secs()));
     ensure_dir(&stage, dir).map_err(|e| {
         format!(
-            "创建升级目录失败: {e}（{}）—— 该目录必须对运行 zapd 的账号（zapadm）可写；\
-             修复：chown -R zapadm:zapadm {}",
+            "Failed to create the upgrade directory: {e} ({}) — it must be writable by the account running zapd (zapadm); fix: chown -R zapadm:zapadm {}",
             stage.display(),
             dir.join("data/upgrade").display()
         )
@@ -716,10 +719,10 @@ fn unpack_into_stage(data: &[u8], version: &str, dir: &Path) -> Result<PathBuf, 
     let mut archive = tar::Archive::new(decoder);
     archive
         .unpack(&stage)
-        .map_err(|e| format!("解压发行包失败: {e}"))?;
+        .map_err(|e| format!("Failed to unpack the release package: {e}"))?;
     normalize_stage(&stage);
     fs::write(stage.join("version"), format!("v{version}"))
-        .map_err(|e| format!("写入版本文件失败: {e}"))?;
+        .map_err(|e| format!("Failed to write the version file: {e}"))?;
     Ok(stage)
 }
 
@@ -762,7 +765,7 @@ fn verify_local_pkg(
     log: &str,
 ) -> Result<(), String> {
     if no_verify {
-        log_line(log, "已按 --no-verify 跳过 sha256 校验");
+        log_line(log, "sha256 check skipped per --no-verify");
         return Ok(());
     }
     let expected = match sha256.map(|s| s.trim().to_string()) {
@@ -773,13 +776,13 @@ fn verify_local_pkg(
                 Ok(s) if !s.trim().is_empty() => {
                     // 镜像上的同名文件格式是 "<hex>  <文件名>"，两种都认
                     let first = s.split_whitespace().next().unwrap_or("").to_string();
-                    log_line(log, &format!("读取校验值: {side}"));
+                    log_line(log, &format!("Reading checksum from: {side}"));
                     first
                 }
                 _ => {
                     log_line(
                         log,
-                        &format!("未找到 {side}，跳过 sha256 校验（可用 --sha256 指定）"),
+                        &format!("{side} not found, skipping sha256 check (specify one with --sha256)"),
                     );
                     return Ok(());
                 }
@@ -789,8 +792,7 @@ fn verify_local_pkg(
     let actual = to_hex(&sha2::Sha256::digest(data));
     if !actual.eq_ignore_ascii_case(&expected) {
         return Err(format!(
-            "本地包校验失败：sha256 不匹配（期望 {expected}，实际 {actual}）—— \
-             包在传递中损坏或拿错了版本；确认无误可加 --no-verify"
+            "Local package verification failed: sha256 mismatch (expected {expected}, actual {actual}) — the package was corrupted in transit or is the wrong version; add --no-verify if you are sure"
         ));
     }
     Ok(())
@@ -807,21 +809,20 @@ fn stage_local_pkg(
 ) -> Result<PathBuf, String> {
     let p = std::path::Path::new(pkg);
     if !p.is_file() {
-        return Err(format!("本地包不存在: {pkg}"));
+        return Err(format!("Local package not found: {pkg}"));
     }
-    let data = fs::read(p).map_err(|e| format!("读取本地包失败 {pkg}: {e}"))?;
+    let data = fs::read(p).map_err(|e| format!("Failed to read local package {pkg}: {e}"))?;
     if data.is_empty() {
-        return Err(format!("本地包为空: {pkg}"));
+        return Err(format!("Local package is empty: {pkg}"));
     }
-    log_line(log, &format!("本地发行包: {pkg}（{} 字节）", data.len()));
+    log_line(log, &format!("Local release package: {pkg} ({} bytes)", data.len()));
     verify_local_pkg(pkg, &data, sha256, no_verify, log)?;
     let stage = unpack_into_stage(&data, version, dir)?;
     // 解包完再看一眼：包里真有二进制吗（空包 / 拿成了外层离线包都会走到这里）
     if !BINS.iter().any(|b| stage.join(b).is_file()) {
         let _ = fs::remove_dir_all(&stage);
         return Err(format!(
-            "{pkg} 里没有可升级的二进制（{}\n  是否把外层离线包 zap-offline-*.tar.gz 当成发布包了？\
-             离线包解开后里面那个 zap-v*.tar.gz 才是发布包",
+            "{pkg} contains no upgradable binaries ({}\n  Did you mistake the outer offline bundle zap-offline-*.tar.gz for the release package? The zap-v*.tar.gz inside it is the release package",
             BINS.join(" / ")
         ));
     }
@@ -850,13 +851,12 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
         sha256,
         no_verify,
     } = *opts;
-    log_line(log, "==== ZAP 系统升级开始（命令行）====");
+    log_line(log, "==== ZAP system upgrade started (CLI) ====");
     // 离线升级：版本与架构先从文件名认
     let local = pkg.map(|p| -> Result<(String, PkgName), String> {
         let info = parse_pkg_name(p).ok_or_else(|| {
             format!(
-                "无法从文件名解析版本信息: {p}\n  \
-                 期望格式 zap-v<版本>-linux-<架构>.tar.gz（例：zap-v1.2.3-linux-amd64.tar.gz）"
+                "Cannot parse version info from the file name: {p}\n  Expected format zap-v<version>-linux-<arch>.tar.gz (e.g. zap-v1.2.3-linux-amd64.tar.gz)"
             )
         })?;
         let v = match to.trim() {
@@ -868,7 +868,7 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
                     log_line(
                         log,
                         &format!(
-                            "注意：--to {given} 与文件名版本 {} 不一致，以 --to 为准",
+                            "Note: --to {given} differs from the version in the file name ({}); --to wins",
                             info.version
                         ),
                     );
@@ -880,7 +880,7 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
         let want = target_arch().unwrap_or("");
         if !want.is_empty() && !info.arch.eq_ignore_ascii_case(want) {
             return Err(format!(
-                "本地包是 linux-{} 的，本机是 linux-{want}：架构不匹配（请拷对应架构的发布包）",
+                "Local package is linux-{} but this machine is linux-{want}: architecture mismatch (copy the release package for this architecture)",
                 info.arch
             ));
         }
@@ -889,7 +889,7 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
 
     let (version, local_pkg) = match local {
         Some(Ok((v, info))) => (v, Some((pkg.unwrap_or_default().to_string(), info))),
-        Some(Err(e)) => return fail(log, &format!("本地包不可用: {e}")),
+        Some(Err(e)) => return fail(log, &format!("Local package is unusable: {e}")),
         None => (String::new(), None),
     };
 
@@ -897,9 +897,9 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
     log_line(
         log,
         &format!(
-            "当前版本: {}",
+            "Current version: {}",
             if cur.is_empty() {
-                "未知（未安装或 zapd 不可执行）".to_string()
+                "unknown (not installed or zapd not executable)".to_string()
             } else {
                 format!("v{cur}")
             }
@@ -912,7 +912,7 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
         None => match resolve_version(channel, to) {
             Ok(v) => v,
             Err(e) => {
-                log_line(log, &format!("确定目标版本失败: {e}"));
+                log_line(log, &format!("Failed to resolve the target version: {e}"));
                 return 1;
             }
         },
@@ -921,12 +921,12 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
         log_line(
             log,
             &format!(
-                "当前已是 v{cur}，目标 v{version} 不高于当前版本，无需升级（要重装请加 --force）"
+                "Already on v{cur}; target v{version} is not newer, nothing to do (use --force to reinstall)"
             ),
         );
         return 0;
     }
-    log_line(log, &format!("目标版本: v{version}"));
+    log_line(log, &format!("Target version: v{version}"));
 
     let stage = match &local_pkg {
         Some((p, _)) => stage_local_pkg(p, &version, dir, sha256, no_verify, log),
@@ -938,11 +938,11 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
             log_line(
                 log,
                 &format!(
-                    "{}失败: {e}",
+                    "{}: {e}",
                     if local_pkg.is_some() {
-                        "准备本地升级包"
+                        "Failed to prepare the local upgrade package"
                     } else {
-                        "下载升级包"
+                        "Failed to download the upgrade package"
                     }
                 ),
             );
@@ -952,9 +952,9 @@ fn cmd_upgrade(opts: &UpgradeOpts<'_>, dir: &Path, log: &str) -> i32 {
     log_line(
         log,
         &format!(
-            "升级包已就绪{}: {}",
+            "Upgrade package ready{}: {}",
             if local_pkg.is_some() {
-                "（离线）"
+                " (offline)"
             } else {
                 ""
             },
@@ -989,11 +989,11 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
     entries.sort_by(|a, b| a.0.cmp(&b.0));
 
     if entries.is_empty() {
-        log_line(log, &format!("没有可用的备份（{}）", root.display()));
+        log_line(log, &format!("No backups available ({})", root.display()));
         return 1;
     }
     if list {
-        log_line(log, &format!("可用备份（{}，由旧到新）：", root.display()));
+        log_line(log, &format!("Available backups ({}, oldest to newest):", root.display()));
         for (name, p) in &entries {
             let bins: Vec<&str> = BINS
                 .iter()
@@ -1011,7 +1011,7 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
             None => {
                 log_line(
                     log,
-                    &format!("找不到备份 {name}（用 rollback --list 查看可用备份）"),
+                    &format!("Backup {name} not found (use rollback --list to see available backups)"),
                 );
                 return 1;
             }
@@ -1019,7 +1019,7 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
         // entries 已确认非空
         None => entries.pop().unwrap_or_else(|| unreachable!()),
     };
-    log_line(log, &format!("回滚到备份: {}", chosen.0));
+    log_line(log, &format!("Rolling back to backup: {}", chosen.0));
 
     // 备份里是否带了数据库快照（与二进制备份同目录，共享回滚生命周期）
     let db_bak = chosen.1.join("zap.db");
@@ -1045,19 +1045,19 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
         let tmp = dir.join(format!(".{b}.rollback-new"));
         if fs::copy(&src, &tmp).is_err() {
             let _ = fs::remove_file(&tmp);
-            log_line(log, &format!("恢复 {b} 失败"));
+            log_line(log, &format!("Failed to restore {b}"));
             return 1;
         }
         let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755));
         if fs::rename(&tmp, &dst).is_err() {
             let _ = fs::remove_file(&tmp);
-            log_line(log, &format!("替换 {b} 失败"));
+            log_line(log, &format!("Failed to replace {b}"));
             return 1;
         }
         restored.push(b);
     }
     if restored.is_empty() && !has_db {
-        log_line(log, "该备份中没有可恢复的二进制或数据库");
+        log_line(log, "The backup contains no restorable binaries or database");
         return 1;
     }
 
@@ -1069,9 +1069,9 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
             let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o600));
             let _ = fs::remove_file(dir.join("data/zap.db-wal"));
             let _ = fs::remove_file(dir.join("data/zap.db-shm"));
-            log_line(log, "已恢复数据库快照");
+            log_line(log, "Database snapshot restored");
         } else {
-            log_line(log, "恢复数据库快照失败，请人工介入");
+            log_line(log, "Failed to restore the database snapshot; manual intervention required");
             return 1;
         }
     }
@@ -1085,18 +1085,18 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
         if !unit_managed(&unit) {
             log_line(
                 log,
-                &format!("{unit} 未注册为系统服务，旧二进制/数据库已恢复，请手动重启 {svc} 生效"),
+                &format!("{unit} is not registered as a system service; the old binaries / database are restored, restart {svc} manually to take effect"),
             );
             continue;
         }
         if svc_cmd(&restart_args(&unit)) {
-            log_line(log, &format!("{unit} 已重启"));
+            log_line(log, &format!("{unit} restarted"));
         } else {
-            log_line(log, &format!("重启 {unit} 失败，请人工介入"));
+            log_line(log, &format!("Failed to restart {unit}; manual intervention required"));
             return 1;
         }
     }
-    log_line(log, "回滚完成");
+    log_line(log, "Rollback complete");
     0
 }
 

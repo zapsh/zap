@@ -6253,6 +6253,7 @@ dependencies = [
 name = "zapupgrade"
 version = "1.7.12"
 dependencies = [
+ "chrono",
  "clap",
  "flate2",
  "libc",
