@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <template>
-  <NavPillPanels :tabs="tabs" />
+  <!-- 7 个面板虽超过 auto 阈值，但顶部横向 pill（溢出容器内滑动）观感更好，不切侧边栏 -->
+  <NavPillPanels :tabs="tabs" layout="pill" />
 </template>
 
 <script setup lang="ts">
