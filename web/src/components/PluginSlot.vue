@@ -32,78 +32,143 @@
       </div>
     </template>
 
-    <el-dialog v-model="dialog" :title="current?.label || '运行插件'" width="480px">
+    <el-dialog v-model="dialog" :title="current?.title || current?.label || '运行插件'" width="520px">
       <el-form v-if="current" label-width="110px">
-        <el-form-item v-for="opt in current.options || []" :key="opt.name" :label="opt.label">
-          <el-input
-            v-if="opt.type === 'string' || opt.type === 'number'"
-            v-model="form[opt.name]"
-            :placeholder="opt.placeholder"
-          />
-          <el-switch v-else-if="opt.type === 'bool'" v-model="boolVal[opt.name]" />
-          <el-select
-            v-else-if="opt.type === 'select'"
-            v-model="form[opt.name]"
-            :placeholder="opt.placeholder"
-          >
-            <el-option
-              v-for="c in normChoices(opt.choices)"
-              :key="c.value"
-              :label="c.label"
-              :value="c.value"
-            />
+        <!-- 多动作插件：先选动作（协议 v2：每个动作有自己的 params schema / async / dangerous） -->
+        <el-form-item v-if="actionEntries.length > 1" label="动作">
+          <el-select v-model="selAction" style="width: 100%" @change="onActionChange">
+            <el-option v-for="a in actionEntries" :key="a.name" :label="a.label" :value="a.name" />
           </el-select>
-          <el-select
-            v-else-if="opt.type === 'multiselect'"
-            v-model="multiVal[opt.name]"
-            multiple
-            :placeholder="opt.placeholder"
-          >
-            <el-option
-              v-for="c in normChoices(opt.choices)"
-              :key="c.value"
-              :label="c.label"
-              :value="c.value"
-            />
-          </el-select>
-          <div v-else-if="opt.type === 'dir'" class="dir-opt">
-            <el-input
-              v-model="form[opt.name]"
-              :placeholder="opt.placeholder || '留空 = 站点根目录'"
-              readonly
-              style="flex: 1"
-            >
-              <template #append>
-                <el-button @click="openDir(opt)">选择目录</el-button>
-              </template>
-            </el-input>
-          </div>
-          <div v-else-if="opt.type === 'file' || opt.type === 'files'" class="dir-opt">
-            <el-input
-              v-model="form[opt.name]"
-              :placeholder="opt.placeholder || (opt.type === 'files' ? '可多选，留空 = 不选' : '留空 = 不选')"
-              readonly
-              style="flex: 1"
-            >
-              <template #append>
-                <el-button @click="openFile(opt)">选择文件</el-button>
-              </template>
-            </el-input>
-          </div>
-          <div v-if="opt.desc" class="form-tip">{{ opt.desc }}</div>
         </el-form-item>
+
+        <!-- 协议 v2：按 actions.<name>.params 的 schema 自动生成表单 -->
+        <template v-if="paramEntries.length">
+          <el-form-item
+            v-for="pe in paramEntries"
+            :key="pe.key"
+            :label="txt(pe.spec.label) || pe.key"
+            :required="pe.spec.required"
+          >
+            <el-switch v-if="pe.spec.type === 'bool'" v-model="schemaForm[pe.key]" />
+            <el-select
+              v-else-if="pe.spec.type === 'enum'"
+              v-model="schemaForm[pe.key]"
+              :placeholder="txt(pe.spec.placeholder)"
+              clearable
+              style="width: 100%"
+            >
+              <el-option v-for="c in pe.spec.one_of || []" :key="c" :label="c" :value="c" />
+            </el-select>
+            <el-input
+              v-else-if="pe.spec.type === 'text'"
+              v-model="schemaForm[pe.key]"
+              type="textarea"
+              :rows="3"
+              :placeholder="txt(pe.spec.placeholder)"
+            />
+            <div v-else-if="pe.spec.type === 'path' || pe.spec.type === 'paths'" class="dir-opt">
+              <el-input
+                :model-value="pathDisplay(pe.key)"
+                :placeholder="txt(pe.spec.placeholder) || (pe.spec.type === 'paths' ? '可多选，留空 = 不选' : '相对当前目录，留空 = 默认')"
+                readonly
+                style="flex: 1"
+              >
+                <template #append>
+                  <el-button @click="openSchemaFile(pe)">选择文件</el-button>
+                </template>
+              </el-input>
+            </div>
+            <el-input
+              v-else
+              v-model="schemaForm[pe.key]"
+              :type="pe.spec.type === 'int' ? 'number' : 'text'"
+              :placeholder="txt(pe.spec.placeholder)"
+            />
+            <div v-if="pe.spec.desc" class="form-tip">{{ txt(pe.spec.desc) }}</div>
+          </el-form-item>
+        </template>
+
+        <!-- v1 回落：没有 params schema 时用插件级 options 表单（老插件零改动兼容） -->
+        <template v-else>
+          <el-form-item v-for="opt in current.options || []" :key="opt.name" :label="opt.label">
+            <el-input
+              v-if="opt.type === 'string' || opt.type === 'number'"
+              v-model="form[opt.name]"
+              :placeholder="opt.placeholder"
+            />
+            <el-switch v-else-if="opt.type === 'bool'" v-model="boolVal[opt.name]" />
+            <el-select
+              v-else-if="opt.type === 'select'"
+              v-model="form[opt.name]"
+              :placeholder="opt.placeholder"
+            >
+              <el-option
+                v-for="c in normChoices(opt.choices)"
+                :key="c.value"
+                :label="c.label"
+                :value="c.value"
+              />
+            </el-select>
+            <el-select
+              v-else-if="opt.type === 'multiselect'"
+              v-model="multiVal[opt.name]"
+              multiple
+              :placeholder="opt.placeholder"
+            >
+              <el-option
+                v-for="c in normChoices(opt.choices)"
+                :key="c.value"
+                :label="c.label"
+                :value="c.value"
+              />
+            </el-select>
+            <div v-else-if="opt.type === 'dir'" class="dir-opt">
+              <el-input
+                v-model="form[opt.name]"
+                :placeholder="opt.placeholder || '留空 = 站点根目录'"
+                readonly
+                style="flex: 1"
+              >
+                <template #append>
+                  <el-button @click="openDir(opt)">选择目录</el-button>
+                </template>
+              </el-input>
+            </div>
+            <div v-else-if="opt.type === 'file' || opt.type === 'files'" class="dir-opt">
+              <el-input
+                v-model="form[opt.name]"
+                :placeholder="opt.placeholder || (opt.type === 'files' ? '可多选，留空 = 不选' : '留空 = 不选')"
+                readonly
+                style="flex: 1"
+              >
+                <template #append>
+                  <el-button @click="openFile(opt)">选择文件</el-button>
+                </template>
+              </el-input>
+            </div>
+            <div v-if="opt.desc" class="form-tip">{{ opt.desc }}</div>
+          </el-form-item>
+        </template>
       </el-form>
-      <pre v-if="result" class="plugin-log">{{ result }}</pre>
+
+      <!-- 结果：协议 v2 的结构化 result 优先（对象数组→表格 / 对象→键值），文本与异步日志走 pre -->
+      <el-table v-if="tableRows" :data="tableRows" size="small" max-height="300" class="plugin-result">
+        <el-table-column v-for="c in tableCols" :key="c" :prop="c" :label="c" show-overflow-tooltip />
+      </el-table>
+      <el-descriptions v-else-if="descItems" :column="1" border size="small" class="plugin-result">
+        <el-descriptions-item v-for="it in descItems" :key="it.k" :label="it.k">{{ it.v }}</el-descriptions-item>
+      </el-descriptions>
+      <pre v-else-if="result" class="plugin-log">{{ result }}</pre>
       <template #footer>
         <el-button @click="dialog = false">关闭</el-button>
         <el-button
-          v-if="running && current?.async"
+          v-if="running && (current?.async || curSpec?.async)"
           :loading="cancelling"
           @click="cancelRun"
         >
           取消
         </el-button>
-        <el-button type="primary" :loading="running" @click="run">{{ runLabel(current) }}</el-button>
+        <el-button type="primary" :loading="running" @click="run">{{ runBtnLabel }}</el-button>
       </template>
     </el-dialog>
 
@@ -149,7 +214,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import DirPicker from '@/components/DirPicker.vue'
@@ -161,8 +226,10 @@ import {
   pluginUi,
   pluginGetConfig,
   pluginSetConfig,
+  type PluginActionSpec,
   type PluginInfo,
   type PluginOption,
+  type PluginParamSpec,
 } from '@/api/plugin'
 import { getToken } from '@/utils/auth'
 import { apiBase } from '@/utils/base'
@@ -201,6 +268,121 @@ const cancelling = ref(false) // 取消请求进行中
 const form = reactive<Record<string, string>>({})
 const boolVal = reactive<Record<string, boolean>>({})
 const multiVal = reactive<Record<string, string[]>>({})
+
+// ── 协议 v2：声明式动作表单（无 ui.html 的插件由宿主按 params schema 渲染）──
+const selAction = ref('')
+const schemaForm = reactive<Record<string, any>>({})
+/** 结构化结果（协议 v2 的 result：对象 / 数组 / 字符串），null = 走文本 pre */
+const resultObj = ref<any>(null)
+
+/** 当前插件的全部动作：action_specs 优先，v1 老 manifest 回落 actions 映射 */
+const actionEntries = computed<{ name: string; label: string }[]>(() => {
+  const p = current.value
+  if (!p) return []
+  const specs = p.action_specs || []
+  if (specs.length) return specs.map((s) => ({ name: s.name, label: s.label || s.name }))
+  return Object.entries(p.actions || {}).map(([k, v]) => ({ name: k, label: String(v) || k }))
+})
+
+/** 选中动作的元信息（params / async / dangerous / scope） */
+const curSpec = computed(() => actionSpec(selAction.value))
+
+/** 选中动作的 params schema（按声明顺序展开）；空 = 回落 v1 options 表单 */
+const paramEntries = computed<{ key: string; spec: PluginParamSpec }[]>(() => {
+  const params = curSpec.value?.params as Record<string, PluginParamSpec> | undefined
+  if (!params) return []
+  return Object.entries(params).map(([key, spec]) => ({ key, spec }))
+})
+
+const runBtnLabel = computed(
+  () => actionEntries.value.find((a) => a.name === selAction.value)?.label || '运行',
+)
+
+/** 多语言文案：字符串原样；map 按 面板语言 → 主语言 → zh-CN → en-US → 首个值 回落 */
+function txt(v?: string | Record<string, string> | null): string {
+  if (v == null) return ''
+  if (typeof v === 'string') return v
+  const lang = String(locale.value || 'zh-CN')
+  return v[lang] || v[lang.split('-')[0]] || v['zh-CN'] || v['en-US'] || Object.values(v)[0] || ''
+}
+
+/** 按 schema 初始化表单值：bool → boolean、paths → 数组、其余 → 字符串（default 优先） */
+function initSchemaForm() {
+  for (const k of Object.keys(schemaForm)) delete schemaForm[k]
+  for (const { key, spec } of paramEntries.value) {
+    const d = spec.default
+    if (spec.type === 'bool') schemaForm[key] = d === true || d === 'true'
+    else if (spec.type === 'paths') schemaForm[key] = Array.isArray(d) ? [...d] : []
+    else schemaForm[key] = d == null ? '' : String(d)
+  }
+}
+
+function onActionChange() {
+  initSchemaForm()
+  result.value = ''
+  resultObj.value = null
+}
+
+function pathDisplay(key: string): string {
+  const v = schemaForm[key]
+  return Array.isArray(v) ? v.join(', ') : String(v ?? '')
+}
+
+// schema 表单的 path / paths 文件选择：结果写回 schemaForm（cwd 下转相对路径）
+const schemaPickKey = ref('')
+const schemaPickMulti = ref(false)
+function openSchemaFile(pe: { key: string; spec: PluginParamSpec }) {
+  schemaPickKey.value = pe.key
+  schemaPickMulti.value = pe.spec.type === 'paths'
+  fileMultiple.value = schemaPickMulti.value
+  fileStartPath.value = props.cwd || props.webRoot || ''
+  fileVisible.value = true
+}
+/** path/paths schema 只收相对路径（与后端 coerce_path 同一约定）：cwd 下的绝对路径转相对 */
+function relativize(abs: string): string {
+  const cwd = props.cwd
+  if (cwd && abs.startsWith(cwd)) {
+    const rel = abs.slice(cwd.length).replace(/^\/+/, '')
+    if (rel && !rel.startsWith('..')) return rel
+  }
+  return abs
+}
+
+// ── 结构化结果渲染：对象数组 → 表格，普通对象 → 键值列表 ──────────────
+const tableRows = computed<Record<string, any>[] | null>(() => {
+  const r = resultObj.value
+  if (!Array.isArray(r) || !r.length) return null
+  if (!r.every((x) => x && typeof x === 'object' && !Array.isArray(x))) return null
+  // 单元格里嵌套的对象 / 数组转 JSON 文本，避免 [object Object]
+  return (r as Record<string, any>[]).map((row) => {
+    const o: Record<string, any> = {}
+    for (const [k, v] of Object.entries(row)) {
+      o[k] = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : v
+    }
+    return o
+  })
+})
+const tableCols = computed<string[]>(() => {
+  const rows = tableRows.value
+  if (!rows) return []
+  const seen: string[] = []
+  for (const row of rows.slice(0, 20)) {
+    for (const k of Object.keys(row)) {
+      if (!seen.includes(k)) seen.push(k)
+      if (seen.length >= 8) return seen
+    }
+  }
+  return seen
+})
+const descItems = computed<{ k: string; v: string }[] | null>(() => {
+  const r = resultObj.value
+  if (tableRows.value) return null
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return null
+  return Object.entries(r as Record<string, any>).map(([k, v]) => ({
+    k,
+    v: v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v),
+  }))
+})
 
 // iframe（ui.html）通过 zap.pickDir() / zap.pickFile() 发起的选择请求（pending）；
 // 选择器确认后由 replyPick 把结果回传 iframe，与表单内的 dir/file 选项共用同一套组件。
@@ -246,6 +428,15 @@ function openFile(opt: PluginOption) {
   fileVisible.value = true
 }
 function onFileConfirm(paths: string[]) {
+  // schema 表单的 path / paths：写回 schemaForm（cwd 下自动转相对路径）
+  if (schemaPickKey.value) {
+    const rel = (paths || []).map(relativize)
+    if (schemaPickMulti.value) schemaForm[schemaPickKey.value] = rel
+    else schemaForm[schemaPickKey.value] = rel[0] || ''
+    schemaPickKey.value = ''
+    fileVisible.value = false
+    return
+  }
   // iframe 发起的选择请求：回传绝对路径（多选用空格连接，与表单 files 一致），不写表单字段
   if (pickerReq.value?.type === 'file') {
     const data = pickerReq.value.multiple ? (paths || []).join(' ') : (paths?.[0] || '')
@@ -337,7 +528,16 @@ const RPC_BRIDGE = `<script>
     // 流式日志：持续推送，不结算 Promise
     if (d.stream === true) { if (typeof p.onLine === 'function') p.onLine(d.line); return; }
     delete pending[d.id];
-    if (d.ok) p.resolve(d.data); else p.reject(new Error(d.data || '调用失败'));
+    if (!d.ok) { p.reject(new Error(d.data || '调用失败')); return; }
+    // 协议 v2：宿主回的是信封 {__zapRes:1, result, log}。
+    // result = 插件入口函数的返回值（table → 对象 / 数组，string → 文本，nil → null）；
+    // 插件不返回值时回落 log 文本（v1 插件 / 异步插件的累积日志走这条路）。
+    var data = d.data;
+    if (data && data.__zapRes === 1) {
+      p.resolve(data.result !== null && data.result !== undefined ? data.result : (data.log || ''));
+    } else {
+      p.resolve(data);
+    }
   });
   function call(action, options, onLine) {
     return new Promise(function (resolve, reject) {
@@ -400,11 +600,30 @@ const htmlLoading = ref(false)
 const htmlDoc = ref('')
 const frameRef = ref<HTMLIFrameElement | null>(null)
 
-/** 把后端响应收敛成插件拿得到的文本（同步插件是 log，异步插件是累积日志）。 */
+/** 把后端响应收敛成文本（无 UI 插件的输出对话框用）：优先入口返回值，其次 log。 */
 function toText(payload: any): string {
-  if (typeof payload?.log === 'string') return payload.log
+  if (payload && typeof payload === 'object') {
+    const r = payload.result
+    if (r !== null && r !== undefined) {
+      return typeof r === 'string' ? r : JSON.stringify(r, null, 2)
+    }
+    if (typeof payload.log === 'string') return payload.log
+    return JSON.stringify(payload, null, 2)
+  }
   if (typeof payload === 'string') return payload
   return JSON.stringify(payload ?? null, null, 2)
+}
+
+/** 打包给 iframe 桥的信封（result 优先，log 兜底）。 */
+function envelope(payload: any, fallbackLog?: string): any {
+  if (payload && typeof payload === 'object' && ('result' in payload || 'log' in payload)) {
+    return {
+      __zapRes: 1,
+      result: payload.result ?? null,
+      log: typeof payload.log === 'string' ? payload.log : (fallbackLog ?? ''),
+    }
+  }
+  return { __zapRes: 1, result: null, log: fallbackLog ?? toText(payload) }
 }
 
 function reply(id: string, ok: boolean, data: any) {
@@ -491,11 +710,11 @@ async function handleRpc(d: any) {
       await new Promise<string>((resolve, reject) =>
         watchFrameLog(payload.log_path, d.id, d.stream === true, resolve, reject),
       ).then(
-        (out) => reply(d.id, true, out),
+        (out) => reply(d.id, true, envelope(null, out)),
         (e) => reply(d.id, false, e?.message || String(e)),
       )
     } else {
-      reply(d.id, true, toText(payload))
+      reply(d.id, true, envelope(payload))
     }
   } catch (e: any) {
     reply(d.id, false, e?.message || String(e))
@@ -603,6 +822,10 @@ defineExpose({ openPlugin, plugins })
 function openRun(p: PluginInfo) {
   current.value = p
   result.value = ''
+  resultObj.value = null
+  // 默认选中第一个动作；schema 表单按 params 初始化（v1 插件回落后面的 options 初始化）
+  selAction.value = p.action_specs?.[0]?.name || Object.keys(p.actions || {})[0] || 'run'
+  initSchemaForm()
   for (const k of Object.keys(form)) delete form[k]
   for (const opt of p.options || []) {
     if (opt.type === 'bool') boolVal[opt.name] = opt.default === 'true'
@@ -613,16 +836,28 @@ function openRun(p: PluginInfo) {
 }
 async function run() {
   if (!current.value) return
-  const act = Object.keys(current.value.actions || {})[0] || 'run'
+  const act = selAction.value || Object.keys(current.value.actions || {})[0] || 'run'
   if (!(await confirmDangerous(act))) return
   running.value = true
   result.value = ''
+  resultObj.value = null
   const options: Record<string, string> = {}
-  for (const opt of current.value.options || []) {
-    if (opt.type === 'bool') options[opt.name] = boolVal[opt.name] ? 'true' : 'false'
-    else if (opt.type === 'multiselect')
-      options[opt.name] = (multiVal[opt.name] || []).join(' ')
-    else options[opt.name] = form[opt.name] || ''
+  if (paramEntries.value.length) {
+    // 协议 v2：按 schema 序列化，与后端 coerce 约定一致
+    //（bool → 'true'/'false'，paths → JSON 数组串，int/其余 → 字符串；空串走 default/零值）
+    for (const { key, spec } of paramEntries.value) {
+      const v = schemaForm[key]
+      if (spec.type === 'bool') options[key] = v ? 'true' : 'false'
+      else if (spec.type === 'paths') options[key] = JSON.stringify(Array.isArray(v) ? v : [])
+      else options[key] = v == null ? '' : String(v)
+    }
+  } else {
+    for (const opt of current.value.options || []) {
+      if (opt.type === 'bool') options[opt.name] = boolVal[opt.name] ? 'true' : 'false'
+      else if (opt.type === 'multiselect')
+        options[opt.name] = (multiVal[opt.name] || []).join(' ')
+      else options[opt.name] = form[opt.name] || ''
+    }
   }
   // 透传当前工作目录与选中文件（同 handleRpc）
   if (props.cwd && !options.cwd) options.cwd = props.cwd
@@ -643,13 +878,20 @@ async function run() {
       cancelling.value = false
       watchLog(payload.log_path)
     } else {
-      // 同步插件：一次性拿回结果
-      result.value =
-        typeof payload?.log === 'string'
-          ? payload.log
-          : typeof payload === 'string'
-            ? payload
-            : JSON.stringify(payload, null, 2)
+      // 同步插件：一次性拿回结果；协议 v2 的结构化 result 优先（表格 / 键值），其次文本
+      const res = payload?.result
+      if (res != null && typeof res === 'object') {
+        resultObj.value = res
+      } else {
+        result.value =
+          typeof res === 'string' && res
+            ? res
+            : typeof payload?.log === 'string'
+              ? payload.log
+              : typeof payload === 'string'
+                ? payload
+                : JSON.stringify(payload, null, 2)
+      }
       ElMessage.success('执行完成')
     }
   } catch (e: any) {
@@ -774,6 +1016,13 @@ watch(locale, async () => {
   max-height: 240px;
   overflow: auto;
   white-space: pre-wrap;
+  font-size: 12px;
+}
+/* 协议 v2 结构化结果（表格 / 键值列表） */
+.plugin-result {
+  margin-top: 4px;
+  max-height: 320px;
+  overflow: auto;
   font-size: 12px;
 }
 /* 插件自带界面：iframe 由插件自己撑高度，最小高度保证空页面也不塌 */

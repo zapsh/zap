@@ -19,6 +19,22 @@ export interface PluginAction {
   [key: string]: string
 }
 
+/**
+ * `actions.<name>.params.<key>` 参数 schema（协议 v2）。
+ * 宿主在派发进 Lua 前校验 / coerce；前端据它自动生成声明式表单。
+ */
+export interface PluginParamSpec {
+  type: 'string' | 'text' | 'int' | 'bool' | 'path' | 'paths' | 'name' | 'url' | 'enum'
+  required?: boolean
+  default?: string | number | boolean | string[] | null
+  /** enum 的取值白名单 */
+  one_of?: string[]
+  /** 展示文案：字符串或多语言 map（{ 'zh-CN': …, 'en-US': … }），null = 回落 key 名 */
+  label?: string | Record<string, string> | null
+  desc?: string | Record<string, string> | null
+  placeholder?: string | Record<string, string> | null
+}
+
 /** 单个动作的元信息（`actions.<name>: { label, async, dangerous }` 写法时才有） */
 export interface PluginActionSpec {
   name: string
@@ -27,6 +43,10 @@ export interface PluginActionSpec {
   async?: boolean
   /** 破坏性动作：执行前宿主会二次确认，只读演示账号在后端被直接拒绝 */
   dangerous?: boolean
+  /** 参数 schema（协议 v2）；非空时宿主表单按它渲染，不再用插件级 options */
+  params?: Record<string, PluginParamSpec>
+  /** 该动作的生效执行身份（action 级 scope 覆盖插件级声明） */
+  scope?: string
 }
 
 export interface PluginInfo {

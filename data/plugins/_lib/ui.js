@@ -383,10 +383,96 @@
     )
   }
 
+  // ── 声明式表单（P3）──────────────────────────────
+  /**
+   * 按字段描述渲染控件，内置校验通过后回调 onSubmit(values)。
+   *
+   * spec 两种形态：
+   *   - 数组 [{ key, label, type, required, one_of, default, placeholder, desc }]
+   *   - 对象映射 { key: { type, ... } }（即 manifest actions.<name>.params 的形状）
+   * label / desc / placeholder 支持多语言 map，按面板语言取（同 zap.ui.t）。
+   *
+   * 控件映射：bool→checkbox、enum→select(one_of)、text→textarea、
+   * paths→多行文本（每行一个，兼容逗号分隔）、int→number、其余→text。
+   * onSubmit 收到原生类型：bool→boolean、paths→数组、其余→字符串。
+   * 内置校验：required 非空、int 非负整数、enum 在白名单内；失败弹 notify 且不提交。
+   *
+   * 用法：`box.appendChild(zap.ui.form(spec, function (values) { ... }))`
+   */
+  function form(spec, onSubmit, values) {
+    var fields = Array.isArray(spec)
+      ? spec.map(function (f) { return Object.assign({}, f, { key: f.key || f.name }) })
+      : Object.keys(spec || {}).map(function (k) { return Object.assign({}, spec[k], { key: k }) })
+    var wrap = el('div', { class: 'zui-section' })
+    var refs = []
+    fields.forEach(function (f) {
+      var field = el('div', { class: 'zui-field' })
+      var label = f.label == null ? f.key : String(t(f.label))
+      field.appendChild(el('label', { class: 'zui-label', text: label + (f.required ? ' *' : '') }))
+      var init = values && values[f.key] !== undefined ? values[f.key] : f.default
+      var input
+      if (f.type === 'bool') {
+        input = el('input', { type: 'checkbox' })
+        input.checked = init === true || init === 'true'
+      } else if (f.type === 'enum') {
+        input = el('select', { class: 'zui-select', style: 'width:100%' })
+        // 非必填且无默认值 → 首位放空选项（表示「未选择」）
+        if (!f.required && (init == null || init === '')) input.appendChild(el('option', { value: '', text: '' }))
+        ;(f.one_of || []).forEach(function (c) {
+          input.appendChild(el('option', { value: String(c), text: String(c) }))
+        })
+        if (init != null && init !== '') input.value = String(init)
+      } else if (f.type === 'text') {
+        input = el('textarea', { class: 'zui-textarea', rows: '3', placeholder: (f.placeholder == null ? '' : String(t(f.placeholder))) })
+        if (init != null) input.value = String(init)
+      } else if (f.type === 'paths') {
+        input = el('textarea', { class: 'zui-textarea', rows: '2', placeholder: (f.placeholder == null ? '每行一个路径' : String(t(f.placeholder))) })
+        if (Array.isArray(init)) input.value = init.join('\n')
+        else if (init != null) input.value = String(init)
+      } else {
+        input = el('input', {
+          class: 'zui-input',
+          type: f.type === 'int' ? 'number' : 'text',
+          placeholder: (f.placeholder == null ? '' : String(t(f.placeholder))),
+          style: 'width:100%',
+        })
+        if (init != null) input.value = String(init)
+      }
+      field.appendChild(input)
+      if (f.desc != null) field.appendChild(el('div', { class: 'zui-tip', text: String(t(f.desc)) }))
+      wrap.appendChild(field)
+      refs.push({ f: f, input: input })
+    })
+    var btn = el('button', { class: 'zui-btn', type: 'button', text: '提交' })
+    btn.addEventListener('click', function () {
+      var out = {}
+      refs.forEach(function (r) {
+        var f = r.f
+        if (f.type === 'bool') out[f.key] = !!r.input.checked
+        else if (f.type === 'paths')
+          out[f.key] = String(r.input.value).split(/[\n,]+/).map(function (s) { return s.trim() }).filter(Boolean)
+        else out[f.key] = r.input.value
+      })
+      for (var i = 0; i < refs.length; i++) {
+        var f = refs[i].f
+        var v = out[f.key]
+        var label = f.label == null ? f.key : String(t(f.label))
+        var empty = v === '' || v == null || (Array.isArray(v) && !v.length)
+        if (f.required && empty) return notify(label + ' 不能为空', 'error')
+        if (f.type === 'int' && !empty && !/^\d+$/.test(String(v))) return notify(label + ' 需为非负整数', 'error')
+        if (f.type === 'enum' && !empty && (f.one_of || []).length && f.one_of.indexOf(String(v)) < 0)
+          return notify(label + ' 取值不合法', 'error')
+      }
+      if (typeof onSubmit === 'function') onSubmit(out)
+    })
+    wrap.appendChild(el('div', { class: 'zui-row' }, [btn]))
+    return wrap
+  }
+
   ensureLang()
 
   zap.ui = {
-    version: '1.1',
+    version: '1.2',
     lang: currentLang(),
     t: t,
     localize: localize,
@@ -400,5 +486,6 @@
     tabs: tabs,
     diff: diff,
     busy: busy,
+    form: form,
   }
 })()
