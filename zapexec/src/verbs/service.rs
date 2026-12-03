@@ -20,6 +20,8 @@ pub async fn list() -> Response {
                         "active": r.active,
                         "sub": r.sub,
                         "description": r.description,
+                        // 开机自启：前端「自启」开关列直接消费
+                        "enabled": r.enabled,
                     })
                 })
                 .collect();

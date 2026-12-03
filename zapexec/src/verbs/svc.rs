@@ -20,6 +20,7 @@
 //! 新增 init 系统（如 sys-v / runit）只需补一个 [`ServiceManager`] 实现并在
 //! [`manager_impl`] 注册，无需改动上层调用方。
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -188,6 +189,8 @@ pub(crate) struct Row {
     pub active: String,
     pub sub: String,
     pub description: String,
+    /// 开机自启（来自 `list-unit-files` 的 enabled 状态）；查询失败按 false 处理
+    pub enabled: bool,
 }
 
 /// 服务是否存在（unit 已注册）—— systemd（总览页用，与管理器类型无关）。
@@ -286,6 +289,7 @@ pub(crate) fn list() -> Result<Vec<Row>, String> {
         });
     }
     let text = String::from_utf8_lossy(&o.stdout);
+    let enabled = unit_file_enabled_map();
     Ok(text
         .lines()
         .filter_map(|line| {
@@ -303,6 +307,7 @@ pub(crate) fn list() -> Result<Vec<Row>, String> {
             let sub = it.next().unwrap_or("").to_string();
             let description: Vec<&str> = it.collect();
             Some(Row {
+                enabled: enabled.get(&name).copied().unwrap_or(false),
                 name,
                 load,
                 active,
@@ -311,4 +316,30 @@ pub(crate) fn list() -> Result<Vec<Row>, String> {
             })
         })
         .collect())
+}
+
+/// 一次性取全部 service unit 的自启状态。
+///
+/// `list-units` 不含 enabled 信息，而逐 unit 跑 `is-enabled` 要 spawn 几百次
+/// 子进程——用 `list-unit-files` 一把梭再在内存里 join。
+fn unit_file_enabled_map() -> HashMap<String, bool> {
+    let mut map = HashMap::new();
+    if let Ok(o) = root_cmd(SYSTEMD_CTL)
+        .args([
+            "list-unit-files",
+            "--type=service",
+            "--no-legend",
+            "--no-pager",
+            "--plain",
+        ])
+        .output()
+    {
+        for line in String::from_utf8_lossy(&o.stdout).lines() {
+            let mut it = line.split_whitespace();
+            let Some(name) = it.next() else { continue };
+            let Some(state) = it.next() else { continue };
+            map.insert(name.to_string(), state == "enabled");
+        }
+    }
+    map
 }
