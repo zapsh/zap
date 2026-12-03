@@ -739,6 +739,7 @@ const enUS: Messages = {
     cacheConfirm:
       'This runs apt-get update / dnf makecache and may take tens of seconds. Continue?',
     cacheDone: 'Cache refreshed ({manager})',
+    cacheOutputTitle: 'Cache refresh output',
     presetTitle: 'Add a third-party repo',
     installedTitle: 'Added third-party repos',
     colName: 'Name',
@@ -750,6 +751,7 @@ const enUS: Messages = {
     colEnabled: 'State',
     colBackup: 'Backup file',
     add: 'Add',
+    presetAdded: 'Added',
     enabled: 'Enabled',
     disabled: 'Disabled',
     edit: 'Edit',
@@ -776,6 +778,7 @@ const enUS: Messages = {
     backupTitle: 'Repo file backups',
     backupHint:
       'Every switch, delete and restore backs up the original first; the latest 20 copies are kept.',
+    backupDirLabel: 'Backup directory',
     backupEmpty: 'No backups yet',
     backupPreviewTitle: 'Backup content',
     backupPreview: 'Preview',

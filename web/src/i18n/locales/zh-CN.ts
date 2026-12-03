@@ -769,6 +769,7 @@ export default {
     cacheConfirm:
       '将执行 apt-get update / dnf makecache 更新软件源索引，可能需要数十秒，确定继续？',
     cacheDone: '缓存已更新（{manager}）',
+    cacheOutputTitle: '缓存更新结果',
     presetTitle: '一键添加第三方源',
     installedTitle: '已添加的第三方源',
     colName: '名称',
@@ -780,6 +781,7 @@ export default {
     colEnabled: '状态',
     colBackup: '备份文件',
     add: '添加',
+    presetAdded: '已添加',
     enabled: '已启用',
     disabled: '已停用',
     edit: '编辑',
@@ -805,6 +807,7 @@ export default {
     saved: '已保存',
     backupTitle: '源文件备份',
     backupHint: '每次换源、删除、还原前都会自动备份原文件，保留最近 20 份。',
+    backupDirLabel: '备份目录',
     backupEmpty: '暂无备份',
     backupPreviewTitle: '备份内容',
     backupPreview: '预览',
