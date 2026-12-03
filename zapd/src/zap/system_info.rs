@@ -14,7 +14,7 @@ use human_bytes::human_bytes;
 /// System Info
 ///
 ///
-use sysinfo::{Disks, Networks, Product, System};
+use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, Networks, Product, RefreshKind, System};
 use systemstat::Platform;
 
 #[derive(Debug, Deserialize, Default, Serialize)]
@@ -191,7 +191,13 @@ pub async fn get_system_status(
     _: ValidatedClaims,
     Query(q): Query<HashMap<String, String>>,
 ) -> ZapJsonResult {
-    let mut sys = System::new_all();
+    // 只刷 CPU / 内存 / swap：new_all() 会全量枚举 /proc 进程表，本接口被面板
+    // 每 10s 轮询一次，返回值又完全不含进程信息，没必要付这个开销（同 job.rs）
+    let mut sys = System::new_with_specifics(
+        RefreshKind::nothing()
+            .with_cpu(CpuRefreshKind::everything())
+            .with_memory(MemoryRefreshKind::everything()),
+    );
     let load_avg = System::load_average();
 
     let systat = systemstat::System::new();
@@ -250,7 +256,7 @@ pub async fn get_system_status(
         (system_stats, network_stats)
     } else {
         let rows: Vec<db::models::SystemStatsModel> =
-            sqlx::query_as("select * from system_stats where created_at >= $1")
+            sqlx::query_as("select * from system_stats where created_at >= $1 order by created_at")
                 .bind(since)
                 .fetch_all(pool)
                 .await?;
@@ -266,10 +272,12 @@ pub async fn get_system_status(
                 swap_usage: r.swap_usage,
             })
             .collect();
+        // 每网卡一行，保持 name 维度（network 页要按网卡展示）；
+        // 排序交给前端按时间桶聚合，SQL 只保证稳定时间序
         let network_stats: Vec<db::models::NetworksStatsForDashboard> = sqlx::query_as(
             "select name, received,transmitted,packets_received,
     packets_transmitted,total_received,total_transmitted,
-    ipaddrs,created_at from networks_stats where created_at >= $1",
+    ipaddrs,created_at from networks_stats where created_at >= $1 order by created_at",
         )
         .bind(since)
         .fetch_all(pool)
@@ -559,7 +567,12 @@ async fn mem_modules_cached() -> Vec<MemModule> {
 
 /// 服务器信息概览：系统 / 处理器 / 内存 / 物理磁盘 / 使用率
 pub async fn get_system_overview() -> ZapJsonResult {
-    let mut sys = System::new_all();
+    // 同 get_system_status：服务器状态 info 页每 10s 轮询，无需进程表
+    let mut sys = System::new_with_specifics(
+        RefreshKind::nothing()
+            .with_cpu(CpuRefreshKind::everything())
+            .with_memory(MemoryRefreshKind::everything()),
+    );
     let load_avg = System::load_average();
     sys.refresh_cpu_usage();
 

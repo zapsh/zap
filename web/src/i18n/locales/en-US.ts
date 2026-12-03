@@ -2458,7 +2458,7 @@ const enUS: Messages = {
 
   /** Server status - Server Monitor (live charts) */
   statusMonitor: {
-    hint: 'Live CPU / memory / system load / network charts, refreshed every 5 seconds.',
+    hint: 'Live CPU / memory / system load / network charts, refreshed every 10 seconds (matching the sampling interval).',
   },
 
   /** Live system charts (shared by Server Monitor / dashboard) */
