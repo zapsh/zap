@@ -63,19 +63,27 @@ const updateCache = ref(true)
 const previewVisible = ref(false)
 const changes = ref<SwitchChange[]>([])
 const applying = ref(false)
+const previewing = ref(false)
 const cacheUpdating = ref(false)
+// 更新缓存的命令输出：源里有 404 / GPG 报错时只体现在输出里，不展示管理员无从判断
+const cacheOutputVisible = ref(false)
+const cacheResult = ref<{ manager: string; output: string }>({ manager: '', output: '' })
 
 const cnMirrors = computed(() => catalog.value?.mirrors.filter((m) => m.region === 'cn') ?? [])
 const intlMirrors = computed(() => catalog.value?.mirrors.filter((m) => m.region === 'intl') ?? [])
 // family / suite 只有 catalog（zapd 侧识别）才带；status 里的 distro 仅用于展示
 const isRpm = computed(() => catalog.value?.distro.family === 'rhel')
 const supported = computed(() => catalog.value?.switchable ?? false)
+/** 选中镜像的实际地址，展示在 select 下方供换源前确认 */
+const selectedMirror = computed(() => catalog.value?.mirrors.find((m) => m.id === mirrorId.value))
 
 // ── 第三方源 ──
 const presets = computed(() => catalog.value?.presets ?? [])
 const thirdPartyFiles = computed(
   () => (status.value?.files ?? []).filter((f) => f.kind !== 'main'),
 )
+/** 已存在的源文件名集合：预设表格里据此标「已添加」，避免重复添加同名文件 */
+const installedNames = computed(() => new Set((status.value?.files ?? []).map((f) => f.name)))
 
 // ── 系统已存在的源（条目级，apt 系）──
 const existingEntries = computed(() => status.value?.entries ?? [])
@@ -90,6 +98,8 @@ function entryFile(name: string) {
 // ── 备份 ──
 const backups = ref<RepoBackup[]>([])
 const backupDir = ref('')
+/** 倒序展示：要还原的几乎都是最近一次操作前的那份 */
+const sortedBackups = computed(() => [...backups.value].sort((a, b) => b.mtime - a.mtime))
 const restoreVisible = ref(false)
 const restoreBackupName = ref('')
 const restoreTarget = ref('')
@@ -150,6 +160,7 @@ async function loadBackups() {
 
 async function doPreview() {
   if (!mirrorId.value) return
+  previewing.value = true
   try {
     const res = await previewSwitch(mirrorId.value, includeEpel.value && isRpm.value)
     changes.value = res.data.changes ?? []
@@ -160,6 +171,8 @@ async function doPreview() {
     previewVisible.value = true
   } catch {
     /* handled */
+  } finally {
+    previewing.value = false
   }
 }
 
@@ -198,12 +211,24 @@ async function doUpdateCache() {
   cacheUpdating.value = true
   try {
     const res = await updateRepoCache()
-    ElMessage.success(t('softwareRepo.cacheDone', { manager: res.data?.manager ?? '' }))
+    // 输出里可能有「某个源 404 / GPG 校验失败」这类非致命报错，弹出来让管理员看见
+    cacheResult.value = { manager: res.data?.manager ?? '', output: res.data?.output ?? '' }
+    cacheOutputVisible.value = true
   } catch {
     /* handled */
   } finally {
     cacheUpdating.value = false
   }
+}
+
+/** 切到备份 tab 时拉一次最新列表（换源 / 删除等操作都会新产生备份） */
+function onTabChange(name: string | number) {
+  if (name === 'backup') void loadBackups()
+}
+
+/** 头部刷新：源文件清单与备份一起拉，避免「刷了一半」 */
+function refreshAll() {
+  return Promise.all([load(), loadBackups()])
 }
 
 // ── 文件编辑 / 新建（预设添加、手工新建、编辑已有文件共用） ──
@@ -372,7 +397,7 @@ onMounted(() => {
             </el-tag>
           </div>
           <div class="head-right">
-            <el-button :icon="Refresh" circle :loading="loading" @click="load" />
+            <el-button :icon="Refresh" circle :loading="loading" @click="refreshAll" />
             <el-button
               type="primary"
               :icon="CloudDownload"
@@ -412,7 +437,9 @@ onMounted(() => {
       </el-descriptions>
     </el-card>
 
-    <el-tabs v-model:active-tab="activeTab" style="margin-top: 16px">
+    <!-- 注意：el-tabs 只认 v-model（model-value），写成 v-model:active-tab 会没有任何
+         激活页签，三个 pane 全部不渲染（整页看似「折叠」） -->
+    <el-tabs v-model="activeTab" style="margin-top: 16px" @tab-change="onTabChange">
       <!-- ── 换源 ── -->
       <el-tab-pane :label="t('softwareRepo.tabSwitch')" name="switch">
         <el-card shadow="never">
@@ -433,10 +460,16 @@ onMounted(() => {
             <el-checkbox v-model="updateCache">
               {{ t('softwareRepo.updateCacheAfter') }}
             </el-checkbox>
-            <el-button type="primary" :disabled="!supported || !isAdmin" @click="doPreview">
+            <el-button
+              type="primary"
+              :loading="previewing"
+              :disabled="!supported || !isAdmin"
+              @click="doPreview"
+            >
               {{ t('softwareRepo.preview') }}
             </el-button>
           </div>
+          <div v-if="selectedMirror" class="form-tip mirror-url">{{ selectedMirror.url }}</div>
           <el-alert
             style="margin-top: 12px"
             :title="t('softwareRepo.switchHint')"
@@ -486,6 +519,14 @@ onMounted(() => {
             <el-table-column :label="t('softwareRepo.colName')" min-width="160">
               <template #default="{ row }">
                 <el-tag size="small" type="primary">{{ presetLabel(row) }}</el-tag>
+                <el-tag
+                  v-if="installedNames.has(row.file)"
+                  size="small"
+                  type="success"
+                  style="margin-left: 6px"
+                >
+                  {{ t('softwareRepo.presetAdded') }}
+                </el-tag>
               </template>
             </el-table-column>
             <el-table-column :label="t('softwareRepo.colDesc')" min-width="300">
@@ -608,7 +649,10 @@ onMounted(() => {
             :closable="false"
             show-icon
           />
-          <el-table :data="backups" stripe size="small">
+          <div v-if="backupDir" class="form-tip backup-dir">
+            {{ t('softwareRepo.backupDirLabel') }}: {{ backupDir }}
+          </div>
+          <el-table :data="sortedBackups" stripe size="small">
             <el-table-column prop="name" :label="t('softwareRepo.colBackup')" min-width="260" />
             <el-table-column :label="t('softwareRepo.colSize')" width="100">
               <template #default="{ row }">{{ formatSize(row.size) }}</template>
@@ -732,6 +776,21 @@ onMounted(() => {
         <el-button @click="backupPreviewVisible = false">{{ t('common.close') }}</el-button>
       </template>
     </el-dialog>
+
+    <!-- 更新缓存结果 -->
+    <el-dialog v-model="cacheOutputVisible" :title="t('softwareRepo.cacheOutputTitle')" width="720px">
+      <el-alert
+        style="margin-bottom: 12px"
+        :title="t('softwareRepo.cacheDone', { manager: cacheResult.manager })"
+        type="success"
+        :closable="false"
+        show-icon
+      />
+      <pre class="code-preview backup-preview">{{ cacheResult.output }}</pre>
+      <template #footer>
+        <el-button @click="cacheOutputVisible = false">{{ t('common.close') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -796,6 +855,16 @@ onMounted(() => {
     font-size: 12px;
     line-height: 1.5;
     color: var(--el-text-color-secondary);
+  }
+
+  .mirror-url {
+    margin-top: 8px;
+    word-break: break-all;
+  }
+
+  .backup-dir {
+    margin-bottom: 8px;
+    word-break: break-all;
   }
 
   .backup-preview {
