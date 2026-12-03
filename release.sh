@@ -5,6 +5,9 @@
 #   ./release.sh 1.5.0 // bump on a new branch (default, open PR to merge)
 #   ./release.sh --bump        // 不手写版本号：读 Cargo.toml 自动 +patch（1.7.10 -> 1.7.11）
 #   ./release.sh --bump minor  // 自动 +minor -> 1.8.0；--bump major -> 2.0.0；--bump=patch 同 --bump
+#   ./release.sh --start docs/foo  // 从最新 main 拉开发分支（纯 git，不碰版本号）
+#   ./release.sh --finish ["msg"]  // 开发完：未提交改动以 msg 自动提交，推送并用 gh 开 PR
+#   ./release.sh --land            // PR 合并后：切回 main 同步，清理已合并分支
 #   ./release.sh 1.5.0 --no-branch // bump on current branch (no new branch, no tag)
 #   ./release.sh 1.5.0 --tag    // 打 tag 后再跑 --sync
 #   ./release.sh 1.5.0 --sync  // mirror GitHub Release assets to COS + Cloudflare, publish latest.txt + install scripts
@@ -12,6 +15,7 @@
 #
 # Usage:
 #   ./release.sh <version|--bump [major|minor|patch]> [--no-branch] [--tag] [--no-latest] [--sync] [--sync-tag]
+#   ./release.sh --start <branch> | --finish | --land
 #   <version>   semver, e.g. 1.5.1  (no leading v; the pushed tag is v<version>)
 #
 #   --bump[=level]  自动递增 [workspace.package].version，level 默认 patch。
@@ -19,7 +23,8 @@
 #
 #   Default (contributor PR flow):
 #     bump version -> create branch bump-version-v<ver> -> commit -> push branch
-#     (no tag; open a PR to merge, then run --tag on main)
+#     -> auto-open PR (title "release: v<ver>") when gh is available, else open it manually
+#     (no tag; merge the PR, then run --tag on main)
 #   --no-branch (repo owner):
 #     bump version -> commit -> push current branch (no new branch, no tag)
 #   --tag (repo owner, release):
@@ -93,9 +98,26 @@ SYNC=0
 SYNC_TAG=0
 BUMP_LEVEL=""
 VERSION=""
+DEV_ACTION=""
+BRANCH_NAME=""
+FINISH_MSG=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --start)
+            DEV_ACTION="start"
+            case "${2:-}" in
+                ""|-*) die "--start 需要分支名，例：./release.sh --start docs/foo" ;;
+                *) BRANCH_NAME="$2"; shift 2 ;;
+            esac ;;
+        --finish)
+            # 可选携带提交信息：./release.sh --finish "feat: xxx"（工作区有改动时用它提交）
+            DEV_ACTION="finish"
+            case "${2:-}" in
+                ""|-*) shift ;;
+                *)     FINISH_MSG="$2"; shift 2 ;;
+            esac ;;
+        --land)   DEV_ACTION="land"; shift ;;
         --no-branch) NO_BRANCH=1; shift ;;
         --tag)       WITH_TAG=1; NO_BRANCH=1; shift ;;
         --no-latest) NO_LATEST=1; shift ;;
@@ -122,6 +144,85 @@ while [[ $# -gt 0 ]]; do
             VERSION="$1"; shift ;;
     esac
 done
+
+# ── 开发分支工作流（--start / --finish / --land）────────────
+# 纯 git 分支操作，不改版本号、不打 tag，与发布流程互斥。
+if [ -n "$DEV_ACTION" ]; then
+    git rev-parse --git-dir >/dev/null 2>&1 || die "不在 git 仓库内"
+    case "$DEV_ACTION" in
+        start)
+            git check-ref-format "refs/heads/$BRANCH_NAME" \
+                || die "非法分支名：'$BRANCH_NAME'（不能含 : ^ ~ ? * [ \\ 空格，不能以 .lock 结尾；建议 feat/xxx 风格）"
+            git show-ref --verify --quiet "refs/heads/$BRANCH_NAME" \
+                && die "分支已存在：$BRANCH_NAME（git checkout $BRANCH_NAME 直接切过去即可）"
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+                info "工作区不干净，未提交改动将随切换带到新分支"
+            fi
+            git checkout "$RELEASE_BRANCH" || die "切到 $RELEASE_BRANCH 失败"
+            git pull --ff-only origin "$RELEASE_BRANCH" \
+                || die "$RELEASE_BRANCH 无法快进；本地若有未推送提交，先走 --finish 开 PR"
+            git checkout -b "$BRANCH_NAME" || die "创建分支失败：$BRANCH_NAME"
+            ok "已创建并切换到 $BRANCH_NAME（基于最新 $RELEASE_BRANCH）"
+            ;;
+        finish)
+            cur=$(git rev-parse --abbrev-ref HEAD)
+            [ "$cur" != "$RELEASE_BRANCH" ] || die "--finish 应在开发分支上执行（当前在 $RELEASE_BRANCH）"
+            # 已跟踪文件的未提交改动：自动带上（消息来自参数；缺失且有终端则交互询问）
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+                if [ -z "$FINISH_MSG" ] && [ -t 0 ]; then
+                    printf '未提交改动的提交信息（回车放弃）: '
+                    IFS= read -r FINISH_MSG || true
+                fi
+                [ -n "$FINISH_MSG" ] \
+                    || die "有未提交改动，请带提交信息：./release.sh --finish \"feat: xxx\""
+                git add -u
+                git commit -q -m "$FINISH_MSG"
+                ok "已提交：$FINISH_MSG"
+            elif [ -n "$FINISH_MSG" ]; then
+                warn "工作区干净，--finish 携带的提交信息用不上，忽略"
+            fi
+            if git status --porcelain | grep -q '^?? '; then
+                warn "未跟踪文件不会进入提交：$(git status --porcelain | awk '$1 == "??" {print $2}' | head -3 | tr '\n' ' ')…"
+            fi
+            ahead=$(git rev-list --count "origin/$RELEASE_BRANCH..$cur" 2>/dev/null || echo 0)
+            [ "$ahead" -gt 0 ] \
+                || die "当前分支相对 $RELEASE_BRANCH 没有提交（改动也未提交），无内容可推/可开 PR"
+            git push -u origin "$cur" || die "push 失败"
+            if command -v gh >/dev/null 2>&1 \
+                && PR_URL=$(gh pr create --base "$RELEASE_BRANCH" --head "$cur" --fill 2>/dev/null); then
+                ok "PR 已创建：$PR_URL"
+            else
+                ok "已推送 $cur，请手动开 PR 进 $RELEASE_BRANCH"
+            fi
+            info "PR 合并后回本分支目录跑 ./release.sh --land 收尾"
+            ;;
+        land)
+            cur=$(git rev-parse --abbrev-ref HEAD)
+            [ "$cur" != "$RELEASE_BRANCH" ] || die "--land 应在已合并的开发分支上执行（当前在 $RELEASE_BRANCH）"
+            git checkout "$RELEASE_BRANCH" || die "切到 $RELEASE_BRANCH 失败"
+            git pull --ff-only origin "$RELEASE_BRANCH" \
+                || die "$RELEASE_BRANCH 与远端分叉；squash 合并过的分支别再 merge，把未合并的提交 cherry-pick 过来即可"
+            # squash 合并后 -d 会误判"未合并"，用 gh 查 PR 状态兜底
+            merged=""
+            if command -v gh >/dev/null 2>&1; then
+                merged=$(gh pr list --head "$cur" --state merged --json number -q '.[0].number' 2>/dev/null || true)
+            fi
+            if git branch -d "$cur" 2>/dev/null; then
+                ok "本地分支已删除：$cur"
+            elif [ -n "$merged" ]; then
+                git branch -D "$cur" && ok "PR #$merged 已合并，本地分支已删除：$cur"
+            else
+                warn "分支 $cur 有未合并提交，保留（PR 还没合？）"
+            fi
+            if [ -n "$merged" ] && git ls-remote --exit-code --heads origin "$cur" >/dev/null 2>&1; then
+                git push origin --delete "$cur" >/dev/null 2>&1 \
+                    && ok "远端分支已删除：$cur" || warn "远端分支 $cur 删除失败（可能已被自动删除）"
+            fi
+            ok "$RELEASE_BRANCH 已同步最新，可 ./release.sh --start <branch> 开新任务"
+            ;;
+    esac
+    exit 0
+fi
 
 # 常见误用：./release.sh minor --bump（level 被当成了版本号）
 case "$VERSION" in
@@ -334,7 +435,22 @@ else
     git commit -q -m "chore(release): v$VERSION"
     git push origin "$(git rev-parse --abbrev-ref HEAD)" >/dev/null
     if [ "$NO_BRANCH" -ne 1 ]; then
-        ok "version set, committed & pushed to branch $BUMP_BRANCH_NAME (open a PR into $RELEASE_BRANCH)"
+        # 有 gh 就直接把 PR 开了，标题/正文可控；没有再退回手动开 PR 提示
+        PR_URL=""
+        if command -v gh >/dev/null 2>&1; then
+            if [ -n "$CURRENT" ]; then
+                PR_BODY="自动 bump：$CURRENT -> $VERSION。合并后在 $RELEASE_BRANCH 上执行 \`./release.sh $VERSION --tag\` 触发发布。"
+            else
+                PR_BODY="发布 v$VERSION。合并后在 $RELEASE_BRANCH 上执行 \`./release.sh $VERSION --tag\` 触发发布。"
+            fi
+            PR_URL=$(gh pr create --base "$RELEASE_BRANCH" --head "$BUMP_BRANCH_NAME" \
+                --title "release: v$VERSION" --body "$PR_BODY" 2>/dev/null)
+        fi
+        if [ -n "$PR_URL" ]; then
+            ok "PR 已创建：$PR_URL"
+        else
+            ok "version set, committed & pushed to branch $BUMP_BRANCH_NAME (open a PR into $RELEASE_BRANCH)"
+        fi
     else
         ok "version set, committed & pushed to $(git rev-parse --abbrev-ref HEAD)"
     fi
@@ -369,7 +485,11 @@ if [ "$WITH_TAG" -eq 1 ]; then
 else
     echo "  Tag:       (none; run with --tag to release)"
     if [ "$NO_BRANCH" -ne 1 ]; then
-        echo "  Branch:    bump-version-v$VERSION (open PR to merge)"
+        if [ -n "${PR_URL:-}" ]; then
+            echo "  PR:        $PR_URL"
+        else
+            echo "  Branch:    bump-version-v$VERSION (open PR to merge)"
+        fi
     else
         echo "  Branch:    $RELEASE_BRANCH (pushed, no tag)"
     fi
