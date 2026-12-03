@@ -200,7 +200,10 @@ fn http_get_bytes_progress(url: &str, log: Option<&Path>) -> Result<Vec<u8>, Zap
     if let Some(p) = log {
         append_log_line(
             p,
-            &format!("Download complete, {} MB total", buf.len() / 1024 / 1024 + 1),
+            &format!(
+                "Download complete, {} MB total",
+                buf.len() / 1024 / 1024 + 1
+            ),
         );
     }
     Ok(buf)
@@ -560,7 +563,10 @@ async fn run_update_background(p: PreparedUpdate) {
     let stage = match download_and_stage(&p.channel, &p.latest, &p.run_id).await {
         Ok(s) => s,
         Err(e) => {
-            append_log_line(Path::new(&p.log_path), &format!("Download or unpack failed: {e}"));
+            append_log_line(
+                Path::new(&p.log_path),
+                &format!("Download or unpack failed: {e}"),
+            );
             ast::finish_run(&p.run_id, "failed", -1).await;
             record_check(&p.latest, true, &e.to_string());
             UPGRADING.store(false, Ordering::SeqCst);

@@ -133,10 +133,7 @@ struct RunCtx {
 }
 
 fn log_line(log_path: &str, s: &str) {
-    let line = format!(
-        "[{}] {s}",
-        chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
-    );
+    let line = format!("[{}] {s}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
     if ECHO.load(Ordering::SeqCst) {
         println!("{line}");
     }
@@ -326,7 +323,10 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
         log_line(&ctx.log, "No updatable binaries in the package, aborting");
         return 1;
     }
-    log_line(&ctx.log, &format!("Binaries to update: {}", targets.join(", ")));
+    log_line(
+        &ctx.log,
+        &format!("Binaries to update: {}", targets.join(", ")),
+    );
 
     // 3) 备份当前二进制到 data/upgrade/backup/{ts}-{version}/
     let ts = SystemTime::now()
@@ -407,7 +407,10 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
         if svc_cmd(&restart_args(&unit)) {
             log_line(&ctx.log, &format!("{unit} restarted"));
         } else {
-            log_line(&ctx.log, &format!("Failed to restart {unit}, rolling back {svc}"));
+            log_line(
+                &ctx.log,
+                &format!("Failed to restart {unit}, rolling back {svc}"),
+            );
             failed.push(svc.to_string());
         }
     }
@@ -418,14 +421,22 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
             let dst = dir.join(svc);
             if fs::copy(&src, &dst).is_ok() {
                 let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
-                log_line(&ctx.log, &format!("{svc} rolled back to the previous version"));
+                log_line(
+                    &ctx.log,
+                    &format!("{svc} rolled back to the previous version"),
+                );
             }
         }
         let unit = service_unit(svc);
         if svc_cmd(&restart_args(&unit)) {
             log_line(&ctx.log, &format!("{unit} restarted after rollback"));
         } else {
-            log_line(&ctx.log, &format!("{unit} still fails to start after rollback; manual intervention required"));
+            log_line(
+                &ctx.log,
+                &format!(
+                    "{unit} still fails to start after rollback; manual intervention required"
+                ),
+            );
         }
     }
 
@@ -435,14 +446,20 @@ fn run_upgrade(ctx: &RunCtx) -> i32 {
         } else {
             log_line(
                 &ctx.log,
-                &format!("Upgrade complete ({} need a manual restart to take effect)", manual.join(", ")),
+                &format!(
+                    "Upgrade complete ({} need a manual restart to take effect)",
+                    manual.join(", ")
+                ),
             );
         }
         0
     } else {
         log_line(
             &ctx.log,
-            &format!("Upgrade not fully successful (failed services: {})", failed.join(", ")),
+            &format!(
+                "Upgrade not fully successful (failed services: {})",
+                failed.join(", ")
+            ),
         );
         1
     }
@@ -511,7 +528,10 @@ fn sync_docs(stage: &Path, dir: &Path, log: &str) {
     };
     let dst = dir.join("data/www/html");
     if let Err(e) = fs::create_dir_all(&dst) {
-        log_line(log, &format!("Failed to create the docs directory ({e}), skipping docs sync"));
+        log_line(
+            log,
+            &format!("Failed to create the docs directory ({e}), skipping docs sync"),
+        );
         return;
     }
     let mut copied = 0usize;
@@ -597,7 +617,9 @@ fn target_arch() -> Result<&'static str, String> {
     match std::env::consts::ARCH {
         "x86_64" => Ok("amd64"),
         "aarch64" => Ok("arm64"),
-        other => Err(format!("Automatic upgrade is not supported on this architecture: {other}")),
+        other => Err(format!(
+            "Automatic upgrade is not supported on this architecture: {other}"
+        )),
     }
 }
 
@@ -782,7 +804,9 @@ fn verify_local_pkg(
                 _ => {
                     log_line(
                         log,
-                        &format!("{side} not found, skipping sha256 check (specify one with --sha256)"),
+                        &format!(
+                            "{side} not found, skipping sha256 check (specify one with --sha256)"
+                        ),
                     );
                     return Ok(());
                 }
@@ -815,7 +839,10 @@ fn stage_local_pkg(
     if data.is_empty() {
         return Err(format!("Local package is empty: {pkg}"));
     }
-    log_line(log, &format!("Local release package: {pkg} ({} bytes)", data.len()));
+    log_line(
+        log,
+        &format!("Local release package: {pkg} ({} bytes)", data.len()),
+    );
     verify_local_pkg(pkg, &data, sha256, no_verify, log)?;
     let stage = unpack_into_stage(&data, version, dir)?;
     // 解包完再看一眼：包里真有二进制吗（空包 / 拿成了外层离线包都会走到这里）
@@ -993,7 +1020,10 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
         return 1;
     }
     if list {
-        log_line(log, &format!("Available backups ({}, oldest to newest):", root.display()));
+        log_line(
+            log,
+            &format!("Available backups ({}, oldest to newest):", root.display()),
+        );
         for (name, p) in &entries {
             let bins: Vec<&str> = BINS
                 .iter()
@@ -1011,7 +1041,9 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
             None => {
                 log_line(
                     log,
-                    &format!("Backup {name} not found (use rollback --list to see available backups)"),
+                    &format!(
+                        "Backup {name} not found (use rollback --list to see available backups)"
+                    ),
                 );
                 return 1;
             }
@@ -1057,7 +1089,10 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
         restored.push(b);
     }
     if restored.is_empty() && !has_db {
-        log_line(log, "The backup contains no restorable binaries or database");
+        log_line(
+            log,
+            "The backup contains no restorable binaries or database",
+        );
         return 1;
     }
 
@@ -1071,7 +1106,10 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
             let _ = fs::remove_file(dir.join("data/zap.db-shm"));
             log_line(log, "Database snapshot restored");
         } else {
-            log_line(log, "Failed to restore the database snapshot; manual intervention required");
+            log_line(
+                log,
+                "Failed to restore the database snapshot; manual intervention required",
+            );
             return 1;
         }
     }
@@ -1085,14 +1123,19 @@ fn cmd_rollback(list: bool, to: &Option<String>, dir: &Path, log: &str) -> i32 {
         if !unit_managed(&unit) {
             log_line(
                 log,
-                &format!("{unit} is not registered as a system service; the old binaries / database are restored, restart {svc} manually to take effect"),
+                &format!(
+                    "{unit} is not registered as a system service; the old binaries / database are restored, restart {svc} manually to take effect"
+                ),
             );
             continue;
         }
         if svc_cmd(&restart_args(&unit)) {
             log_line(log, &format!("{unit} restarted"));
         } else {
-            log_line(log, &format!("Failed to restart {unit}; manual intervention required"));
+            log_line(
+                log,
+                &format!("Failed to restart {unit}; manual intervention required"),
+            );
             return 1;
         }
     }
