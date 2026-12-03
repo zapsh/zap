@@ -295,7 +295,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Monitor, Cpu, DataLine, Box, Folder } from '@/icons'
 import { getSystemOverview } from '@/api/dashboard.ts'
@@ -307,6 +307,10 @@ const info = ref<Record<string, any>>({})
 
 let timer: ReturnType<typeof setInterval> | undefined
 let destroyed = false
+// 本页挂在 NavPillPanels 的 KeepAlive 里：切走 pill 不会 unmount，
+// 不加这组标记的话 setInterval 会在后台一直打 /system/overview
+let pageActive = true
+let booted = false
 
 const fmtLoad = (v: number) => (v == null ? '-' : v.toFixed(2))
 const fmtFreq = (mhz: number) => (mhz ? `${(mhz / 1000).toFixed(2)} GHz` : '-')
@@ -319,15 +323,53 @@ const fetchOverview = async () => {
   info.value = resp.data
 }
 
+function stopPoll() {
+  if (timer) {
+    clearInterval(timer)
+    timer = undefined
+  }
+}
+
+function startPoll() {
+  stopPoll()
+  if (!pageActive || document.hidden) return
+  // 采集端 10s 落库一次，再密也只是重复点
+  timer = setInterval(fetchOverview, 10000)
+}
+
+function onVisibility() {
+  if (document.hidden) stopPoll()
+  else {
+    void fetchOverview()
+    startPoll()
+  }
+}
+
 onMounted(async () => {
   await fetchOverview()
   if (destroyed) return
-  timer = setInterval(fetchOverview, 5000)
+  booted = true
+  startPoll()
+  document.addEventListener('visibilitychange', onVisibility)
+})
+
+// 切回本页立刻补一次数据，别等下一个 tick
+onActivated(() => {
+  pageActive = true
+  if (!booted) return
+  void fetchOverview()
+  startPoll()
+})
+
+onDeactivated(() => {
+  pageActive = false
+  stopPoll()
 })
 
 onUnmounted(() => {
   destroyed = true
-  if (timer) clearInterval(timer)
+  stopPoll()
+  document.removeEventListener('visibilitychange', onVisibility)
 })
 </script>
 

@@ -17,7 +17,7 @@
  * 服务器状态 → Server Monitor：CPU / 内存 / 系统负载 / 网络实时图表。
  *
  * 与首页「系统信息」是同一个组件（`@/components/SystemMonitor.vue`），
- * 数据来自 `/system/status`，默认每 5 秒刷新一次。
+ * 数据来自 `/system/status`，默认每 10 秒刷新一次（对齐聚采落库粒度）。
  */
 import { useI18n } from 'vue-i18n'
 import SystemMonitor from '@/components/SystemMonitor.vue'

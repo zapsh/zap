@@ -2418,7 +2418,7 @@ export default {
 
   /** 服务器状态 - Server Monitor（实时监控图表） */
   statusMonitor: {
-    hint: 'CPU / 内存 / 系统负载 / 网络实时曲线，每 5 秒自动刷新（数据来自系统状态采样）。',
+    hint: 'CPU / 内存 / 系统负载 / 网络实时曲线，每 10 秒自动刷新（与系统状态采样粒度一致）。',
   },
 
   /** 系统实时监控图表（Server Monitor / 首页共用组件） */

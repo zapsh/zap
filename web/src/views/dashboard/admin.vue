@@ -314,6 +314,7 @@ const dashPlugins = computed<PluginInfo[]>(() => {
   return Array.isArray(list) ? list : []
 })
 import { formatBytes } from '@/utils/fmt'
+import { aggregateNetPoints } from '@/utils/net-metrics'
 import { isArray } from '@/utils/validate'
 import {
   emptyDashboardCounts,
@@ -697,23 +698,14 @@ const netStats = computed<NetStatPoint[]>(() => {
 })
 
 /**
- * 实时网络速率：节点侧每 10s 记一次各网卡增量，取最后一个时间桶求和折算成 B/s。
+ * 实时网络速率：库里存的 received/transmitted 已是各网卡的 B/s 速率
+ * （采集端做过 增量/10s 窗口），取最后一个时间桶求和即可——旧实现又除了
+ * 一次 10，显示值恒为真实速率的 1/10；聚合工具会剔除 lo/虚拟口防止重复计数。
  */
 const netRate = computed(() => {
-  const points = netStats.value
-  if (!points.length) return { rx: 0, tx: 0 }
-  const lastTs = points.reduce((m, p) => (p.created_at > m ? p.created_at : m), 0)
-  const seen = new Set<string>()
-  let rx = 0
-  let tx = 0
-  for (let i = points.length - 1; i >= 0; i--) {
-    const p = points[i]
-    if (p.created_at !== lastTs || seen.has(p.name)) continue
-    seen.add(p.name)
-    rx += Number(p.received) || 0
-    tx += Number(p.transmitted) || 0
-  }
-  return { rx: rx / 10, tx: tx / 10 }
+  const pts = aggregateNetPoints(netStats.value as unknown as Record<string, any>[])
+  const last = pts[pts.length - 1]
+  return { rx: last?.down ?? 0, tx: last?.up ?? 0 }
 })
 
 function rateText(v: number): string {

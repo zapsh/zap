@@ -72,7 +72,7 @@ let timer: ReturnType<typeof setInterval> | undefined
 let destroyed = false
 
 // 时间范围：实时高频轮询；历史范围一次加载降采样数据（不自动轮询）
-const { range, isLive, refreshing, epoch, run, startPolling, stopPolling } = useMonitorRange(
+const { range, refreshing, epoch, run, startPolling, stopPolling } = useMonitorRange(
   (r, ep) => FetchRTStatus(r, ep),
   5,
 )
@@ -182,14 +182,11 @@ const FetchRTStatus = async (rangeValue?: string, reqEpoch?: number) => {
     netCards.value = netNames.value.map((name) => {
       const samples = history[name]
       const latest = samples[samples.length - 1]
+      // received/transmitted 入库即 B/s 速率（采集端已除过 10s 窗口），直接展示。
+      // 旧代码在 live 下把它俩当累计字节数做差分，算出来的是无意义的速率噪声差
       let downRate = ''
       let upRate = ''
-      if (samples.length >= 2 && isLive.value) {
-        const prev = samples[samples.length - 2]
-        const dt = Math.max(latest.created_at - prev.created_at, 1)
-        downRate = `${formatBytes(Math.max(latest.received - prev.received, 0) / dt)}/s`
-        upRate = `${formatBytes(Math.max(latest.transmitted - prev.transmitted, 0) / dt)}/s`
-      } else if (latest) {
+      if (latest) {
         downRate = `${formatBytes(latest.received)}/s`
         upRate = `${formatBytes(latest.transmitted)}/s`
       }

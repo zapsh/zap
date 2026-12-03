@@ -46,24 +46,33 @@
  * 数据来自 `/system/status`，由组件自行按 `refreshSecs` 轮询；
  * 首页已不再内嵌本组件，现由「服务器状态 → Server Monitor」使用。
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  computed,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import Chart from 'chart.js/auto'
 import { applyChartTheme, watchChartTheme } from '@/utils/chart-theme'
 import { isArray } from '@/utils/validate'
 import { formatBytes } from '@/utils/fmt'
+import { aggregateNetPoints } from '@/utils/net-metrics'
 import { getRTStatus } from '@/api/dashboard.ts'
 import { monitorTimeLabel, useMonitorRange } from '@/composables/useMonitorRange'
 import MonitorRangePicker from '@/components/MonitorRangePicker.vue'
 
 const props = withDefaults(
   defineProps<{
-    /** 轮询间隔（秒） */
+    /** 轮询间隔（秒）：对齐聚采端 10s 落库粒度，轮询更密也只是拿重复点 */
     refreshSecs?: number
     /** 是否在每张图表右上角显示刷新倒计时 */
     showRefreshHint?: boolean
   }>(),
-  { refreshSecs: 5, showRefreshHint: false },
+  { refreshSecs: 10, showRefreshHint: false },
 )
 
 /** 实时数据回传：调用方（仪表盘）用它更新环形指标等 */
@@ -334,14 +343,18 @@ function updateCharts(resp: Record<string, any>) {
   loadavg_chart.data.datasets[2].data = fifteen_data
   loadavg_chart.update('none')
 
-  const net_stats = isArray(resp.network_stats) ? resp.network_stats : []
+  // 每 10s 每个网卡各一行（lo/docker0/…），直接逐行入曲线会让同一时刻
+  // 多个口径互相穿插；先聚合成按时间桶排序的整机速率（剔除虚拟口防重复计数）
+  const netPoints = aggregateNetPoints(
+    isArray(resp.network_stats) ? (resp.network_stats as Record<string, any>[]) : [],
+  )
   const net_labels: string[] = []
   const up_data: number[] = []
   const down_data: number[] = []
-  net_stats.forEach((element: Record<string, any>) => {
-    net_labels.push(timeLabel(element.created_at))
-    up_data.push(parseFloat((Number(element.transmitted || 0) / 1024).toFixed(2)))
-    down_data.push(parseFloat((Number(element.received || 0) / 1024).toFixed(2)))
+  netPoints.forEach((p) => {
+    net_labels.push(timeLabel(p.ts))
+    up_data.push(parseFloat((p.up / 1024).toFixed(2)))
+    down_data.push(parseFloat((p.down / 1024).toFixed(2)))
   })
   network_chart.data.labels = net_labels
   network_chart.data.datasets[0].data = up_data
@@ -350,14 +363,14 @@ function updateCharts(resp: Record<string, any>) {
 
   // 卡片右上角的最新值，让用户不悬停也能看到当前状态
   const last = stats[stats.length - 1]
-  const lastNet = net_stats[net_stats.length - 1]
+  const lastNet = netPoints[netPoints.length - 1]
   lastTs.value = Number(last?.created_at || 0)
   latest.value = {
     cpu: last ? `${Number(last.cpu_usage || 0).toFixed(1)}%` : '-',
     memory: last ? `${Number(last.memory_usage || 0).toFixed(1)}%` : '-',
     load: last ? Number(last.loadavg_one || 0).toFixed(2) : '-',
-    up: lastNet ? fmtSpeed(Number(lastNet.transmitted || 0)) : '-',
-    down: lastNet ? fmtSpeed(Number(lastNet.received || 0)) : '-',
+    up: lastNet ? fmtSpeed(lastNet.up) : '-',
+    down: lastNet ? fmtSpeed(lastNet.down) : '-',
   }
 }
 
@@ -385,6 +398,15 @@ function stopTicker() {
   }
 }
 
+/** KeepAlive 失活标记：切走 pill 时组件不卸载，不判它就会在后台空转轮询 */
+const pageActive = ref(true)
+let booted = false
+
+/** 只有「未卸载 + 激活 + 实时范围 + 页面可见」齐备才值得轮询 */
+function shouldPoll(): boolean {
+  return !destroyed && pageActive.value && isLive.value && !document.hidden
+}
+
 /** 切换范围后重置实时倒计时（仅 live 模式有自动轮询） */
 watch(range, (v) => {
   if (v === 'live') {
@@ -398,17 +420,44 @@ watch(range, (v) => {
   run()
 })
 
-/** 倒计时 + 到点拉取（组件自行维护，父级无需关心） */
+/** 倒计时 + 到点拉取（组件自行维护，父级无需关心）；不满足轮询条件时静默跳过 */
 function startTicker() {
+  stopTicker()
+  if (!shouldPoll()) return
   countdown.value = props.refreshSecs
   countdown_timer = setInterval(() => {
     countdown.value--
     if (countdown.value <= 0) {
       countdown.value = props.refreshSecs
       clearInterval(countdown_timer)
+      countdown_timer = undefined
       fetchRTStatus().finally(startTicker)
     }
   }, 1000)
+}
+
+/** KeepAlive 切回：立刻补拉一次最新点并恢复轮询，别让曲线停在离开时的时刻 */
+function resumePolling() {
+  pageActive.value = true
+  if (!booted) return // 首次挂载由 onMounted 负责拉取与起计时器
+  if (isLive.value && !document.hidden) run()
+  startTicker()
+}
+
+function pausePolling() {
+  pageActive.value = false
+  stopTicker()
+}
+
+function onVisibility() {
+  if (document.hidden) {
+    stopTicker()
+    return
+  }
+  if (pageActive.value && isLive.value) {
+    run()
+    startTicker()
+  }
 }
 
 function resizeCharts() {
@@ -439,15 +488,22 @@ onMounted(async () => {
   initCharts()
   await run()
   if (destroyed) return
+  booted = true
   startTicker()
   window.addEventListener('resize', resizeCharts)
+  document.addEventListener('visibilitychange', onVisibility)
 })
+
+// 宿主多在 KeepAlive 里（NavPillPanels / 路由缓存）：失活停轮询，回来补拉
+onActivated(resumePolling)
+onDeactivated(pausePolling)
 
 watchChartTheme(() => [cpu_chart, memory_chart, loadavg_chart, network_chart])
 
 onUnmounted(() => {
   destroyed = true
   window.removeEventListener('resize', resizeCharts)
+  document.removeEventListener('visibilitychange', onVisibility)
   if (countdown_timer) clearInterval(countdown_timer)
   cpu_chart?.destroy()
   memory_chart?.destroy()
