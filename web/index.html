@@ -2,11 +2,23 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8">
-    <link rel="icon" href="/favicon.ico">
+    <!-- 图标：ico 为多尺寸（16/32/48/64）兜底，PNG 供现代浏览器按需取用；
+         路径以 / 开头，vite 构建时按 base 自动重写 -->
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48x48.png">
+    <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64x64.png">
+    <link rel="apple-touch-icon" sizes="120x120" href="/icons/apple-touch-icon-120x120.png">
+    <link rel="apple-touch-icon" sizes="152x152" href="/icons/apple-touch-icon-152x152.png">
+    <link rel="apple-touch-icon" sizes="167x167" href="/icons/apple-touch-icon-167x167.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180x180.png">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#1463ff">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Zap - OpenSource Control Panel</title>
+    <title>Zap - Server Control Panel</title>
     <meta name="description" content="Zap is a powerful and flexible web control panel for Linux servers.">
-    <meta name="keywords" content="Zap,Admin,Panel,Linux OpenSource Control Panel,Web Control Panel,Web Hosting Control Panel,Server Management,Server Control Panel,Server Admin Panel,Server Management Tool,Server Management Software,Server Management System,Server Management Platform,Server Management Dashboard,Server Management Interface,Server Management Console">
+    <meta name="keywords" content="Zap Admin Panel,Linux OpenSource Control Panel,Web Control Panel,Web Hosting Control Panel,Server Management,Server Control Panel,Server Admin Panel,Server Management Tool,Server Management Software,Server Management System,Server Management Platform,Server Management Dashboard,Server Management Interface,Server Management Console">
     <meta name="author" content="Zap Team">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <script>

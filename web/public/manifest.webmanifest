@@ -1,0 +1,21 @@
+{
+  "name": "Zap - Server Control Panel",
+  "short_name": "Zap",
+  "description": "Zap is a powerful and flexible web control panel for Linux servers.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1463ff",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "./icons/favicon-16x16.png", "sizes": "16x16", "type": "image/png" },
+    { "src": "./icons/favicon-32x32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "./icons/favicon-48x48.png", "sizes": "48x48", "type": "image/png" },
+    { "src": "./icons/favicon-64x64.png", "sizes": "64x64", "type": "image/png" },
+    { "src": "./icons/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icons/android-chrome-512x512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icons/maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
