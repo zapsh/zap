@@ -1680,6 +1680,11 @@ fn unpack_tar_entry<R: std::io::Read>(
         .map_err(|e| format!("读取 tar 路径失败: {e}"))?
         .to_string_lossy()
         .to_string();
+    // GitHub / git archive 的 tar 头部带 pax_global_header 纯元数据条目（XGlobalHeader），
+    // 无实际内容，直接跳过；软/硬链接、设备文件等仍拒绝
+    if entry.header().entry_type() == EntryType::XGlobalHeader {
+        return Ok(());
+    }
     let rel = normalize_archive_rel(&raw_name)?;
     let dest = root.join(&rel);
     match entry.header().entry_type() {
@@ -3732,6 +3737,36 @@ mod tests {
         custom_upload_inner(&archive2).unwrap();
         let yaml = std::fs::read_to_string(dest.join("app.yaml")).unwrap();
         assert!(yaml.contains("2.0"));
+    }
+
+    #[test]
+    fn unpack_skips_pax_global_header() {
+        // GitHub / git archive 生成的 tar 头部带 pax_global_header（XGlobalHeader）条目，
+        // 商店同步与自定义包上传共用解包逻辑，必须放行
+        let (_g, root) = with_zap_root();
+        let src = root.join("paxpkg");
+        std::fs::create_dir_all(src.join("library/demo")).unwrap();
+        std::fs::write(
+            src.join("library/demo/app.yaml"),
+            "name: demo\nversion: [\"1.0\"]\n",
+        )
+        .unwrap();
+        let archive = root.join("pax.tar.gz");
+        let file = std::fs::File::create(&archive).unwrap();
+        let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        let mut tb = tar::Builder::new(gz);
+        let comment = b"comment=git archive commited on 2026-12-03\n";
+        let mut hdr = tar::Header::new_ustar();
+        hdr.set_entry_type(tar::EntryType::XGlobalHeader);
+        hdr.set_path("pax_global_header").unwrap();
+        hdr.set_mode(0o644);
+        hdr.set_size(comment.len() as u64);
+        hdr.set_cksum();
+        tb.append(&hdr, &comment[..]).unwrap();
+        tb.append_dir_all("wrapper", &src).unwrap();
+        tb.into_inner().unwrap().finish().unwrap();
+        let pkgs = custom_upload_inner(&archive).unwrap();
+        assert_eq!(pkgs, "library/demo");
     }
 
     #[test]
