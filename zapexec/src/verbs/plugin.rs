@@ -640,9 +640,7 @@ impl Capabilities {
     /// 相对路径没有可判定的根，直接拒绝（读写 API 一律用绝对路径）。
     fn check_fs(&self, path: &str, roots: &[PathBuf]) -> Result<(), String> {
         if !path.starts_with('/') {
-            return Err(format!(
-                "read_file / write_file 需要绝对路径：{path}"
-            ));
+            return Err(format!("read_file / write_file 需要绝对路径：{path}"));
         }
         let p = normalize_lexical(path);
         if roots.iter().any(|r| p.starts_with(r)) {
@@ -3557,7 +3555,10 @@ actions:
         let m: serde_yaml::Value = serde_yaml::from_str("name: plain\nscope: user\n").unwrap();
         let c = Capabilities::from_manifest(&m);
         assert!(c.check_exec("rm").is_err(), "未声明 exec 应拒绝 spawn");
-        assert!(c.check_fs("/etc/passwd", &[]).is_err(), "未声明 fs 应拒绝读写");
+        assert!(
+            c.check_fs("/etc/passwd", &[]).is_err(),
+            "未声明 fs 应拒绝读写"
+        );
 
         // net: true → curl 自动并入 exec 白名单（zap.http 的实现通道）
         let m: serde_yaml::Value =
