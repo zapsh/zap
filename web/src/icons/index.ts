@@ -21,6 +21,8 @@ import IconAlarm from '~icons/material-symbols/alarm'
 import IconAnalytics from '~icons/material-symbols/analytics'
 import IconAutoFixHigh from '~icons/material-symbols/auto-fix-high'
 import IconBadge from '~icons/material-symbols/badge'
+// material-symbols 无 branch 字形，用 call-split（分叉箭头）表达 Git 分支
+import IconBranch from '~icons/material-symbols/call-split'
 import IconBuild from '~icons/material-symbols/build'
 import IconCable from '~icons/material-symbols/cable'
 import IconCancel from '~icons/material-symbols/cancel'
@@ -128,6 +130,7 @@ export const ICON_MAP: Record<string, Component> = {
   archive: IconInventory2,
   'auto-fix-high': IconAutoFixHigh,
   badge: IconBadge,
+  branch: IconBranch,
   build: IconBuild,
   cable: IconCable,
   cancel: IconCancel,
@@ -229,6 +232,7 @@ export const ArrowDown = IconKeyboardArrowDown
 export const ArrowRight = IconChevronRight
 export const Bell = IconNotifications
 export const Box = IconDeployedCode
+export const Branch = IconBranch
 export const Check = IconCheck
 export const CircleCheckFilled = IconCheckCircle
 export const CircleCloseFilled = IconCancel

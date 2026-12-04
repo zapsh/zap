@@ -60,6 +60,11 @@
             <el-icon><Refresh /></el-icon>
             {{ t('fileEditor.reload') }}
           </el-button>
+          <!-- 内置 Git：当前编辑目录的仓库面板（替代原 Git 插件按钮） -->
+          <el-button size="small" :title="t('fileEditor.gitTip')" @click="gitDlg = true">
+            <el-icon><Branch /></el-icon>
+            Git
+          </el-button>
           <!-- 文件管理器插件槽位：与保存/重载同行，传入当前目录路径 -->
           <PluginSlot placement-slot="file.editor" mode="toolbar" :cwd="currentDir" />
           <el-button
@@ -343,6 +348,18 @@
         <el-button type="primary" @click="doRename">{{ t('common.confirm') }}</el-button>
       </template>
     </el-dialog>
+
+    <!-- 内置 Git 面板：当前编辑目录 -->
+    <el-dialog
+      v-model="gitDlg"
+      :title="gitDlgTitle"
+      width="92%"
+      top="4vh"
+      destroy-on-close
+      append-to-body
+    >
+      <GitRepoPanel v-if="gitDlg" :initial-cwd="currentDir" :show-open-bar="false" />
+    </el-dialog>
   </Teleport>
 </template>
 
@@ -364,6 +381,8 @@ import PluginSlot from '@/components/PluginSlot.vue'
 
 // 终端依赖 xterm（约 330KB），按需加载：只有真正展开 Terminal 面板时才拉取
 const LocalTerminal = defineAsyncComponent(() => import('@/components/LocalTerminal.vue'))
+// Git 面板同样按需加载：只有点开工具栏 Git 按钮才拉取
+const GitRepoPanel = defineAsyncComponent(() => import('@/components/GitRepoPanel.vue'))
 import { getFileInfo, listFiles, readFile, writeFile, mkdir, deleteFile, renameFile, type FileEntry } from '@/api/file'
 import {
   LANG_OPTIONS,
@@ -373,6 +392,7 @@ import {
   type LangOption,
 } from '@/utils/editorLang'
 import {
+  Branch,
   Close,
   Delete,
   Document,
@@ -556,6 +576,11 @@ const termKey = ref(0)
 function restartTerminal() {
   termKey.value++
 }
+
+// ── 内置 Git 弹窗（当前编辑目录）─────────────────────────────
+
+const gitDlg = ref(false)
+const gitDlgTitle = computed(() => `${t('fileEditor.git')} · ${currentDir.value}`)
 const winStyle = computed(() => {
   // 全屏 / 最大化：直接铺满视口，忽略 x/y/w/h
   if (expanded.value) {

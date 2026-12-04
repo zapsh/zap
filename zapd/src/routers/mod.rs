@@ -104,6 +104,7 @@ pub mod local_terminal;
 pub mod node;
 pub mod notice;
 pub mod package;
+pub mod git;
 pub mod plugins;
 pub mod site;
 pub mod ssh_record;
@@ -1218,6 +1219,7 @@ fn api_routers() -> Router {
         .route("/docs/list", get(docs::docs_list))
         .route("/docs/{name}", get(docs::docs_get))
         .nest("/plugin", plugins::routers())
+        .nest("/git", git::routers())
         // 统一角色门禁（最后添加的 layer 最外层、最先执行）：
         // 路径 → 所需角色见 `access::RULES`，未登记的接口默认要求 admin。
         .layer(middleware::from_fn(demo_readonly_guard))

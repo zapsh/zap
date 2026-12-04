@@ -80,6 +80,7 @@ declare module 'vue' {
     ElTree: typeof import('element-plus/es')['ElTree']
     ElUpload: typeof import('element-plus/es')['ElUpload']
     FilePicker: typeof import('./src/components/FilePicker.vue')['default']
+    GitRepoPanel: typeof import('./src/components/GitRepoPanel.vue')['default']
     Hamburger: typeof import('./src/components/Hamburger/index.vue')['default']
     LocalTerminal: typeof import('./src/components/LocalTerminal.vue')['default']
     MonitorRangePicker: typeof import('./src/components/MonitorRangePicker.vue')['default']

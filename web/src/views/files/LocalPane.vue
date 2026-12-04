@@ -793,6 +793,18 @@
       :files="selectedItems.map((e) => e.path)"
     />
 
+    <!-- 内置 Git 面板：目录树 / 列表右键目录打开 -->
+    <el-dialog
+      v-model="gitDlgVisible"
+      :title="gitDlgTitle"
+      width="92%"
+      top="4vh"
+      destroy-on-close
+      append-to-body
+    >
+      <GitRepoPanel v-if="gitDlgVisible" :initial-cwd="gitDlgCwd" :show-open-bar="false" />
+    </el-dialog>
+
     <!--
       右键菜单：Teleport 到 body。文件管理容器是 overflow:hidden，
       放在里面会被容器裁掉；挪到 body 后只需自己处理视口边界。
@@ -821,6 +833,10 @@
         >
           <el-icon><Edit /></el-icon>
           <span>{{ t('filesLocal.openInEditor') }}</span>
+        </div>
+        <div class="fm-context-item" :class="{ disabled: !canGitDir }" @click="openGitFromList">
+          <el-icon><Branch /></el-icon>
+          <span>{{ t('filesLocal.gitRepo') }}</span>
         </div>
         <div class="fm-context-item" :class="{ disabled: !canCopy }" @click="copyFromMenu">
           <el-icon><Copy /></el-icon>
@@ -924,6 +940,11 @@
           <el-icon><Delete /></el-icon>
           <span>{{ t('common.delete') }}</span>
         </div>
+        <div class="fm-context-sep" />
+        <div class="fm-context-item" @click="openGitFromTree">
+          <el-icon><Branch /></el-icon>
+          <span>{{ t('filesLocal.gitRepo') }}</span>
+        </div>
       </div>
     </Teleport>
   </div>
@@ -977,6 +998,7 @@ import {
   Search,
   ArrowBack,
   ArrowRight,
+  Branch,
 } from '@/icons'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { ElTree } from 'element-plus'
@@ -1060,6 +1082,8 @@ const hasDirectory = computed(() => selectedItems.value.some((e) => e.is_dir))
 const canOpen = computed(() => selectionCount.value === 1)
 /** 「使用编辑器打开」：选中单项时打开该项；未选中时以当前浏览目录为根打开（逐级回退到家目录） */
 const canOpenInEditor = computed(() => selectionCount.value <= 1)
+/** 「Git 仓库」：仅单选目录时可点 */
+const canGitDir = computed(() => selectionCount.value === 1 && selectedItems.value[0]?.is_dir === true)
 const canRename = computed(() => selectionCount.value === 1)
 const canDuplicate = computed(() => selectionCount.value === 1)
 const canSetPermissions = computed(() => hasSelection.value)
@@ -1750,6 +1774,30 @@ function closeContextMenu() {
 function closeMenus() {
   contextMenuVisible.value = false
   treeMenuVisible.value = false
+}
+
+/** 内置 Git 弹窗状态（目录树 / 列表右键目录打开） */
+const gitDlgVisible = ref(false)
+const gitDlgCwd = ref('')
+const gitDlgTitle = computed(() => `${t('filesLocal.gitRepo')} · ${gitDlgCwd.value}`)
+const GitRepoPanel = defineAsyncComponent(() => import('@/components/GitRepoPanel.vue'))
+
+/** 目录树右键「Git 仓库」 */
+function openGitFromTree() {
+  const node = treeMenuNode.value
+  closeMenus()
+  if (!node) return
+  gitDlgCwd.value = node.path
+  gitDlgVisible.value = true
+}
+
+/** 文件列表右键「Git 仓库」（单选目录） */
+function openGitFromList() {
+  const item = selectedItems.value[0]
+  closeMenus()
+  if (!item?.is_dir) return
+  gitDlgCwd.value = item.path
+  gitDlgVisible.value = true
 }
 
 /**

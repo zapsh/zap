@@ -495,10 +495,11 @@ Two caveats:
 - When `zap.try_run` fails its return value is prefixed with `command exit code N:` — for read-only calls check the
   first return value first (`local ok, out = zap.try_run(...)`) and do not treat failure output as a result.
 
-Built on top of this you can do multi-tab layouts, checkbox lists and form settings inside an 880px dialog: the Git
-plugin (`data/appstore/official/plugins/git`) is the reference implementation. It also demonstrates reading the
-current directory from the `file.editor` slot (`options.cwd`, filled in by the parent page from the file manager when
-missing) and passing file lists as a JSON array string (so filenames with spaces or commas are not mangled).
+Built on top of this you can do multi-tab layouts, checkbox lists and form settings inside an 880px dialog. Plugins
+mounted on the `file.editor` slot receive the current directory as `options.cwd` (filled in by the parent page from
+the file manager when missing); pass file lists as a JSON array string so filenames with spaces or commas are not
+mangled. For the productized form of this interaction see the built-in Git repository (Git button in the editor
+toolbar, "Git Repository" in the file manager's directory context menu).
 
 ### Complete example
 

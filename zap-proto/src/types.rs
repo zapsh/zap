@@ -2329,6 +2329,166 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lang: Option<String>,
     },
+    // ── 内置 Git（plugins/git 插件的原生化：白名单动词 + 面板页面）──
+    //
+    // 公共约定：
+    // - `cwd`：仓库（或父目录，clone 时）的绝对路径，zapexec 侧 canonicalize 校验；
+    // - `linux_user`：由 zapd 按登录态填充（面板用户对应的 Linux 账号；None = root）。
+    //   前端不能指定执行身份 —— git 以仓库文件的属主账号降权运行，与插件
+    //   scope:user 同一约定，避免 root 操作污染用户仓库的文件属主。
+
+    /// 仓库概览：根目录 / 当前分支 / 上游 / ahead-behind / remote / 变更数
+    #[serde(rename = "git.repo")]
+    GitRepo {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+    },
+    /// 工作区状态（porcelain 解析后的文件清单）
+    #[serde(rename = "git.status")]
+    GitStatus {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+    },
+    /// 提交历史（分页；branch 缺省为当前 HEAD）
+    #[serde(rename = "git.log")]
+    GitLog {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<u32>,
+    },
+    /// diff：工作区（缺省）/ `staged`=暂存区 / `commit`=指定提交 / `path`=限定单文件
+    #[serde(rename = "git.diff")]
+    GitDiff {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+        #[serde(default)]
+        staged: bool,
+    },
+    /// 暂存操作：op = add / unstage / restore（paths 空 = 全部；restore 丢弃工作区修改）
+    #[serde(rename = "git.stage")]
+    GitStage {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        op: String,
+        #[serde(default)]
+        paths: Vec<String>,
+    },
+    /// 提交暂存区（message 必填；amend=true 改写最近一次提交）
+    #[serde(rename = "git.commit")]
+    GitCommit {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        message: String,
+        #[serde(default)]
+        amend: bool,
+    },
+    /// 分支清单（本地 + 远程跟踪）
+    #[serde(rename = "git.branches")]
+    GitBranches {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+    },
+    /// 分支操作：op = checkout / create / delete / rename（delete 配 force 用 -D）
+    #[serde(rename = "git.branch")]
+    GitBranch {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        op: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        new_name: Option<String>,
+        #[serde(default)]
+        force: bool,
+    },
+    /// 远端同步：op = fetch / pull / push（push 配 force 用
+    /// --force-with-lease），一律套 timeout 防网络卡死。
+    /// `remote`：push 目标远程（缺省 origin）；`ssh_key`：显式指定 SSH 密钥名
+    /// （缺省按仓库本地 config zap.ssh.* 解析：远程绑定 > 仓库默认）；
+    /// `pull_mode`：pull 策略 ff-only（缺省）/ rebase / merge。
+    #[serde(rename = "git.sync")]
+    GitSync {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+        #[serde(default)]
+        force: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssh_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull_mode: Option<String>,
+    },
+    /// stash：op = list / save / pop / apply / drop（index 定位 stash@{n}）
+    #[serde(rename = "git.stash")]
+    GitStash {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
+    /// 建仓：op = init（cwd 即仓库目录）/ clone（在 cwd 下克隆 url，可指定 SSH 密钥）
+    #[serde(rename = "git.setup")]
+    GitSetup {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssh_key: Option<String>,
+    },
+    /// 远程与 SSH 密钥管理：op = list / add / set_url / remove /
+    /// set_key（name 空 = 仓库默认密钥；ssh_key 空 = 清除）/
+    /// set_sign（ssh_key 空 = 关闭提交签名，否则以该 SSH 密钥签名提交）/
+    /// set_identity（local=true 时以 name/email 写仓库本地 user.name/user.email，
+    /// local=false 时清除本地配置回退全局）。
+    /// 密钥绑定存仓库本地 config `zap.ssh.*`（不随仓库提交、不出仓库目录）。
+    #[serde(rename = "git.remote")]
+    GitRemote {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linux_user: Option<String>,
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssh_key: Option<String>,
+        /// set_identity：提交者邮箱（user.email）
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        email: Option<String>,
+        /// set_identity：true = 写仓库本地配置，false = 清除本地配置用全局
+        #[serde(default)]
+        local: bool,
+    },
+
     /// 运行插件：scope=site 以站点 Linux 账号执行，scope=user 以调用方面板用户账号执行，
     /// scope=system 以 root 执行。
     #[serde(rename = "plugin.run")]

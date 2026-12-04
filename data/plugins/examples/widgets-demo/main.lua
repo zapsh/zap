@@ -1,38 +1,50 @@
--- widgets-demo 插件：把 manifest 里声明的所有控件类型都读出来并打印，方便对照前端回传值。
--- 以站点 Linux 账号身份运行（scope=site → zap.exec_as_user 走 drop_privileges）。
+-- 组件示例：协议 v2 声明式表单 + 结构化返回
+--
+-- hello / report 的表单由宿主按 manifest 的 actions.<name>.params schema
+-- 自动生成（无需 ui.html）；ctx.params 是宿主校验 / coerce 后的原生类型值。
+-- legacy 动作没有 params，回落插件级 options 表单，读 ctx.opts（原始字符串）。
 
 function on_run(ctx)
-  zap.log("=== 控件示例插件 ===")
-  zap.log("scope       = " .. (ctx.scope or ""))
-  zap.log("action      = " .. (ctx.action or ""))
-  zap.log("site_root   = " .. zap.site_root())
-  zap.log("site_linux  = " .. zap.site_linux_user())
-  zap.log("home_dir    = " .. zap.home_dir())
-  zap.log("--------------------------------------------------")
-  zap.log("TEXT   (string)      = [" .. zap.option("TEXT") .. "]")
-  zap.log("NUM    (number)      = [" .. zap.option("NUM") .. "]")
-  zap.log("FLAG   (bool)        = [" .. zap.option("FLAG") .. "]")
-  zap.log("SINGLE (select)      = [" .. zap.option("SINGLE") .. "]")
-  zap.log("MULTI  (multiselect) = [" .. zap.option("MULTI") .. "]")
-  zap.log("TARGET (dir)         = [" .. zap.option("TARGET") .. "]")
-  zap.log("SRC    (file)        = [" .. zap.option("SRC") .. "]")
-  zap.log("SRCS   (files)       = [" .. zap.option("SRCS") .. "]")
-  zap.log("--------------------------------------------------")
-  -- 目录选择器回传的是绝对路径，直接用它即可，不要再和 site_root 拼接（否则会重复）。
-  -- 留空时回落到站点根。
-  local target = zap.option("TARGET")
-  if target == "" then target = zap.site_root() end
-  zap.log("TARGET 最终路径        = " .. target)
+  local p = ctx.params or {}
 
-  -- 多文件：把空格连接的串拆开，逐个打印（selected 的路径必然存在）
-  local raw = zap.option("SRCS")
-  if raw ~= "" then
-    local i = 1
-    for path in raw:gmatch("%S+") do
-      zap.log("SRCS[" .. i .. "] = " .. path)
-      i = i + 1
+  -- report：返回对象数组 → 宿主渲染成表格
+  if ctx.action == 'report' then
+    local n = tonumber(p.rows) or 3
+    if n < 1 then n = 1 end
+    if n > 20 then n = 20 end
+    local rows = {}
+    for i = 1, n do
+      rows[#rows + 1] = {
+        id = i,
+        name = '条目 ' .. i,
+        score = (i * 37) % 100,
+        ok = i % 2 == 0,
+      }
     end
+    return rows
   end
 
-  zap.log("完成：以上即各控件回传到 main.lua 的值。")
+  -- legacy：v1 行为——options 表单的原始字符串在 ctx.opts，返回可直读文本
+  if ctx.action == 'legacy' then
+    local opts = ctx.opts or {}
+    local msg = opts.msg or 'Hello Zap'
+    local count = tonumber(opts.count) or 3
+    if opts.upper == 'true' then msg = string.upper(msg) end
+    local picked = opts.picked or 'a'
+    local files = opts.files or '(none)'
+    return ('legacy 结果: msg=%s count=%d picked=%s files=%s'):format(msg, count, picked, files)
+  end
+
+  -- hello（默认动作）：返回对象 → 宿主渲染成键值列表
+  local name = p.name
+  if name == nil or name == '' then name = 'World' end
+  local greeting = p.greeting
+  if greeting == nil or greeting == '' then greeting = 'Hello' end
+  local message = greeting .. ', ' .. name .. '!'
+  if p.loud == true then message = string.upper(message) end
+  return {
+    message = message,
+    greeting = greeting,
+    at = os.date('%Y-%m-%d %H:%M:%S'),
+  }
 end

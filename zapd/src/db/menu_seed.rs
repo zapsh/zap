@@ -813,6 +813,18 @@ pub static MENU_SEEDS: &[MenuSeed] = &[
     .parent("dev")
     .icon("material-symbols:menu-book")
     .affix(),
+    MenuSeed::new(
+        "git",
+        "Git 仓库",
+        "menu",
+        "git",
+        "dev/git/index",
+        R_ADMIN_USER_RESELLER,
+        4,
+    )
+    .parent("dev")
+    .icon("material-symbols:branch")
+    .affix(),
     // 文档：已整合进 About ZAP，整组隐藏（路由仍可达）
     MenuSeed::new("docs", "文档", "dir", "/docs", "Layout", R_ALL, 14)
         .icon("material-symbols:menu-book")
@@ -1212,17 +1224,18 @@ mod tests {
         }
         // 与「旧库最终态」对齐的可见条数（防止重构悄悄改了可见范围）
         // 注：「系统设置」目录已收紧为仅 admin，故 demo 少 1 项；
-        // 「账号能力」(reseller-account) 作为客户管理下的入口纳入 reseller/admin 可见，reseller 故 +1。
+        // 「账号能力」(reseller-account) 作为客户管理下的入口纳入 reseller/admin 可见，reseller 故 +1；
+        // 「Git 仓库」(git) 在开发目录下对 admin/user/reseller 可见，reseller/user 各 +1。
         assert_eq!(demo.len(), 15, "demo 可见菜单数变化");
         let reseller = grants(&pool, "reseller").await;
-        assert_eq!(reseller.len(), 31, "reseller 可见菜单数变化");
+        assert_eq!(reseller.len(), 32, "reseller 可见菜单数变化");
         // 客户管理（admin / reseller 都可见）
         assert!(reseller.iter().any(|n| n == "reseller-users"));
         assert!(admin.iter().any(|n| n == "reseller-users"));
 
         // 自动化脚本是 admin 专属
         let user = grants(&pool, "user").await;
-        assert_eq!(user.len(), 30, "user 可见菜单数变化");
+        assert_eq!(user.len(), 31, "user 可见菜单数变化");
         assert!(
             !user.iter().any(|n| n == "automation-scripts"),
             "自动化脚本必须仅 admin 可见"

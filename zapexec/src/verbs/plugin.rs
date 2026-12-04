@@ -465,7 +465,10 @@ fn coerce_one(spec: &(String, ParamSpec), raw: &str) -> Result<Value, String> {
         }
         "enum" => {
             if !s.one_of.iter().any(|o| o == t) {
-                return Err(format!("参数 {key} 只能是 {} 之一，实际收到「{t}」", s.one_of.join(" / ")));
+                return Err(format!(
+                    "参数 {key} 只能是 {} 之一，实际收到「{t}」",
+                    s.one_of.join(" / ")
+                ));
             }
             Ok(Value::String(t.to_string()))
         }
@@ -474,10 +477,17 @@ fn coerce_one(spec: &(String, ParamSpec), raw: &str) -> Result<Value, String> {
 }
 
 /// 按 schema 把字符串 options coerce 成类型正确的 JSON 对象（→ ctx.params）。
-fn coerce_params(specs: &[(String, ParamSpec)], options: &HashMap<String, String>) -> Result<Value, String> {
+fn coerce_params(
+    specs: &[(String, ParamSpec)],
+    options: &HashMap<String, String>,
+) -> Result<Value, String> {
     let mut map = serde_json::Map::new();
     for spec @ (key, s) in specs {
-        let raw = options.get(key).map(String::as_str).unwrap_or("").to_string();
+        let raw = options
+            .get(key)
+            .map(String::as_str)
+            .unwrap_or("")
+            .to_string();
         let empty = raw.trim().is_empty();
         if empty {
             if let Some(d) = &s.default {
@@ -680,7 +690,11 @@ fn fs_roots_for(
             "home" => roots.push(normalize_lexical(home)),
             "plugin" => roots.push(normalize_lexical(&plugin_dir.display().to_string())),
             "cwd" => {
-                let c = if cwd.trim().is_empty() { home } else { cwd.trim() };
+                let c = if cwd.trim().is_empty() {
+                    home
+                } else {
+                    cwd.trim()
+                };
                 roots.push(normalize_lexical(c));
             }
             "site" => {
@@ -3400,77 +3414,6 @@ actions:
         assert!(sys.ends_with("plugins"));
     }
 
-    /// git 插件是协议 v2 的旗舰实现：main.lua 至少要能被 Lua 解析（只定义函数，不执行动作）。
-    #[test]
-    fn git_plugin_main_lua_parses() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../plugins/git/main.lua");
-        let code = std::fs::read_to_string(&path).expect("读取 plugins/git/main.lua 失败");
-        let lua = mlua::Lua::new();
-        lua.load(&code)
-            .set_name("git/main.lua")
-            .exec()
-            .expect("git/main.lua 语法错误");
-    }
-
-    /// manifest v2 的 params schema：coerce / 必填 / 路径守卫都要按声明生效。
-    #[test]
-    fn git_manifest_params_coerce() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../plugins/git/manifest.yaml");
-        let raw = std::fs::read_to_string(&path).expect("读取 git manifest 失败");
-        let m: serde_yaml::Value = serde_yaml::from_str(&raw).expect("git manifest 不是合法 YAML");
-
-        // 旗舰插件的能力声明本身要过安装期校验
-        Capabilities::validate(&m).expect("git manifest 的 capabilities 应合法");
-        let caps = Capabilities::from_manifest(&m);
-        assert!(caps.declared && caps.net && caps.check_exec("git").is_ok());
-        assert!(caps.check_exec("/usr/bin/curl").is_ok(), "net 应放行 curl");
-        assert!(caps.check_exec("rm").is_err(), "未声明程序应被拒");
-
-        let specs = param_specs(&m, "commit");
-        let mut opts = HashMap::new();
-        opts.insert("message".to_string(), "hi".to_string());
-        opts.insert("amend".to_string(), "true".to_string());
-        opts.insert("files".to_string(), "[\"a b.rs\"]".to_string());
-        let v = coerce_params(&specs, &opts).expect("commit 参数应通过校验");
-        assert_eq!(v["message"], json!("hi"));
-        assert_eq!(v["amend"], json!(true));
-        assert_eq!(v["files"], json!(["a b.rs"]));
-        // 未传的 bool 填零值 false，插件无需判 nil
-        assert_eq!(v["all"], json!(false));
-        // 缺必填 message 应被拦下
-        assert!(coerce_params(&specs, &HashMap::new()).is_err());
-
-        // path 守卫：.. 与绝对路径都进不来
-        let diff_specs = param_specs(&m, "diff");
-        for bad in ["../x", "/etc/passwd"] {
-            let mut o = HashMap::new();
-            o.insert("file".to_string(), bad.to_string());
-            assert!(
-                coerce_params(&diff_specs, &o).is_err(),
-                "path 参数应拒绝 {bad}"
-            );
-        }
-
-        // enum 白名单
-        let reset_specs = param_specs(&m, "reset");
-        let mut o = HashMap::new();
-        o.insert("mode".to_string(), "hard".to_string());
-        assert_eq!(
-            coerce_params(&reset_specs, &o).expect("hard 应合法")["mode"],
-            json!("hard")
-        );
-        let mut o = HashMap::new();
-        o.insert("mode".to_string(), "nuke".to_string());
-        assert!(coerce_params(&reset_specs, &o).is_err());
-        // 缺省回落 default
-        assert_eq!(
-            coerce_params(&reset_specs, &HashMap::new()).expect("缺省应合法")["mode"],
-            json!("mixed")
-        );
-    }
-
     /// widgets-demo：协议 v2 声明式表单样例——hello / report 的 params schema、
     /// legacy 无 params（前端回落 options）、多语言 label 透传。
     #[test]
@@ -3486,9 +3429,17 @@ actions:
         // report：int 参数正常 coerce
         let rows = param_specs(&m, "report");
         let opts = HashMap::from([("rows".to_string(), "5".to_string())]);
-        assert_eq!(coerce_params(&rows, &opts).expect("rows=5 应合法")["rows"], json!(5));
+        assert_eq!(
+            coerce_params(&rows, &opts).expect("rows=5 应合法")["rows"],
+            json!(5)
+        );
         // legacy：无 params → schema 为空对象，前端据此回落 v1 options 表单
-        assert!(param_specs_json(&m, "legacy").as_object().unwrap().is_empty());
+        assert!(
+            param_specs_json(&m, "legacy")
+                .as_object()
+                .unwrap()
+                .is_empty()
+        );
         // 未声明 action 级 scope → 沿用插件级 system
         assert_eq!(effective_scope(&m, "hello"), "system");
         // main.lua 语法回归
@@ -3518,9 +3469,10 @@ actions:
         // 没写的字段下发 null，前端回落 key 名
         assert_eq!(j["amend"]["label"], json!(null));
         // 纯字符串 label 也原样透传
-        let m2: serde_yaml::Value =
-            serde_yaml::from_str("actions:\n  run:\n    params:\n      n: { type: int, label: 条数 }\n")
-                .unwrap();
+        let m2: serde_yaml::Value = serde_yaml::from_str(
+            "actions:\n  run:\n    params:\n      n: { type: int, label: 条数 }\n",
+        )
+        .unwrap();
         assert_eq!(param_specs_json(&m2, "run")["n"]["label"], json!("条数"));
     }
 
@@ -3666,114 +3618,6 @@ actions:
             serde_yaml::from_str("capabilities:\n  exec: ['rm -rf']\n").unwrap();
         assert!(Capabilities::validate(&bad).is_err());
         assert!(Capabilities::validate(&m).is_ok());
-    }
-
-    /// 端到端：真实 git 仓库上直接跑旗舰插件的 main.lua（P1 协议 + P2 能力全链路）。
-    /// status 返回未跟踪文件文本；repo 返回结构化 result（is_repo=true）。
-    #[test]
-    fn git_plugin_end_to_end_on_temp_repo() {
-        // 环境里没有 git 就直接跳过（不算失败）
-        if std::process::Command::new("git")
-            .arg("--version")
-            .output()
-            .is_err()
-        {
-            return;
-        }
-        let repo = std::env::temp_dir().join(format!("zap-git-e2e-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&repo);
-        std::fs::create_dir_all(&repo).unwrap();
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(&repo)
-                .output()
-                .expect("git 执行失败");
-        };
-        git(&["init", "-q"]);
-        git(&["config", "user.email", "e2e@zap.test"]);
-        git(&["config", "user.name", "e2e"]);
-        std::fs::write(repo.join("a.txt"), "hello").unwrap();
-        git(&["add", "-A"]);
-        git(&["commit", "-q", "-m", "init"]);
-        std::fs::write(repo.join("b.txt"), "untracked").unwrap();
-
-        // 把 git 插件拷进临时目录，公共库经 <plugin_dir>/lib/ 注入——
-        // 与 shared_lib_is_visible_to_plugins 同款，不依赖部署环境里的系统级 _lib
-        let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/git");
-        let plug_dir =
-            std::env::temp_dir().join(format!("zap-git-e2e-plug-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&plug_dir);
-        std::fs::create_dir_all(plug_dir.join("lib")).unwrap();
-        std::fs::write(
-            plug_dir.join("main.lua"),
-            include_str!("../../../plugins/git/main.lua"),
-        )
-        .unwrap();
-        std::fs::write(
-            plug_dir.join("lib/zap.lua"),
-            include_str!("../../../data/plugins/_lib/zap.lua"),
-        )
-        .unwrap();
-        let code = std::fs::read_to_string(plug_dir.join("main.lua")).expect("读取 git main.lua");
-        let m: serde_yaml::Value =
-            serde_yaml::from_str(&std::fs::read_to_string(src_dir.join("manifest.yaml")).unwrap())
-                .unwrap();
-
-        let build_ctx = |action: &str| {
-            let mut options = HashMap::new();
-            options.insert("cwd".to_string(), repo.to_string_lossy().to_string());
-            RunCtx {
-                // 测试进程内不降权（system = 以当前身份 spawn），能力白名单照常生效
-                scope: "system".to_string(),
-                run_user: None,
-                run_root: None,
-                home: std::env::temp_dir().to_string_lossy().to_string(),
-                plugin_dir: plug_dir.clone(),
-                options,
-                params: json!({}),
-                caps: Capabilities::from_manifest(&m),
-                action: action.to_string(),
-                plugin_name: "git".to_string(),
-                actor: "tester".to_string(),
-            }
-        };
-
-        let run = |action: &str| {
-            run_lua(
-                &code,
-                &build_ctx(action),
-                None,
-                Arc::new(AtomicBool::new(false)),
-                Arc::new(std::sync::Mutex::new(None)),
-            )
-            .unwrap_or_else(|e| panic!("git {action} 执行失败: {e}"))
-        };
-
-        // status：未跟踪文件 b.txt 应出现在 porcelain 输出里
-        let out = run("status");
-        assert!(
-            out.log.contains("b.txt"),
-            "status 应列出未跟踪文件: {}",
-            out.log
-        );
-
-        // repo：协议 v2 的 result 直接是表
-        let out = run("repo");
-        let res = out.result.expect("repo 应返回入口结果");
-        assert_eq!(res["is_repo"], json!(true), "repo result: {res}");
-
-        // log：结构化提交历史（刚做了一次 init 提交）
-        let out = run("log");
-        let res = out.result.expect("log 应返回入口结果");
-        assert_eq!(res["ok"], json!(true));
-        assert!(
-            res["commits"].as_array().is_some_and(|a| !a.is_empty()),
-            "log 应含 init 提交: {res}"
-        );
-
-        let _ = std::fs::remove_dir_all(&repo);
-        let _ = std::fs::remove_dir_all(&plug_dir);
     }
 
     /// action 级 scope 覆盖插件级声明；action_specs 暴露生效值。

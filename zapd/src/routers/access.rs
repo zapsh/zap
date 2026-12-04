@@ -597,6 +597,72 @@ const RULES: &[(&str, Required, Option<Perm>)] = &[
         Required::User,
         Some(Perm::action("plugin", "view")),
     ),
+    // 内置 Git：读 = git:view；改动仓库状态（暂存 / 提交 / 分支 / 同步 / stash / 建仓）= git:write
+    (
+        "/git/repo",
+        Required::User,
+        Some(Perm::action("git", "view")),
+    ),
+    (
+        "/git/status",
+        Required::User,
+        Some(Perm::action("git", "view")),
+    ),
+    (
+        "/git/log",
+        Required::User,
+        Some(Perm::action("git", "view")),
+    ),
+    (
+        "/git/diff",
+        Required::User,
+        Some(Perm::action("git", "view")),
+    ),
+    (
+        "/git/branches",
+        Required::User,
+        Some(Perm::action("git", "view")),
+    ),
+    (
+        "/git/stash",
+        Required::User,
+        Some(Perm::action("git", "view")),
+    ),
+    (
+        "/git/stage",
+        Required::User,
+        Some(Perm::action("git", "write")),
+    ),
+    (
+        "/git/commit",
+        Required::User,
+        Some(Perm::action("git", "write")),
+    ),
+    (
+        "/git/branch",
+        Required::User,
+        Some(Perm::action("git", "write")),
+    ),
+    (
+        "/git/sync",
+        Required::User,
+        Some(Perm::action("git", "write")),
+    ),
+    (
+        "/git/stash_op",
+        Required::User,
+        Some(Perm::action("git", "write")),
+    ),
+    (
+        "/git/setup",
+        Required::User,
+        Some(Perm::action("git", "write")),
+    ),
+    (
+        "/git/remote",
+        Required::User,
+        Some(Perm::action("git", "write")),
+    ),
     (
         "/plugin/watch",
         Required::User,
@@ -1502,6 +1568,7 @@ const NS_LABELS: &[(&str, &str)] = &[
     ("appstore.script", "自定义脚本"),
     ("appstore.secret", "脚本密钥"),
     ("plugin", "插件"),
+    ("git", "Git 仓库"),
     ("dev", "开发者接口"),
     ("webapp.phpmyadmin", "phpMyAdmin"),
     ("webapp.adminer", "Adminer"),
