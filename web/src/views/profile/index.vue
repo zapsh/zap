@@ -6,8 +6,8 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import QRCode from 'qrcode'
 import { useUserStore } from '@/stores/user'
-import { setLocale, LOCALE_OPTIONS } from '@/i18n'
-import { setThemeMode } from '@/composables/useTheme'
+import { setLocale, getLocale, hasExplicitLocale, LOCALE_OPTIONS } from '@/i18n'
+import { hasExplicitThemeMode, setThemeMode, themeMode } from '@/composables/useTheme'
 import TeamPanel from '@/views/team/TeamPanel.vue'
 import SshKeyManager from '@/components/SshKeyManager.vue'
 import {
@@ -244,7 +244,11 @@ async function loadPrefs() {
     const res = await getMyPrefs()
     if (res.data) {
       Object.assign(prefs, res.data)
-      // 语言 / 主题随账号生效（未在此改过时也以服务端为准）
+      // 顶栏的语言 / 主题切换只写 localStorage：本机已有显式选择时以本地为准，
+      // 否则打开本页就会把刚选的浅色（或英文）冲成服务端默认值（auto / zh-CN）
+      if (hasExplicitLocale()) prefs.lang = getLocale()
+      if (hasExplicitThemeMode()) prefs.theme_mode = themeMode.value
+      // 语言 / 主题随账号生效（本机没显式改过时以服务端为准）
       applyUiPrefs()
     }
   } catch {

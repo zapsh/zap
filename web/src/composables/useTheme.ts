@@ -25,6 +25,17 @@ function loadMode(): ThemeMode {
 /** 用户选择的模式（auto = 跟随系统） */
 export const themeMode = ref<ThemeMode>(loadMode())
 
+/** 用户是否在本机显式选过主题（顶栏切换 / 偏好保存会写 localStorage）；未选过则以服务端偏好为准 */
+export function hasExplicitThemeMode(): boolean {
+  try {
+    const v = localStorage.getItem(STORAGE_KEY)
+    return v === 'light' || v === 'dark' || v === 'auto'
+  } catch {
+    // localStorage 不可用（隐私模式等）：视为未显式选择
+    return false
+  }
+}
+
 /** 当前实际生效的是否为深色（auto 模式下随系统变化） */
 export const isDark = ref(false)
 

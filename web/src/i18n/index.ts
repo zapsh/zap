@@ -123,6 +123,16 @@ export function getLocale(): Locale {
   return isLocale(current) ? current : DEFAULT_LOCALE
 }
 
+/** 用户是否在本机显式选过语言（顶栏切换 / 偏好保存会写 localStorage）；未选过则以服务端偏好为准 */
+export function hasExplicitLocale(): boolean {
+  try {
+    return isLocale(localStorage.getItem(LOCALE_STORAGE_KEY))
+  } catch {
+    // 无痕模式 / 禁用存储：视为未显式选择
+    return false
+  }
+}
+
 /** 切换语言：先异步加载该语言包，再切换 i18n + localStorage + `<html lang>` */
 export async function setLocale(locale: Locale) {
   await loadLocaleMessages(locale)
