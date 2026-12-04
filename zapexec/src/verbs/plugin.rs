@@ -1425,11 +1425,14 @@ pub async fn plugin_install(
             for (k, v) in actions {
                 let Some(an) = k.as_str() else { continue };
                 if let Some(s) = v.get("scope").and_then(|s| s.as_str())
-                    && s != "site" && s != "user" && s != "system" {
-                        return Err(format!(
-                            "actions.{an}.scope 非法: {s}（应为 site / user / system）"
-                        ));
-                    }
+                    && s != "site"
+                    && s != "user"
+                    && s != "system"
+                {
+                    return Err(format!(
+                        "actions.{an}.scope 非法: {s}（应为 site / user / system）"
+                    ));
+                }
             }
         }
         // 能力声明做格式校验（程序名合法 / fs 根在白名单）；运行期才强制
@@ -3496,7 +3499,7 @@ actions:
             plugin_name: name.to_string(),
             actor: "tester".to_string(),
         };
-        
+
         run_lua(
             lua,
             &ctx,
