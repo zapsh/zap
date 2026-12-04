@@ -39,19 +39,22 @@ ui:
   label: Say hello
   icon: material-symbols:waving-hand
 
-options:
-  - name: NAME
-    label: Name
-    type: string
-    default: world
-    required: true
+actions:
+  run:
+    label: Say hello
+    params:
+      NAME:
+        type: string
+        label: Name
+        default: world
+        required: true
 ```
 
 `main.lua`:
 
 ```lua
 function on_run(ctx)
-  local name = zap.opt('NAME', 'world')
+  local name = ctx.params.NAME          -- coerced & validated by the host per schema
   zap.log('hello, ' .. name)
   zap.log('running in: ' .. zap.path.site(''))
 end
@@ -109,8 +112,8 @@ Key points:
 | `ui.icon` | | Iconify icon name |
 | `ui.tab` | | Supplementary note (shown as the card subtitle) |
 | `ui.html` | | File name of the bundled HTML interface (a single `.html` inside the plugin directory) |
-| `options` | | Structured form, see §4 |
-| `actions` | | `action: text` mapping; defaults to the first one as the button text. Can also be an object with switches, see §7 |
+| `actions` | | `action: text` mapping; defaults to the first one as the button text. Can also be an object with a `params` schema / switches, see §4 / §7 |
+| `capabilities` | | Capability declaration (`exec` / `fs` / `net`); **undeclared = no capabilities**, see §9 |
 | `requires.commands` | | External commands the plugin depends on — installation is **refused** if any is missing, see §8 |
 | `signature` | | Digest of the plugin files (HMAC-SHA256); installation is refused if files were modified, see §8 |
 | `i18n` | | (optional) override texts per panel language; without it the base language is always shown — see "Localization" below |
@@ -147,9 +150,6 @@ title: Git 管理
 description: 在文件管理器里管理 Git 仓库
 ui:
   label: Git
-options:
-  - name: cwd
-    label: 目录
 actions:
   status: 状态
   pull: 拉取
@@ -162,9 +162,6 @@ i18n:
     actions:
       status: Status
       pull: Pull
-    options:
-      - name: cwd
-        label: Directory
 ```
 
 Rules:
@@ -173,9 +170,10 @@ Rules:
   provided and the user switches to English), it falls back to the base text. `en-US` is not mandatory and you do not
   have to translate everything at once — translating just the title is a valid intermediate state.
 - Language keys match `zh-CN` → `en-US`, with regional variants falling back (`en-GB` also matches `en-US`).
-- Overridable fields: `title` / `description` / `ui.label` / `ui.tab` / `actions.<name>` /
-  `options[].label|desc|placeholder`. **Structure** (`name`, `type`, `choices`, scope, …) always comes from the base
-  fields — translation tables only carry text, so the two languages cannot silently drift apart structurally.
+- Overridable fields: `title` / `description` / `ui.label` / `ui.tab` / `actions.<name>`.
+  **Structure** (`params`, `type`, `one_of`, scope, …) always comes from the base fields — translation tables only
+  carry text, so the two languages cannot silently drift apart structurally. (`params` `label` / `desc` /
+  `placeholder` are written as language maps directly; they do not go through the `i18n` table.)
 - An action name in a translation table that does not exist in the base `actions` is a typo and will never be visible
   in the panel (CI reports it as an error). (Note this check only runs when you **do** provide a translation table;
   provide none and nothing is checked.)
@@ -203,8 +201,10 @@ function on_run(ctx) end        -- default entry
 function on_scan(ctx) end       -- called first when action=scan (used by HTML interfaces)
 ```
 
-`ctx` is `{ action, scope, level }`. `action` defaults to `run`;
-when `on_<action>` does not exist it falls back to `on_run`.
+`ctx` is `{ action, params, scope, level, cwd }`: `params` is the **typed parameter table** validated / coerced by
+the host against the manifest's params schema (the plugin's only input channel); `cwd` is the run directory passed
+by the frontend (may be an empty string). `action` defaults to `run`; when `on_<action>` does not exist it falls
+back to `on_run`.
 
 ### Core capabilities
 
@@ -212,7 +212,6 @@ when `on_<action>` does not exist it falls back to `on_run`.
 | --- | --- |
 | `zap.log(msg)` | Write a log line, returned to the frontend |
 | `zap.logf(fmt, ...)` | `string.format` then log |
-| `zap.option(name)` | Read an option |
 | `zap.run(prog, {args})` | **Dispatched automatically by scope**: `site` → site account, `user` → panel user account, `system` → root |
 | `zap.try_run(prog, {args})` | Same, but does not raise on failure; returns `(ok, output)` |
 | `zap.exec(prog, {args})` | Force root (only under `scope: system`) |
@@ -231,50 +230,59 @@ A failing command raises and terminates the plugin; anything already passed to `
 
 ---
 
-## 4. `options`: structured forms
+## 4. `params`: declarative forms
+
+Write the parameter schema under `actions.<name>.params`; the host renders the form automatically (no ui.html):
 
 ```yaml
-options:
-  - name: TARGET
-    label: Target directory
-    type: dir              # relative to the site root; empty = the root itself
-    default: ''
-    desc: The script works inside this directory
-  - name: MODE
-    label: Mode
-    type: select
-    default: fast
-    choices:
-      - { label: Fast, value: fast }
-      - { label: Full, value: full }
-  - name: EXTRA
-    label: Extra arguments
-    type: string
-    placeholder: '--no-dev'
-  - name: FORCE
-    label: Overwrite
-    type: bool
-    default: 'false'
-  - name: TAGS
-    label: Tags
-    type: multiselect      # multi-select, joined into one string with spaces
-    choices: [a, b, c]
-  - name: FILES
-    label: Files
-    type: files            # multi-select files; empty = none selected
+actions:
+  run:
+    label: Run
+    params:
+      TARGET:
+        type: path             # file/directory picker, relative path
+        label: Target directory
+        desc: The script works inside this directory
+      MODE:
+        type: enum             # single-select dropdown (options from one_of)
+        one_of: [fast, full]
+        default: fast
+        label: Mode
+      EXTRA:
+        type: string
+        label: Extra arguments
+        placeholder: '--no-dev'
+      FORCE:
+        type: bool
+        label: Overwrite
+        default: false
+      TAGS:
+        type: paths            # multi file picker, array of relative paths
+        label: Files
 ```
 
-| `type` | Widget |
+| `type` | Widget / semantics |
 | --- | --- |
-| `string` / `number` | Input box |
+| `string` | Input box |
+| `text` | Multi-line text |
+| `int` | Number input (integer) |
 | `bool` | Switch |
-| `select` | Single-select dropdown (values must appear in `choices`) |
-| `multiselect` | Multi-select dropdown, joined with spaces |
-| `dir` | Directory picker (starting from the site root) |
-| `file` / `files` | File picker (single / multiple) |
+| `enum` | Single-select dropdown (options from `one_of`) |
+| `path` | File/directory picker (single, relative path) |
+| `paths` | File picker (multiple, array of relative paths) |
+| `name` | Input box + Git name validation (branch / remote / tag) |
+| `url` | Input box + URL validation |
 
-`dir` and `file(s)` return a path **relative to the site root** (absolute only when there is no site);
-on the plugin side use `zap.path.site(rel)` to join it back into an absolute path.
+Rules:
+
+- `label` / `desc` / `placeholder` accept language maps (`{ zh-CN: …, en-US: … }`); the host picks by panel language.
+- `required: true` makes the host reject empty values; otherwise an empty input falls back to the type's zero value
+  (`''` / `0` / `false` / `[]`), so plugins never need nil checks. `default` wins over the zero value.
+- Plugins read values from `ctx.params`, already coerced to native types (int → number, bool → boolean,
+  paths → array).
+- `path` / `paths` are **relative paths** (absolute paths under the run cwd are converted automatically); the plugin
+  joins them as needed, e.g. `zap.path.site(rel)`.
+- An action without `params` takes no arguments; the form area is not rendered.
 
 ---
 
@@ -295,7 +303,6 @@ The latter can override the former.
 | Tables | `zap.tbl.keys` `.values` `.count` `.map` `.filter` `.contains` `.index_of` `.merge` |
 | File system | `zap.fs.exists` `.is_dir` `.is_file` `.read` `.write` `.append` `.mkdir` `.remove` `.copy` `.move` `.chmod` `.list` `.read_lines` `.size` `.append_line` `.grep` |
 | Shell | `zap.shell_quote` (alias `zap.q`) |
-| Options | `zap.opt` `.opt_required` `.opt_bool` `.opt_number` `.opt_list` |
 | Persistent config | `zap.config.get` `.set` `.number` `.bool` (see below) |
 | Network | `zap.http.request` `.get` `.post` `.json` `.download` (alias `zap.download`, see below) |
 | Misc | `zap.to_json` `.from_json` `.now` `.fmt_time` `.is_site_scope` |
@@ -306,8 +313,8 @@ touches files as root.
 
 ```lua
 function on_run(ctx)
-  local name = zap.opt_required('NAME')
-  local dir  = zap.path.site(zap.opt('TARGET', ''))   -- join the site root and verify it stays inside
+  local name = ctx.params.NAME                        -- required params are validated non-empty by the host
+  local dir  = zap.path.site(ctx.params.TARGET)       -- join the site root and verify it stays inside
   if not zap.fs.is_dir(dir) then zap.fs.mkdir(dir) end
   zap.fs.write(zap.path.join(dir, name .. '.txt'), 'hello\n')
   zap.logf('wrote %d bytes to %s', #('hello\n'), dir)
@@ -324,7 +331,7 @@ copy per user.
 ```lua
 function on_run(ctx)
   local last = zap.config.get('branch', 'main')   -- returns the default when never stored
-  zap.config.set('branch', ctx.options.BRANCH or 'main')
+  zap.config.set('branch', ctx.params.BRANCH or 'main')
   zap.config.set('token', nil)                    -- passing nil deletes the key
   if zap.config.bool('auto_push', false) then … end
 end
@@ -507,7 +514,7 @@ toolbar, "Git Repository" in the file manager's directory context menu).
 
 ```lua
 function on_scan(ctx)
-  local dir = zap.path.site(zap.opt('TARGET', ''))
+  local dir = zap.path.site(ctx.params.TARGET)
   if not zap.fs.is_dir(dir) then zap.fail('not a directory: ' .. dir) end
   for _, n in ipairs(zap.fs.list(dir)) do
     local full = zap.path.join(dir, n)
@@ -516,7 +523,7 @@ function on_scan(ctx)
 end
 
 function on_du(ctx)
-  local ok, out = zap.try_run('du', { '-sh', zap.path.site(zap.opt('TARGET', '')) })
+  local ok, out = zap.try_run('du', { '-sh', zap.path.site(ctx.params.TARGET) })
   if not ok then zap.fail('du failed: ' .. tostring(out)) end
   zap.log(zap.str.trim(out))
 end
@@ -542,18 +549,20 @@ end
 </script>
 ```
 
-A complete runnable version lives in `data/plugins/examples/html-demo/`.
+A complete runnable version lives in `data/plugins/examples/hello-plugin/`.
 
-### When to use HTML, when to use options
+### When to use HTML, when to use a declarative form
 
-| | `options` structured form | `ui.html` |
+| | params declarative form | `ui.html` |
 | --- | --- | --- |
-| Input | declarative, rendered by the frontend | you write it |
-| Output | plain-text log | you render it (tables, charts, progress, …) |
+| Input | schema-declared, rendered by the frontend | you write it |
+| Output | text log / structured result | you render it (tables, charts, progress, …) |
 | Interaction | fill once → run once | multi-step, multiple buttons, watch while it runs |
 | Constraint | limited set of form widgets | must go through `zap.call`; cannot reach the backend directly |
 
-Use `options` for simple one-shot tasks; use `ui.html` for wizards, dashboards and live progress.
+Use the params declarative form for simple one-shot tasks; use `ui.html` for wizards, dashboards and live progress.
+In `ui.html`, the option keys of `zap.call(action, options)` map one-to-one onto the action's params schema — the
+host coerces them the same way and hands them to `ctx.params`.
 
 ---
 
@@ -652,6 +661,7 @@ Plugins without a `signature` install normally — it is optional and older plug
 | `scope: site` | `user_cmd` + `drop_privileges` (clear supplementary groups → setgid → setuid) drops to the site account |
 | `scope: user` | Drops to the panel user account that triggered the request (same drop path as `site`); a system-level plugin installed by an admin still only has that user's rights when a regular user triggers it |
 | `scope: system` | Only available to plugins installed by an admin (plugins declaring `system` can only be installed into the system directory by an admin) |
+| `capabilities` | `exec` / `fs` / `net` must be declared in the manifest; **undeclared = no capabilities** (all denied). `exec` matches by program basename; `fs` is limited to whitelisted roots (cwd / home / plugin / site) |
 | Path validation | Installing/extracting blocks `..` and absolute paths; uninstallation and `ui.html` reads both canonicalize and check for escapes |
 | HTML interface | The iframe has no `allow-same-origin`, so it can only be proxied by the parent page via postMessage |
 | Permission points | `plugin:view` / `plugin:run` / `plugin:install` / `plugin:uninstall` |
@@ -685,7 +695,7 @@ Create `plugins/<name>/` under the App Store repository (e.g. `data/appstore/off
 ```
 plugins/hello-plugin/
   app.yaml        # marketplace metadata: card title, description, version, category (category: plugins)
-  manifest.yaml   # plugin runtime manifest (scope / ui / options / actions), same as a native plugin
+  manifest.yaml   # plugin runtime manifest (scope / ui / actions(+params) / capabilities), same as a native plugin
   main.lua        # plugin logic (on_run / on_<action>)
   ui.html         # optional bundled HTML interface
   install.sh      # App Store install hook: place the directory into $ZAP_PATH/plugins/<name>

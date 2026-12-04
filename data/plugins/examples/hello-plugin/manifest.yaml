@@ -1,6 +1,7 @@
 name: hello-plugin
 title: 目录体检
-version: 1.0.0
+version: 2.0.0
+apiVersion: 2
 description: 扫描站点目录、统计占用（应用商店分发的示例插件）
 author: zap
 scope: site
@@ -10,9 +11,24 @@ ui:
   icon: material-symbols:monitor-heart
   html: ui.html
 actions:
-  scan: 扫描目录
-  du: 统计占用
-zap_install:
-  source: appstore
-  src: plugins/hello-plugin
-  installed_at: 1791274923
+  scan:
+    label: 扫描目录
+    params:
+      TARGET:
+        type: string
+        label: 目标目录
+        desc: 留空 = 站点根
+      SRC:
+        type: string
+        label: 源文件
+        desc: 留空 = 未选择
+  du:
+    label: 统计占用
+    params:
+      TARGET:
+        type: string
+        label: 目标目录
+        desc: 留空 = 站点根
+capabilities:
+  exec: [du]
+  fs: [site]

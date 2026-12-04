@@ -37,7 +37,7 @@
       <button id="scan">扫描目录</button>
       <button id="du" class="ghost">统计占用</button>
     </div>
-    <div class="tip">目录/文件通过 <code>zap.pickDir()</code> / <code>zap.pickFile()</code> 调起面板原生选择器（与 manifest options 的 type:dir / type:file 同一套组件）。</div>
+    <div class="tip">目录/文件通过 <code>zap.pickDir()</code> / <code>zap.pickFile()</code> 调起面板原生选择器（与声明式表单 path / paths 参数同一套组件）。</div>
 
     <pre id="out">（点上面的按钮）</pre>
 
@@ -58,7 +58,7 @@
         pickDirBtn.disabled = v; pickFileBtn.disabled = v
       }
 
-      // 调起面板原生目录选择器；选中站点根本身时返回空串（与 options type:dir 的
+      // 调起面板原生目录选择器；选中站点根本身时返回空串（与 path 参数的
       // 「留空 = 站点根」约定一致），界面要如实显示成「站点根」而不是「未选择」。
       pickDirBtn.onclick = function () {
         zap.pickDir({ title: '选择目标目录' })

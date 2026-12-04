@@ -34,19 +34,22 @@ ui:
   label: 打个招呼
   icon: material-symbols:waving-hand
 
-options:
-  - name: NAME
-    label: 名字
-    type: string
-    default: world
-    required: true
+actions:
+  run:
+    label: 打个招呼
+    params:
+      NAME:
+        type: string
+        label: 名字
+        default: world
+        required: true
 ```
 
 `main.lua`：
 
 ```lua
 function on_run(ctx)
-  local name = zap.opt('NAME', 'world')
+  local name = ctx.params.NAME          -- 宿主已按 schema coerce 并校验
   zap.log('hello, ' .. name)
   zap.log('运行在: ' .. zap.path.site(''))
 end
@@ -102,8 +105,8 @@ end
 | `ui.icon` | | Iconify 图标名 |
 | `ui.tab` | | 补充说明（显示在卡片副标题） |
 | `ui.html` | | 自带 HTML 界面的文件名（插件目录内的单个 `.html`） |
-| `options` | | 结构化表单，见 §4 |
-| `actions` | | `action: 文案` 映射，缺省用第一个作按钮文案；也可以写成带开关的对象，见 §7 |
+| `actions` | | `action: 文案` 映射，缺省用第一个作按钮文案；也可以写成带 `params` schema / 开关的对象，见 §4 / §7 |
+| `capabilities` | | 能力声明（`exec` / `fs` / `net`），**不声明 = 无能力**，见 §9 |
 | `requires.commands` | | 依赖的外部命令，缺命令**直接拒装**，见 §8 |
 | `signature` | | 插件文件摘要（HMAC-SHA256），被改动过会拒装，见 §8 |
 | `i18n` | | （可选）按面板语言覆盖文案；不提供则始终显示基准语言，见 §2 的「多语言」小节 |
@@ -140,9 +143,6 @@ title: Git 管理
 description: 在文件管理器里管理 Git 仓库
 ui:
   label: Git
-options:
-  - name: cwd
-    label: 目录
 actions:
   status: 状态
   pull: 拉取
@@ -155,9 +155,6 @@ i18n:
     actions:
       status: Status
       pull: Pull
-    options:
-      - name: cwd
-        label: Directory
 ```
 
 规则：
@@ -165,9 +162,10 @@ i18n:
 - **可选、可增量**：没有 `i18n` 表，或表里没有当前语言（比如只写了 `zh-CN`，用户切到英文），
   一律回落基准文案。既不强制提供 `en-US`，也不要求一次翻全 —— 先翻标题也是一个有效的中间状态。
 - 语言键按 `zh-CN` → `en-US` 匹配，支持地区变体回退（`en-GB` 也会命中 `en-US`）。
-- 能覆盖的字段：`title` / `description` / `ui.label` / `ui.tab` / `actions.<名字>` /
-  `options[].label|desc|placeholder`。**结构**（`name`、`type`、`choices`、scope…）永远
-  来自基准字段，翻译表只管文案 —— 免得中英文两份结构写歪还不自知。
+- 能覆盖的字段：`title` / `description` / `ui.label` / `ui.tab` / `actions.<名字>`。
+  **结构**（`params`、`type`、`one_of`、scope…）永远来自基准字段，翻译表只管文案 ——
+  免得中英文两份结构写歪还不自知。（`params` 的 `label` / `desc` / `placeholder`
+  直接写成多语言 map 即可，不走 `i18n` 表。）
 - 翻译表里出现基准 `actions` 没有的动作名 = 写错了名字，面板上永远看不到它（CI 里会报错）。
   （注意这条只在你**提供了**某张翻译表时才检查；一张表都不写就不检查。）
 - 面板语言与 **Element Plus 同一套**（右上角切换），`/plugin/list` 会把当前语言带过来；
@@ -191,7 +189,9 @@ function on_run(ctx) end        -- 默认入口
 function on_scan(ctx) end       -- action=scan 时优先调用（HTML 界面用）
 ```
 
-`ctx` 是 `{ action, scope, level }`。`action` 缺省 `run`；
+`ctx` 是 `{ action, params, scope, level, cwd }`：`params` 是宿主按 manifest 的
+params schema 校验 / coerce 过的**类型化参数表**（插件唯一的入参通道）；
+`cwd` 是前端传的运行目录（可能为空串）。`action` 缺省 `run`；
 `on_<action>` 不存在时回落到 `on_run`。
 
 ### 核心能力
@@ -200,7 +200,6 @@ function on_scan(ctx) end       -- action=scan 时优先调用（HTML 界面用�
 | --- | --- |
 | `zap.log(msg)` | 写日志，回传前端 |
 | `zap.logf(fmt, ...)` | `string.format` 后写日志 |
-| `zap.option(name)` | 读取选项 |
 | `zap.run(prog, {args})` | **按 scope 自动分派**：`site` 走站点账号，`user` 走面板用户账号，`system` 走 root |
 | `zap.try_run(prog, {args})` | 同上，失败不抛错，返回 `(ok, output)` |
 | `zap.exec(prog, {args})` | 强制 root（仅 `scope: system`） |
@@ -219,50 +218,60 @@ function on_scan(ctx) end       -- action=scan 时优先调用（HTML 界面用�
 
 ---
 
-## 4. options：结构化表单
+## 4. params：声明式表单
+
+在 `actions.<name>.params` 下写参数 schema，宿主自动渲染表单（不用写 ui.html）：
 
 ```yaml
-options:
-  - name: TARGET
-    label: 目标目录
-    type: dir              # 相对站点根，留空 = 根目录
-    default: ''
-    desc: 脚本会在这个目录下工作
-  - name: MODE
-    label: 模式
-    type: select
-    default: fast
-    choices:
-      - { label: 快速, value: fast }
-      - { label: 完整, value: full }
-  - name: EXTRA
-    label: 附加参数
-    type: string
-    placeholder: '--no-dev'
-  - name: FORCE
-    label: 强制覆盖
-    type: bool
-    default: 'false'
-  - name: TAGS
-    label: 标签
-    type: multiselect      # 多选，空格连接成一个字符串
-    choices: [a, b, c]
-  - name: FILES
-    label: 文件
-    type: files            # 多选文件，留空 = 不选
+actions:
+  run:
+    label: 执行
+    params:
+      TARGET:
+        type: path             # 文件/目录选择器，相对路径
+        label: 目标目录
+        desc: 脚本会在这个目录下工作
+      MODE:
+        type: enum             # 单选下拉（one_of 给选项）
+        one_of: [fast, full]
+        default: fast
+        label: 模式
+      EXTRA:
+        type: string
+        label: 附加参数
+        placeholder: '--no-dev'
+      FORCE:
+        type: bool
+        label: 强制覆盖
+        default: false
+      TAGS:
+        type: paths            # 文件多选，相对路径数组
+        label: 文件
 ```
 
-| `type` | 控件 |
+| `type` | 控件 / 语义 |
 | --- | --- |
-| `string` / `number` | 输入框 |
+| `string` | 输入框 |
+| `text` | 多行文本 |
+| `int` | 数字输入框（整数） |
 | `bool` | 开关 |
-| `select` | 单选下拉（需在 `choices` 里） |
-| `multiselect` | 多选下拉，空格连接 |
-| `dir` | 目录选择器（从站点根出发） |
-| `file` / `files` | 文件选择器（单选 / 多选） |
+| `enum` | 单选下拉（选项来自 `one_of`） |
+| `path` | 文件/目录选择器（单选，相对路径） |
+| `paths` | 文件选择器（多选，相对路径数组） |
+| `name` | 输入框 + Git 名字校验（分支 / remote / tag） |
+| `url` | 输入框 + URL 校验 |
 
-`dir` 与 `file(s)` 回传的是**相对站点根的路径**（无站点时才是绝对路径），
-插件侧用 `zap.path.site(rel)` 拼回绝对路径。
+规则：
+
+- `label` / `desc` / `placeholder` 支持多语言 map（`{ zh-CN: …, en-US: … }`），
+  宿主按面板语言取值。
+- `required: true` 时宿主直接拒空值；不声明且留空则填该类型零值
+  （`''` / `0` / `false` / `[]`），插件侧不用判 nil。`default` 优先于零值。
+- 插件侧统一从 `ctx.params` 读取，值已 coerce 成原生类型
+  （int 是 number、bool 是 boolean、paths 是数组）。
+- `path` / `paths` 是**相对路径**（运行目录 cwd 下的绝对路径会自动转相对），
+  插件自行拼接，如 `zap.path.site(rel)`。
+- 动作不写 `params` = 该动作无参数，表单区不渲染。
 
 ---
 
@@ -283,7 +292,6 @@ options:
 | 表 | `zap.tbl.keys` `.values` `.count` `.map` `.filter` `.contains` `.index_of` `.merge` |
 | 文件系统 | `zap.fs.exists` `.is_dir` `.is_file` `.read` `.write` `.append` `.mkdir` `.remove` `.copy` `.move` `.chmod` `.list` `.read_lines` `.size` `.append_line` `.grep` |
 | Shell | `zap.shell_quote`（别名 `zap.q`） |
-| 选项 | `zap.opt` `.opt_required` `.opt_bool` `.opt_number` `.opt_list` |
 | 持久化配置 | `zap.config.get` `.set` `.number` `.bool`（见下） |
 | 网络 | `zap.http.request` `.get` `.post` `.json` `.download`（别名 `zap.download`，见下） |
 | 其它 | `zap.to_json` `.from_json` `.now` `.fmt_time` `.is_site_scope` |
@@ -293,8 +301,8 @@ options:
 
 ```lua
 function on_run(ctx)
-  local name = zap.opt_required('NAME')
-  local dir  = zap.path.site(zap.opt('TARGET', ''))   -- 拼接站点根并校验不越界
+  local name = ctx.params.NAME                        -- required 参数宿主已校验非空
+  local dir  = zap.path.site(ctx.params.TARGET)       -- 拼接站点根并校验不越界
   if not zap.fs.is_dir(dir) then zap.fs.mkdir(dir) end
   zap.fs.write(zap.path.join(dir, name .. '.txt'), 'hello\n')
   zap.logf('写了 %d 字节到 %s', #('hello\n'), dir)
@@ -310,7 +318,7 @@ end
 ```lua
 function on_run(ctx)
   local last = zap.config.get('branch', 'main')   -- 没存过返回默认值
-  zap.config.set('branch', ctx.options.BRANCH or 'main')
+  zap.config.set('branch', ctx.params.BRANCH or 'main')
   zap.config.set('token', nil)                    -- 传 nil = 删除
   if zap.config.bool('auto_push', false) then … end
 end
@@ -491,7 +499,7 @@ async function callJson(action, extra) {
 
 ```lua
 function on_scan(ctx)
-  local dir = zap.path.site(zap.opt('TARGET', ''))
+  local dir = zap.path.site(ctx.params.TARGET)
   if not zap.fs.is_dir(dir) then zap.fail('不是目录: ' .. dir) end
   for _, n in ipairs(zap.fs.list(dir)) do
     local full = zap.path.join(dir, n)
@@ -500,7 +508,7 @@ function on_scan(ctx)
 end
 
 function on_du(ctx)
-  local ok, out = zap.try_run('du', { '-sh', zap.path.site(zap.opt('TARGET', '')) })
+  local ok, out = zap.try_run('du', { '-sh', zap.path.site(ctx.params.TARGET) })
   if not ok then zap.fail('du 失败: ' .. tostring(out)) end
   zap.log(zap.str.trim(out))
 end
@@ -526,18 +534,20 @@ end
 </script>
 ```
 
-可运行的完整版见 `data/plugins/examples/html-demo/`。
+可运行的完整版见 `data/plugins/examples/hello-plugin/`。
 
-### 什么时候用 HTML，什么时候用 options
+### 什么时候用 HTML，什么时候用声明式表单
 
-| | `options` 结构化表单 | `ui.html` |
+| | params 声明式表单 | `ui.html` |
 | --- | --- | --- |
-| 输入 | 声明式，前端渲染 | 自己写 |
-| 输出 | 纯文本日志 | 自己渲染（表格、图表、进度…） |
+| 输入 | schema 声明，前端渲染 | 自己写 |
+| 输出 | 文本日志 / 结构化结果 | 自己渲染（表格、图表、进度…） |
 | 交互 | 填一次 → 跑一次 | 多步、多按钮、边跑边看 |
 | 限制 | 表单控件有限 | 必须走 `zap.call`，不能直连后端 |
 
-简单的一次性任务用 `options`；要做向导、仪表盘、实时进度这类东西用 `ui.html`。
+简单的一次性任务用 params 声明式表单；要做向导、仪表盘、实时进度这类东西用 `ui.html`。
+`ui.html` 里 `zap.call(action, options)` 的 options 键与动作的 params schema 一一对应，
+宿主同样按 schema coerce 后交给 `ctx.params`。
 
 ---
 
@@ -661,7 +671,7 @@ signature: 3f2a…（64 位十六进制）
 ```
 plugins/hello-plugin/
   app.yaml        # 市场元数据：卡片标题、描述、版本、分类（category: plugins）
-  manifest.yaml   # 插件运行时清单（scope / ui / options / actions），与原生插件一致
+  manifest.yaml   # 插件运行时清单（scope / ui / actions(+params) / capabilities），与原生插件一致
   main.lua        # 插件逻辑（on_run / on_<action>）
   ui.html         # 可选，自带 HTML 界面
   install.sh      # 应用商店安装钩子：把目录落到 $ZAP_PATH/plugins/<name>

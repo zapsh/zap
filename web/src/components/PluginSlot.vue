@@ -4,12 +4,7 @@
     <!-- context 模式：入口由宿主（右键菜单）自己渲染，这里只保留弹窗，见 defineExpose -->
     <!-- 工具栏模式：内联「图标 + 文字」按钮，作为编辑器顶部工具栏的一部分 -->
     <template v-if="mode === 'toolbar'">
-      <el-button
-        v-for="p in plugins"
-        :key="p.name"
-        size="small"
-        @click="openPlugin(p)"
-      >
+      <el-button v-for="p in plugins" :key="p.name" size="small" @click="openPlugin(p)">
         <template v-if="p.icon" #icon><Icon :icon="p.icon" /></template>
         {{ p.label || p.title }}
       </el-button>
@@ -18,7 +13,11 @@
     <!-- 列表模式（默认）：卡片 + 打开按钮 -->
     <template v-else-if="mode !== 'context'">
       <div v-if="loading" class="form-tip">加载插件…</div>
-      <el-empty v-else-if="!plugins.length && !hideEmpty" :description="emptyText" :image-size="40" />
+      <el-empty
+        v-else-if="!plugins.length && !hideEmpty"
+        :description="emptyText"
+        :image-size="40"
+      />
       <div v-else class="plugin-list">
         <el-card v-for="p in plugins" :key="p.name" shadow="never" class="plugin-card">
           <div class="plugin-head">
@@ -32,7 +31,11 @@
       </div>
     </template>
 
-    <el-dialog v-model="dialog" :title="current?.title || current?.label || '运行插件'" width="520px">
+    <el-dialog
+      v-model="dialog"
+      :title="current?.title || current?.label || '运行插件'"
+      width="520px"
+    >
       <el-form v-if="current" label-width="110px">
         <!-- 多动作插件：先选动作（协议 v2：每个动作有自己的 params schema / async / dangerous） -->
         <el-form-item v-if="actionEntries.length > 1" label="动作">
@@ -41,122 +44,75 @@
           </el-select>
         </el-form-item>
 
-        <!-- 协议 v2：按 actions.<name>.params 的 schema 自动生成表单 -->
-        <template v-if="paramEntries.length">
-          <el-form-item
-            v-for="pe in paramEntries"
-            :key="pe.key"
-            :label="txt(pe.spec.label) || pe.key"
-            :required="pe.spec.required"
+        <!-- 按 actions.<name>.params 的 schema 自动生成表单 -->
+        <el-form-item
+          v-for="pe in paramEntries"
+          :key="pe.key"
+          :label="txt(pe.spec.label) || pe.key"
+          :required="pe.spec.required"
+        >
+          <el-switch v-if="pe.spec.type === 'bool'" v-model="schemaForm[pe.key]" />
+          <el-select
+            v-else-if="pe.spec.type === 'enum'"
+            v-model="schemaForm[pe.key]"
+            :placeholder="txt(pe.spec.placeholder)"
+            clearable
+            style="width: 100%"
           >
-            <el-switch v-if="pe.spec.type === 'bool'" v-model="schemaForm[pe.key]" />
-            <el-select
-              v-else-if="pe.spec.type === 'enum'"
-              v-model="schemaForm[pe.key]"
-              :placeholder="txt(pe.spec.placeholder)"
-              clearable
-              style="width: 100%"
-            >
-              <el-option v-for="c in pe.spec.one_of || []" :key="c" :label="c" :value="c" />
-            </el-select>
+            <el-option v-for="c in pe.spec.one_of || []" :key="c" :label="c" :value="c" />
+          </el-select>
+          <el-input
+            v-else-if="pe.spec.type === 'text'"
+            v-model="schemaForm[pe.key]"
+            type="textarea"
+            :rows="3"
+            :placeholder="txt(pe.spec.placeholder)"
+          />
+          <div v-else-if="pe.spec.type === 'path' || pe.spec.type === 'paths'" class="dir-opt">
             <el-input
-              v-else-if="pe.spec.type === 'text'"
-              v-model="schemaForm[pe.key]"
-              type="textarea"
-              :rows="3"
-              :placeholder="txt(pe.spec.placeholder)"
-            />
-            <div v-else-if="pe.spec.type === 'path' || pe.spec.type === 'paths'" class="dir-opt">
-              <el-input
-                :model-value="pathDisplay(pe.key)"
-                :placeholder="txt(pe.spec.placeholder) || (pe.spec.type === 'paths' ? '可多选，留空 = 不选' : '相对当前目录，留空 = 默认')"
-                readonly
-                style="flex: 1"
-              >
-                <template #append>
-                  <el-button @click="openSchemaFile(pe)">选择文件</el-button>
-                </template>
-              </el-input>
-            </div>
-            <el-input
-              v-else
-              v-model="schemaForm[pe.key]"
-              :type="pe.spec.type === 'int' ? 'number' : 'text'"
-              :placeholder="txt(pe.spec.placeholder)"
-            />
-            <div v-if="pe.spec.desc" class="form-tip">{{ txt(pe.spec.desc) }}</div>
-          </el-form-item>
-        </template>
-
-        <!-- v1 回落：没有 params schema 时用插件级 options 表单（老插件零改动兼容） -->
-        <template v-else>
-          <el-form-item v-for="opt in current.options || []" :key="opt.name" :label="opt.label">
-            <el-input
-              v-if="opt.type === 'string' || opt.type === 'number'"
-              v-model="form[opt.name]"
-              :placeholder="opt.placeholder"
-            />
-            <el-switch v-else-if="opt.type === 'bool'" v-model="boolVal[opt.name]" />
-            <el-select
-              v-else-if="opt.type === 'select'"
-              v-model="form[opt.name]"
-              :placeholder="opt.placeholder"
+              :model-value="pathDisplay(pe.key)"
+              :placeholder="
+                txt(pe.spec.placeholder) ||
+                (pe.spec.type === 'paths' ? '可多选，留空 = 不选' : '相对当前目录，留空 = 默认')
+              "
+              readonly
+              style="flex: 1"
             >
-              <el-option
-                v-for="c in normChoices(opt.choices)"
-                :key="c.value"
-                :label="c.label"
-                :value="c.value"
-              />
-            </el-select>
-            <el-select
-              v-else-if="opt.type === 'multiselect'"
-              v-model="multiVal[opt.name]"
-              multiple
-              :placeholder="opt.placeholder"
-            >
-              <el-option
-                v-for="c in normChoices(opt.choices)"
-                :key="c.value"
-                :label="c.label"
-                :value="c.value"
-              />
-            </el-select>
-            <div v-else-if="opt.type === 'dir'" class="dir-opt">
-              <el-input
-                v-model="form[opt.name]"
-                :placeholder="opt.placeholder || '留空 = 站点根目录'"
-                readonly
-                style="flex: 1"
-              >
-                <template #append>
-                  <el-button @click="openDir(opt)">选择目录</el-button>
-                </template>
-              </el-input>
-            </div>
-            <div v-else-if="opt.type === 'file' || opt.type === 'files'" class="dir-opt">
-              <el-input
-                v-model="form[opt.name]"
-                :placeholder="opt.placeholder || (opt.type === 'files' ? '可多选，留空 = 不选' : '留空 = 不选')"
-                readonly
-                style="flex: 1"
-              >
-                <template #append>
-                  <el-button @click="openFile(opt)">选择文件</el-button>
-                </template>
-              </el-input>
-            </div>
-            <div v-if="opt.desc" class="form-tip">{{ opt.desc }}</div>
-          </el-form-item>
-        </template>
+              <template #append>
+                <el-button @click="openSchemaFile(pe)">选择文件</el-button>
+              </template>
+            </el-input>
+          </div>
+          <el-input
+            v-else
+            v-model="schemaForm[pe.key]"
+            :type="pe.spec.type === 'int' ? 'number' : 'text'"
+            :placeholder="txt(pe.spec.placeholder)"
+          />
+          <div v-if="pe.spec.desc" class="form-tip">{{ txt(pe.spec.desc) }}</div>
+        </el-form-item>
       </el-form>
 
       <!-- 结果：协议 v2 的结构化 result 优先（对象数组→表格 / 对象→键值），文本与异步日志走 pre -->
-      <el-table v-if="tableRows" :data="tableRows" size="small" max-height="300" class="plugin-result">
-        <el-table-column v-for="c in tableCols" :key="c" :prop="c" :label="c" show-overflow-tooltip />
+      <el-table
+        v-if="tableRows"
+        :data="tableRows"
+        size="small"
+        max-height="300"
+        class="plugin-result"
+      >
+        <el-table-column
+          v-for="c in tableCols"
+          :key="c"
+          :prop="c"
+          :label="c"
+          show-overflow-tooltip
+        />
       </el-table>
       <el-descriptions v-else-if="descItems" :column="1" border size="small" class="plugin-result">
-        <el-descriptions-item v-for="it in descItems" :key="it.k" :label="it.k">{{ it.v }}</el-descriptions-item>
+        <el-descriptions-item v-for="it in descItems" :key="it.k" :label="it.k">{{
+          it.v
+        }}</el-descriptions-item>
       </el-descriptions>
       <pre v-else-if="result" class="plugin-log">{{ result }}</pre>
       <template #footer>
@@ -228,7 +184,6 @@ import {
   pluginSetConfig,
   type PluginActionSpec,
   type PluginInfo,
-  type PluginOption,
   type PluginParamSpec,
 } from '@/api/plugin'
 import { getToken } from '@/utils/auth'
@@ -265,9 +220,6 @@ const result = ref('')
 const current = ref<PluginInfo | null>(null)
 const currentTaskId = ref('') // 异步任务的 task_id，用于取消
 const cancelling = ref(false) // 取消请求进行中
-const form = reactive<Record<string, string>>({})
-const boolVal = reactive<Record<string, boolean>>({})
-const multiVal = reactive<Record<string, string[]>>({})
 
 // ── 协议 v2：声明式动作表单（无 ui.html 的插件由宿主按 params schema 渲染）──
 const selAction = ref('')
@@ -275,19 +227,16 @@ const schemaForm = reactive<Record<string, any>>({})
 /** 结构化结果（协议 v2 的 result：对象 / 数组 / 字符串），null = 走文本 pre */
 const resultObj = ref<any>(null)
 
-/** 当前插件的全部动作：action_specs 优先，v1 老 manifest 回落 actions 映射 */
+/** 当前插件的全部动作（后端下发的 action_specs，label 已按面板语言处理） */
 const actionEntries = computed<{ name: string; label: string }[]>(() => {
-  const p = current.value
-  if (!p) return []
-  const specs = p.action_specs || []
-  if (specs.length) return specs.map((s) => ({ name: s.name, label: s.label || s.name }))
-  return Object.entries(p.actions || {}).map(([k, v]) => ({ name: k, label: String(v) || k }))
+  const specs = current.value?.action_specs || []
+  return specs.map((s) => ({ name: s.name, label: s.label || s.name }))
 })
 
 /** 选中动作的元信息（params / async / dangerous / scope） */
 const curSpec = computed(() => actionSpec(selAction.value))
 
-/** 选中动作的 params schema（按声明顺序展开）；空 = 回落 v1 options 表单 */
+/** 选中动作的 params schema（按声明顺序展开）；空 = 该动作无参数 */
 const paramEntries = computed<{ key: string; spec: PluginParamSpec }[]>(() => {
   const params = curSpec.value?.params as Record<string, PluginParamSpec> | undefined
   if (!params) return []
@@ -385,48 +334,32 @@ const descItems = computed<{ k: string; v: string }[] | null>(() => {
 })
 
 // iframe（ui.html）通过 zap.pickDir() / zap.pickFile() 发起的选择请求（pending）；
-// 选择器确认后由 replyPick 把结果回传 iframe，与表单内的 dir/file 选项共用同一套组件。
+// 选择器确认后由 replyPick 把结果回传 iframe，与声明式表单的 path / paths 参数共用同一套组件。
 const pickerReq = ref<{ id: string; type: 'dir' | 'file'; multiple: boolean } | null>(null)
 
 // 目录选择器：从站点根（webRoot）出发选目录，返回相对于站点根的相对路径，
 // 与插件 main.lua 里 `site_root .. "/" .. target` 的语义一致；无 webRoot 时返回绝对路径。
 const dirVisible = ref(false)
-const dirTarget = ref('')
 const dirStartPath = ref('')
-function openDir(opt: PluginOption) {
-  dirTarget.value = opt.name
-  dirStartPath.value = props.webRoot || ''
-  dirVisible.value = true
-}
 function onDirConfirm(absPath: string) {
   const root = props.webRoot
   let rel = absPath
   if (root && absPath.startsWith(root)) {
     rel = absPath.slice(root.length).replace(/^\/+/, '')
   }
-  // iframe 发起的选择请求：把结果回传 iframe，不写表单字段
+  // iframe 发起的选择请求：把结果回传 iframe
   if (pickerReq.value?.type === 'dir') {
     replyPick(pickerReq.value.id, rel)
     pickerReq.value = null
-    dirVisible.value = false
-    return
   }
-  form[dirTarget.value] = rel
   dirVisible.value = false
 }
 
-// 文件选择器（file 单选 / files 多选）：从站点根（webRoot）或家目录出发选文件，回传绝对路径。
-// 多选用空格连接成单个字符串（与 multiselect 一致），插件侧用 zap.option 读取后自行 split。
+// 文件选择器（单选 / 多选）：从站点根（webRoot）或家目录出发选文件，回传绝对路径；
+// 多选用空格连接成单个字符串，插件侧按需自行 split。
 const fileVisible = ref(false)
-const fileTarget = ref('')
 const fileMultiple = ref(false)
 const fileStartPath = ref('')
-function openFile(opt: PluginOption) {
-  fileTarget.value = opt.name
-  fileMultiple.value = opt.type === 'files'
-  fileStartPath.value = props.webRoot || ''
-  fileVisible.value = true
-}
 function onFileConfirm(paths: string[]) {
   // schema 表单的 path / paths：写回 schemaForm（cwd 下自动转相对路径）
   if (schemaPickKey.value) {
@@ -437,15 +370,12 @@ function onFileConfirm(paths: string[]) {
     fileVisible.value = false
     return
   }
-  // iframe 发起的选择请求：回传绝对路径（多选用空格连接，与表单 files 一致），不写表单字段
+  // iframe 发起的选择请求：回传绝对路径（多选用空格连接），不写表单字段
   if (pickerReq.value?.type === 'file') {
-    const data = pickerReq.value.multiple ? (paths || []).join(' ') : (paths?.[0] || '')
+    const data = pickerReq.value.multiple ? (paths || []).join(' ') : paths?.[0] || ''
     replyPick(pickerReq.value.id, data)
     pickerReq.value = null
-    fileVisible.value = false
-    return
   }
-  form[fileTarget.value] = (paths || []).join(' ')
   fileVisible.value = false
 }
 
@@ -468,7 +398,7 @@ function replyPick(id: string, data: any) {
   frameRef.value?.contentWindow?.postMessage({ __zapRpc: 1, id, ok: true, data }, '*')
 }
 
-/** 取某个 action 的元信息（async / dangerous），manifest 用旧写法时为空。 */
+/** 取某个 action 的元信息（async / dangerous），动作未声明时为空。 */
 function actionSpec(action: string): Record<string, any> | undefined {
   const list = (current.value?.action_specs || []) as Record<string, any>[]
   return list.find((a) => a?.name === action)
@@ -496,17 +426,9 @@ async function confirmDangerous(action: string): Promise<boolean> {
   }
 }
 
-type Choice = { label: string; value: string }
-function normChoices(c?: (string | Choice)[]): Choice[] {
-  return (c || []).map((x) =>
-    typeof x === 'string' ? { label: x, value: x } : { label: x.label, value: x.value },
-  )
-}
 function runLabel(p?: PluginInfo | null) {
-  if (!p) return '运行'
-  const keys = p.actions ? Object.keys(p.actions) : []
-  const a = keys[0]
-  return a ? (p.actions as any)[a] : '运行'
+  const s = (p?.action_specs || [])[0]
+  return s?.label || s?.name || '运行'
 }
 /**
  * 插件界面 ↔ 面板的 RPC 桥。
@@ -531,7 +453,7 @@ const RPC_BRIDGE = `<script>
     if (!d.ok) { p.reject(new Error(d.data || '调用失败')); return; }
     // 协议 v2：宿主回的是信封 {__zapRes:1, result, log}。
     // result = 插件入口函数的返回值（table → 对象 / 数组，string → 文本，nil → null）；
-    // 插件不返回值时回落 log 文本（v1 插件 / 异步插件的累积日志走这条路）。
+    // 插件不返回值时回落 log 文本（无返回值的插件 / 异步插件的累积日志走这条路）。
     var data = d.data;
     if (data && data.__zapRes === 1) {
       p.resolve(data.result !== null && data.result !== undefined ? data.result : (data.log || ''));
@@ -552,7 +474,7 @@ const RPC_BRIDGE = `<script>
   window.zap = {
     call: call,
     run: function (options, onLine) { return call('run', options, onLine); },
-    // 调用父页面的目录 / 文件选择器（与 manifest options 里的 type:dir / type:file 同一套组件），
+    // 调用父页面的目录 / 文件选择器（与声明式表单的 path / paths 参数同一套组件），
     // 返回 Promise：resolve 选择结果（dir 回传相对站点根路径；file 回传绝对路径，多选用空格连接）
     pickDir: function (opts) {
       return new Promise(function (resolve, reject) {
@@ -734,8 +656,16 @@ async function handleUi(d: any, frame: HTMLIFrameElement) {
   try {
     if (d.kind === 'ping') return send(true, true)
     if (d.kind === 'notify') {
-      const types: Record<string, any> = { success: 'success', warning: 'warning', error: 'error', info: 'info' }
-      ElMessage({ message: String(d.message || ''), type: types[String(d.type || 'info')] || 'info' })
+      const types: Record<string, any> = {
+        success: 'success',
+        warning: 'warning',
+        error: 'error',
+        info: 'info',
+      }
+      ElMessage({
+        message: String(d.message || ''),
+        type: types[String(d.type || 'info')] || 'info',
+      })
       return send(true, true)
     }
     if (d.kind === 'confirm') {
@@ -823,15 +753,9 @@ function openRun(p: PluginInfo) {
   current.value = p
   result.value = ''
   resultObj.value = null
-  // 默认选中第一个动作；schema 表单按 params 初始化（v1 插件回落后面的 options 初始化）
+  // 默认选中第一个动作；schema 表单按 params 初始化
   selAction.value = p.action_specs?.[0]?.name || Object.keys(p.actions || {})[0] || 'run'
   initSchemaForm()
-  for (const k of Object.keys(form)) delete form[k]
-  for (const opt of p.options || []) {
-    if (opt.type === 'bool') boolVal[opt.name] = opt.default === 'true'
-    else if (opt.type === 'multiselect') multiVal[opt.name] = opt.default ? [opt.default] : []
-    else form[opt.name] = opt.default || ''
-  }
   dialog.value = true
 }
 async function run() {
@@ -841,23 +765,14 @@ async function run() {
   running.value = true
   result.value = ''
   resultObj.value = null
+  // 按 schema 序列化，与后端 coerce 约定一致
+  //（bool → 'true'/'false'，paths → JSON 数组串，int/其余 → 字符串；空串走 default/零值）
   const options: Record<string, string> = {}
-  if (paramEntries.value.length) {
-    // 协议 v2：按 schema 序列化，与后端 coerce 约定一致
-    //（bool → 'true'/'false'，paths → JSON 数组串，int/其余 → 字符串；空串走 default/零值）
-    for (const { key, spec } of paramEntries.value) {
-      const v = schemaForm[key]
-      if (spec.type === 'bool') options[key] = v ? 'true' : 'false'
-      else if (spec.type === 'paths') options[key] = JSON.stringify(Array.isArray(v) ? v : [])
-      else options[key] = v == null ? '' : String(v)
-    }
-  } else {
-    for (const opt of current.value.options || []) {
-      if (opt.type === 'bool') options[opt.name] = boolVal[opt.name] ? 'true' : 'false'
-      else if (opt.type === 'multiselect')
-        options[opt.name] = (multiVal[opt.name] || []).join(' ')
-      else options[opt.name] = form[opt.name] || ''
-    }
+  for (const { key, spec } of paramEntries.value) {
+    const v = schemaForm[key]
+    if (spec.type === 'bool') options[key] = v ? 'true' : 'false'
+    else if (spec.type === 'paths') options[key] = JSON.stringify(Array.isArray(v) ? v : [])
+    else options[key] = v == null ? '' : String(v)
   }
   // 透传当前工作目录与选中文件（同 handleRpc）
   if (props.cwd && !options.cwd) options.cwd = props.cwd

@@ -8,8 +8,8 @@
 
 --- 扫描目录：列出一级子项，标出类型与大小。
 function on_scan(ctx)
-  local target = zap.opt('TARGET', '')
-  local src = zap.opt('SRC', '')
+  local target = ctx.params.TARGET or ''
+  local src = ctx.params.SRC or ''
   zap.log('TARGET = ' .. (target ~= '' and target or '（站点根）'))
   zap.log('SRC    = ' .. (src ~= '' and src or '（未选择）'))
   local dir = zap.path.site(target)
@@ -31,7 +31,7 @@ end
 
 --- 统计目录占用（du -sh），演示异步流式日志。
 function on_du(ctx)
-  local dir = zap.path.site(zap.opt('TARGET', ''))
+  local dir = zap.path.site(ctx.params.TARGET or '')
   zap.log('统计中: ' .. dir)
   local ok, out = zap.try_run('du', { '-sh', dir })
   if not ok then

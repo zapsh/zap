@@ -2,10 +2,10 @@
 //! 插件运行时（mlua 嵌入 zapexec）。
 //!
 //! 插件只装在 `$ZAP_PATH/plugins/<name>/`（系统级，仅管理员可安装）。普通用户只能「使用」插件
-//! （运行 / 查看界面），不能自行安装，也不能再把插件放进自己的家目录。`main.lua` 定义 `on_run(ctx)`，通过全局表 `zap`
-//! 调用受限能力：
+//! （运行 / 查看界面），不能自行安装，也不能再把插件放进自己的家目录。`main.lua` 定义
+//! `on_<action>(ctx)`，入参统一走 `ctx.params`（宿主按 manifest 的 params schema coerce 过的
+//! 类型化表），通过全局表 `zap` 调用受限能力：
 //!   - `zap.log(msg)`                   打印日志（回传前端）
-//!   - `zap.option(name)`               读取运行选项
 //!   - `zap.run(prog, {args})`          按 scope 自动选 root / 站点账号 / 用户账号执行
 //!   - `zap.exec(prog, {args})`         以 root 执行（仅 scope=system）
 //!   - `zap.exec_as_user(prog, {args})` 以站点 Linux 账号（scope=site）/ 面板用户账号（scope=user）执行
@@ -241,6 +241,22 @@ fn action_label(m: &serde_yaml::Value, action: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+/// 把 manifest 的 `actions` 投影成「名字 → 文案」字符串 map（下发给前端的统一形状）。
+fn actions_label_map(m: &serde_yaml::Value) -> Value {
+    let mut map = serde_json::Map::new();
+    if let Some(actions) = m.get("actions").and_then(|a| a.as_mapping()) {
+        for (k, _) in actions {
+            if let Some(name) = k.as_str() {
+                map.insert(
+                    name.to_string(),
+                    Value::String(action_label(m, name).unwrap_or_else(|| name.to_string())),
+                );
+            }
+        }
+    }
+    Value::Object(map)
+}
+
 /// 把 manifest 的 `actions` 摊平成前端好用的元信息数组：
 /// `[{ name, label, async, dangerous }]`。
 fn action_specs(m: &serde_yaml::Value) -> Vec<Value> {
@@ -265,7 +281,7 @@ fn action_specs(m: &serde_yaml::Value) -> Vec<Value> {
 
 // ── 协议 v2：action 参数 schema ─────────────────────────────
 //
-// manifest 里每个 action 可以声明参数（不声明 = 无参，老插件原样能跑）：
+// manifest 里每个 action 可以声明参数（不声明 = 无参）：
 //
 // ```yaml
 // actions:
@@ -497,7 +513,7 @@ fn coerce_params(
             if s.required {
                 return Err(format!("缺少参数 {key}"));
             }
-            // 类型零值：插件无需判 nil（与旧版 zap.opt(key, '') 的默认值语义一致）
+            // 类型零值：插件无需判 nil（留空即该类型的零值）
             map.insert(
                 key.clone(),
                 match s.ptype.as_str() {
@@ -516,7 +532,7 @@ fn coerce_params(
 
 // ── P2 安全模型：capabilities + action 级 scope ───────────────
 //
-// manifest 可声明能力（整段缺省 = v1 老插件，不强制，保持兼容）：
+// manifest 通过 capabilities 声明能力（整段缺省 = 无任何能力，exec / fs / net 全拒）：
 //
 // ```yaml
 // capabilities:
@@ -538,8 +554,6 @@ fn coerce_params(
 
 #[derive(Clone, Default, Debug)]
 struct Capabilities {
-    /// manifest 是否声明了 capabilities 段；未声明的 v1 插件不做强制
-    declared: bool,
     exec: Vec<String>,
     net: bool,
     fs: Vec<String>,
@@ -553,7 +567,6 @@ impl Capabilities {
             return Capabilities::default();
         };
         let mut c = Capabilities {
-            declared: true,
             net: caps.get("net").and_then(|v| v.as_bool()).unwrap_or(false),
             ..Default::default()
         };
@@ -587,9 +600,6 @@ impl Capabilities {
     /// 安装期格式校验；取值强制在运行期 API 边界做。
     fn validate(m: &serde_yaml::Value) -> Result<(), String> {
         let c = Capabilities::from_manifest(m);
-        if !c.declared {
-            return Ok(());
-        }
         for p in &c.exec {
             if p.starts_with('-')
                 || !p
@@ -612,9 +622,6 @@ impl Capabilities {
 
     /// exec 白名单：按 basename 比对（PATH 解析由 spawn 层负责，这里只管策略）。
     fn check_exec(&self, program: &str) -> Result<(), String> {
-        if !self.declared {
-            return Ok(());
-        }
         let base = program.rsplit('/').next().unwrap_or(program);
         if self.exec.iter().any(|p| p == base) {
             return Ok(());
@@ -632,12 +639,9 @@ impl Capabilities {
     /// fs 根检查：路径与根都做词法归一（消掉 . / ..）后前缀匹配；
     /// 相对路径没有可判定的根，直接拒绝（读写 API 一律用绝对路径）。
     fn check_fs(&self, path: &str, roots: &[PathBuf]) -> Result<(), String> {
-        if !self.declared {
-            return Ok(());
-        }
         if !path.starts_with('/') {
             return Err(format!(
-                "capabilities.fs 已启用，read_file / write_file 需要绝对路径：{path}"
+                "read_file / write_file 需要绝对路径：{path}"
             ));
         }
         let p = normalize_lexical(path);
@@ -723,10 +727,10 @@ fn effective_scope(m: &serde_yaml::Value, action: &str) -> String {
         .unwrap_or_else(|| manifest_str(m, "scope").unwrap_or("system").to_string())
 }
 
-/// describe / plugin_list 用的能力声明 JSON 形态（declared=false 即 v1 老插件）。
+/// describe / plugin_list 用的能力声明 JSON 形态。
 fn caps_json(m: &serde_yaml::Value) -> Value {
     let c = Capabilities::from_manifest(m);
-    json!({ "declared": c.declared, "exec": c.exec, "net": c.net, "fs": c.fs })
+    json!({ "exec": c.exec, "net": c.net, "fs": c.fs })
 }
 
 /// 把一个插件目录整理成前端需要的描述对象。
@@ -740,8 +744,6 @@ fn caps_json(m: &serde_yaml::Value) -> Value {
 ///     title: Git
 ///     description: Repository operations
 ///     actions: { status: Status, push: Push }
-///     options:
-///       - { name: cwd, label: Directory, desc: Repository root }
 ///   zh-CN: { title: Git 版本库 }
 /// ```
 ///
@@ -826,32 +828,6 @@ fn apply_i18n(info: &mut Value, table: &serde_yaml::Mapping) {
             }
         }
     }
-    // options：按 name 匹配，覆盖 label / desc / placeholder（结构定义权仍归基准 manifest）
-    if let Some(opts) = table
-        .get(serde_yaml::Value::String("options".to_string()))
-        .and_then(|v| v.as_sequence())
-        && let Some(base) = obj.get_mut("options").and_then(|v| v.as_array_mut())
-    {
-        for ov in opts {
-            let Some(om) = ov.as_mapping() else { continue };
-            let Some(name) = i18n_str(om, "name") else {
-                continue;
-            };
-            for bo in base.iter_mut() {
-                if bo.get("name").and_then(|n| n.as_str()) != Some(name) {
-                    continue;
-                }
-                let Some(bo) = bo.as_object_mut() else {
-                    continue;
-                };
-                for key in ["label", "desc", "placeholder"] {
-                    if let Some(s) = i18n_str(om, key) {
-                        bo.insert(key.to_string(), Value::String(s.to_string()));
-                    }
-                }
-            }
-        }
-    }
 }
 
 fn describe(dir: &Path, name: &str) -> Result<Value, String> {
@@ -904,10 +880,9 @@ fn describe_lang(dir: &Path, name: &str, lang: Option<&str>) -> Result<Value, St
         "label": label,
         "icon": ui_str("icon"),
         "tab": ui_str("tab"),
-        "options": serde_json::to_value(m.get("options").cloned().unwrap_or(serde_yaml::Value::Null)).unwrap_or(Value::Null),
-        // actions 保持「名字 → 文案」的旧形状（前端按钮文案从这里取），
-        // action_specs 才带 async / dangerous 这类每个动作自己的开关
-        "actions": serde_json::to_value(m.get("actions").cloned().unwrap_or(serde_yaml::Value::Null)).unwrap_or(Value::Null),
+        // actions 统一下发「名字 → 文案」字符串 map（manifest 里字符串 / 对象两种写法
+        // 都投影成 label）；async / dangerous / params 等每个动作自己的元信息在 action_specs
+        "actions": actions_label_map(&m),
         "action_specs": action_specs(&m),
         // 自带 HTML 界面：值为 manifest 里 ui.html 声明的相对文件名，空串表示没有
         "html": ui_html_file(&m).unwrap_or_default(),
@@ -1932,7 +1907,7 @@ struct RunCtx {
     options: HashMap<String, String>,
     /// 协议 v2：按 manifest schema 校验 / coerce 后的参数（类型正确，进 ctx.params）
     params: Value,
-    /// P2：manifest 声明的能力（未声明 = v1 兼容，不强制）
+    /// P2：manifest 声明的能力（未声明 = 无能力，exec / fs / net 全拒）
     caps: Capabilities,
     action: String,
     /// 插件名（持久配置 KV 的文件名取自它）
@@ -2150,7 +2125,7 @@ fn shared_lib_dirs(_home: &str, plugin_dir: &Path) -> Vec<PathBuf> {
 /// 协议 v2：一次插件执行的两份产物。
 /// - `log`：zap.log 攒的文本（SSE 流 / 冒烟测试断言 / 无 UI 插件的输出对话框继续用它）；
 /// - `result`：入口函数（`on_<action>` / `on_run`）的**返回值**——table → JSON 对象 / 数组，
-///   string → 文本，nil → null。v1 插件不返回值，result 恒为 null，桥层回落到 log。
+///   string → 文本，nil → null。入口不返回值时 result 恒为 null，桥层回落到 log。
 struct LuaOutcome {
     log: String,
     result: Option<Value>,
@@ -2198,16 +2173,6 @@ fn run_lua(
         });
         zap_tbl
             .set("log", f.map_err(|e| format!("log 注册失败: {e}"))?)
-            .map_err(|e| format!("{e}"))?;
-    }
-    // zap.option
-    {
-        let options = ctx.options.clone();
-        let f = lua.create_function(move |_, key: String| {
-            Ok(options.get(&key).cloned().unwrap_or_default())
-        });
-        zap_tbl
-            .set("option", f.map_err(|e| format!("option 注册失败: {e}"))?)
             .map_err(|e| format!("{e}"))?;
     }
     // zap.exec（仅 system）/ zap.exec_as_user（仅 site）/ zap.run（按 scope 自动分派）
@@ -2627,19 +2592,12 @@ fn run_lua(
     ctx_tbl
         .set("scope", ctx.scope.clone())
         .map_err(|e| format!("{e}"))?;
-    // 协议 v2 的 ctx：params = 按 schema coerce 过的类型化参数；opts = 原始字符串表
-    // （迁移期兜底）；cwd = 前端传的工作目录（没传为空串，插件自行兜底家目录）。
+    // ctx：params = 按 schema coerce 过的类型化参数（唯一入参通道）；
+    // cwd = 前端传的工作目录（没传为空串，插件自行兜底家目录）。
     let params_lua = json_to_lua(&lua, &ctx.params).map_err(|e| format!("{e}"))?;
     ctx_tbl
         .set("params", params_lua)
         .map_err(|e| format!("{e}"))?;
-    let opts_tbl = lua.create_table().map_err(|e| format!("{e}"))?;
-    for (k, v) in &ctx.options {
-        opts_tbl
-            .set(k.clone(), v.clone())
-            .map_err(|e| format!("{e}"))?;
-    }
-    ctx_tbl.set("opts", opts_tbl).map_err(|e| format!("{e}"))?;
     ctx_tbl
         .set("cwd", ctx.options.get("cwd").cloned().unwrap_or_default())
         .map_err(|e| format!("{e}"))?;
@@ -3215,10 +3173,6 @@ scope: system
 ui:
   placement: site.detail
   label: 打开演示
-options:
-  - name: path
-    label: 路径
-    desc: 目标路径
 actions:
   run: 运行
   reset:
@@ -3231,9 +3185,6 @@ i18n:
     actions:
       run: Run
       reset: Revert
-    options:
-      - name: path
-        label: Path
 ";
         std::fs::write(dir.join("manifest.yaml"), manifest).unwrap();
 
@@ -3246,7 +3197,6 @@ i18n:
         assert_eq!(en["description"], serde_json::json!("Just a demo"));
         assert_eq!(en["label"], serde_json::json!("Open demo"));
         assert_eq!(en["actions"]["run"], serde_json::json!("Run"));
-        assert_eq!(en["options"][0]["label"], serde_json::json!("Path"));
         // action 元信息里的 label 也要跟着换
         let specs = en["action_specs"].as_array().unwrap();
         let reset = specs
@@ -3287,9 +3237,6 @@ scope: system
 ui:
   placement: site.detail
   label: 打开演示
-options:
-  - name: path
-    label: 路径
 actions:
   run: 运行
 ";
@@ -3302,7 +3249,6 @@ actions:
                 "lang={lang:?} 应回落到基准文案"
             );
             assert_eq!(info["label"], serde_json::json!("打开演示"));
-            assert_eq!(info["options"][0]["label"], serde_json::json!("路径"));
             assert_eq!(info["actions"]["run"], serde_json::json!("运行"));
         }
 
@@ -3417,7 +3363,7 @@ actions:
     }
 
     /// widgets-demo：协议 v2 声明式表单样例——hello / report 的 params schema、
-    /// legacy 无 params（前端回落 options）、多语言 label 透传。
+    /// actions 下发形状、多语言 label 透传。
     #[test]
     fn widgets_demo_manifest_v2_shapes() {
         // 用 git 跟踪的 data/plugins/examples 源（根 plugins/ 是运行期目录，被 .gitignore
@@ -3437,13 +3383,10 @@ actions:
             coerce_params(&rows, &opts).expect("rows=5 应合法")["rows"],
             json!(5)
         );
-        // legacy：无 params → schema 为空对象，前端据此回落 v1 options 表单
-        assert!(
-            param_specs_json(&m, "legacy")
-                .as_object()
-                .unwrap()
-                .is_empty()
-        );
+        // actions 下发统一为「名字 → 文案」字符串 map
+        let acts = actions_label_map(&m);
+        assert_eq!(acts["hello"], json!("打招呼"));
+        assert_eq!(acts["report"], json!("生成报表"));
         // 未声明 action 级 scope → 沿用插件级 system
         assert_eq!(effective_scope(&m, "hello"), "system");
         // main.lua 语法回归
@@ -3455,6 +3398,21 @@ actions:
             .set_name("widgets-demo/main.lua")
             .exec()
             .expect("widgets-demo main.lua 语法错误");
+    }
+
+    /// widgets-demo main.lua 必须能在真沙箱里跑通：沙箱不含 os 库，取时间只能走
+    /// zap.date —— 误用 os.date 语法回归查不出来，只有实跑才炸（线上踩过）。
+    #[test]
+    fn widgets_demo_main_runs_in_sandbox() {
+        let code = include_str!("../../../data/plugins/examples/widgets-demo/main.lua");
+        let manifest = include_str!("../../../data/plugins/examples/widgets-demo/manifest.yaml");
+        let out = run_caps_fixture("widgets-demo-run", manifest, code);
+        let result = out.result.expect("hello 应返回结构化结果");
+        assert_eq!(result["message"], json!("Hello, World!"));
+        assert!(
+            result["at"].as_str().is_some_and(|s| !s.is_empty()),
+            "at 应是非空时间串: {result}"
+        );
     }
 
     /// params 的表单展示字段（label / desc / placeholder）原样透传给前端，
@@ -3591,16 +3549,15 @@ actions:
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 未声明 capabilities 的 v1 插件不受强制；net:true 等价 curl 白名单；
+    /// 未声明 capabilities = 无能力（exec / fs 全拒）；net:true 等价 curl 白名单；
     /// 非法声明在安装期校验被拒。
     #[test]
-    fn caps_parsing_and_legacy_mode() {
-        // 无 capabilities → declared=false，check_exec / check_fs 都放行
-        let m: serde_yaml::Value = serde_yaml::from_str("name: legacy\nscope: user\n").unwrap();
+    fn caps_parsing_and_default_deny() {
+        // 无 capabilities → 空白名单，check_exec / check_fs 都拒绝
+        let m: serde_yaml::Value = serde_yaml::from_str("name: plain\nscope: user\n").unwrap();
         let c = Capabilities::from_manifest(&m);
-        assert!(!c.declared);
-        assert!(c.check_exec("rm").is_ok());
-        assert!(c.check_fs("/etc/passwd", &[]).is_ok());
+        assert!(c.check_exec("rm").is_err(), "未声明 exec 应拒绝 spawn");
+        assert!(c.check_fs("/etc/passwd", &[]).is_err(), "未声明 fs 应拒绝读写");
 
         // net: true → curl 自动并入 exec 白名单（zap.http 的实现通道）
         let m: serde_yaml::Value =

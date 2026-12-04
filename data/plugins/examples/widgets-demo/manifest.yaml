@@ -3,7 +3,7 @@ title: 组件示例
 author: zap
 version: 2.0.0
 apiVersion: 2
-description: 协议 v2 声明式表单示例：hello / report 动作由宿主按 params schema 自动渲染表单（无需 ui.html），返回结构化结果（键值 / 表格）；legacy 动作没有 params，回落插件级 options 表单（v1 兼容演示）。
+description: 协议 v2 声明式表单示例：hello / report 动作由宿主按 params schema 自动渲染表单（无需 ui.html），返回结构化结果（键值 / 表格）。
 ui:
   placement: [dashboard.card]
 scope: system
@@ -38,45 +38,3 @@ actions:
         label: { zh-CN: 行数, en-US: Rows }
         default: 3
         desc: { zh-CN: 1 - 20 行, en-US: 1 to 20 rows }
-  # v1 回落演示：该动作没有 params，宿主渲染下面的插件级 options 表单
-  legacy:
-    label: 旧版表单
-
-# v1 插件级 options：仅当所选动作没有 params schema 时生效（legacy 动作）
-options:
-  - name: msg
-    label: 消息内容
-    type: string
-    default: Hello Zap
-    placeholder: 输入任意文本
-  - name: count
-    label: 重复次数
-    type: number
-    default: 3
-  - name: upper
-    label: 转大写
-    type: bool
-    default: false
-  - name: picked
-    label: 单选
-    type: select
-    choices:
-      a: 选项A
-      b: 选项B
-      c: 选项C
-    default: a
-  - name: multi
-    label: 多选
-    type: multiselect
-    choices: [red, green, blue]
-  - name: target
-    label: 目标目录
-    type: dir
-    desc: 留空使用站点根目录
-  - name: file
-    label: 单文件
-    type: file
-  - name: files
-    label: 多文件
-    type: files
-    desc: 空格连接传给插件

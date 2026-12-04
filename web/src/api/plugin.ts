@@ -4,17 +4,7 @@ import { http } from '@/utils/request'
 import { getToken } from '@/utils/auth'
 import { i18n } from '@/i18n'
 
-export interface PluginOption {
-  name: string
-  label: string
-  type: 'string' | 'number' | 'bool' | 'select' | 'multiselect' | 'dir' | 'file' | 'files'
-  default?: string
-  required?: boolean
-  placeholder?: string
-  desc?: string
-  choices?: { label: string; value: string }[] | string[]
-}
-
+/** 动作名 → 按钮文案（后端归一后的字符串 map）。 */
 export interface PluginAction {
   [key: string]: string
 }
@@ -43,7 +33,7 @@ export interface PluginActionSpec {
   async?: boolean
   /** 破坏性动作：执行前宿主会二次确认，只读演示账号在后端被直接拒绝 */
   dangerous?: boolean
-  /** 参数 schema（协议 v2）；非空时宿主表单按它渲染，不再用插件级 options */
+  /** 参数 schema；非空时宿主表单按它渲染，空 = 该动作无参数 */
   params?: Record<string, PluginParamSpec>
   /** 该动作的生效执行身份（action 级 scope 覆盖插件级声明） */
   scope?: string
@@ -62,7 +52,6 @@ export interface PluginInfo {
   tab: string
   /** 是否异步执行（日志以 SSE 流回传，而非一次性返回） */
   async?: boolean
-  options: PluginOption[]
   actions: PluginAction
   /** 每个动作的 async / dangerous 开关 */
   action_specs?: PluginActionSpec[]
@@ -90,7 +79,12 @@ function currentLang(): string {
   return (i18n?.global?.locale as any)?.value || 'zh-CN'
 }
 
-export function pluginList(params: { slot?: string; scope?: string; site_id?: number; lang?: string }) {
+export function pluginList(params: {
+  slot?: string
+  scope?: string
+  site_id?: number
+  lang?: string
+}) {
   return http.get('/plugin/list', { params: { lang: currentLang(), ...params } })
 }
 
@@ -190,11 +184,7 @@ export function pluginCancel(task_id: string) {
  * 字段顺序很重要：`force` / `name` 要先 append，文件最后 append ——
  * 后端按 multipart 字段到达顺序解析，文件放最后才能保证前面的选项已被读到。
  */
-export function pluginInstallUpload(payload: {
-  file: File
-  force?: boolean
-  name?: string
-}) {
+export function pluginInstallUpload(payload: { file: File; force?: boolean; name?: string }) {
   const fd = new FormData()
   fd.append('force', payload.force ? 'true' : 'false')
   if (payload.name) fd.append('name', payload.name)

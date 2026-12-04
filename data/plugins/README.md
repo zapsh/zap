@@ -53,59 +53,51 @@ zap_install:
 | `scope` | `site`（以站点 Linux 账号运行，需站点上下文）/ `user`（以面板用户账号运行，不绑定站点）/ `system`（以 root 运行，仅系统级） |
 | `ui.placement` | 前端入口槽位：`site.detail`（站点详情页「插件」Tab）等 |
 | `ui.label` / `ui.icon` / `ui.tab` | 按钮文案 / 图标 / 分组 |
-| `options` | 运行选项（结构同应用商店 `app.yaml` 的 `options`：`name`/`label`/`type`/`default`/`required`/`choices`…）。`type` 支持 `string`/`number`/`bool`/`select`/`multiselect`，以及插件扩展的 **`dir`**（目录选择器）、**`file`**（单文件选择器）、**`files`**（多文件选择器）。`dir`/`file`/`files` 都回传**绝对路径**（多选以空格连接成单个字符串）；`dir` 留空表示站点根 |
+| `actions.<name>.params` | 参数 schema（声明式表单，宿主自动渲染）：`type` 支持 `string`/`text`/`int`/`bool`/`enum`（`one_of` 给选项）/`path`（单选择器）/`paths`（多选择器）/`name`/`url`；`path`/`paths` 回传**相对路径**（`paths` 为数组）；`required: true` 拒空值，留空填类型零值。插件侧统一读 `ctx.params`（已 coerce 成原生类型） |
 | `actions` | 动作键 → 按钮文案，如 `run: 创建`；`on_run` 收到 `ctx.action` |
 | `async` | 可选（`true`/`false`，默认 `false`）。`true` 时插件**异步执行**：`/plugin/run` 立即返回 `task_id` + `log_path`，前端用 SSE（`/plugin/watch`）实时收日志流；收尾时 zapexec 写入 `__ZAP_DONE__ <code>` 哨兵。适合联网下载、编译等耗时任务（避免前端请求超时）。轻量任务省略即可，走同步（一次性返回 `log`）。异步插件支持**运行中取消**：前端调 `POST /plugin/cancel`（`{token, task_id}`），zapexec 看门狗杀掉子进程（组），任务以退出码 `-2`（已取消）收尾并通过 SSE 推送「任务已取消」 |
 
-### `dir` 类型选项示例
+### `path` 类型参数示例
 
-`dir` 渲染为一个「只读输入框 + 选择目录按钮」，点开目录选择器，回传**绝对路径**（与 `file`/`files` 一致）。留空表示站点根。插件里直接把它当目标路径用即可，**不要**再和 `site_root` 拼接（否则绝对路径会被重复拼一次）：
+`path` 渲染为「只读输入框 + 选择按钮」，点开目录/文件选择器，回传**相对运行目录（cwd）的路径**；留空 = 空串，插件自行兜底：
+
+```yaml
+actions:
+  run:
+    label: 执行
+    params:
+      TARGET:
+        type: path         # ← 目录/文件选择器，回传相对路径
+        label: 目标目录
+        desc: 留空 = 站点根
+```
 
 ```lua
--- main.lua
-local dest = zap.option("TARGET")
-if dest == "" then dest = zap.site_root() end   -- 留空回落到站点根
--- dest 已是绝对路径，可直接传给 zap.exec_as_user
-```
-
-```yaml
-options:
-  - name: TARGET
-    label: 目标目录
-    type: dir          # ← 目录选择器，回传绝对路径
-    default: ""        # 空 = 站点根目录本身
-    desc: 目录选择器；回传绝对路径（留空 = 站点根）
+-- main.lua：入参统一走 ctx.params（宿主已按 schema coerce）
+local rel = ctx.params.TARGET or ''
+local dest = rel == '' and zap.site_root() or zap.path.site(rel)  -- 拼站点根并校验不越界
 ```
 
 行为约定：
 
-- 选中 `/home/xxx/site/public` → 回传该绝对路径；不选择 → 回传空串（=`site_root`）。
-- 目录选择器从站点根（无站点上下文时从用户家目录）出发浏览，但回传值始终是绝对路径。
+- 选择器从运行目录出发浏览（站点上下文下即站点根；无站点时从用户家目录），回传相对路径。
 - 隔离规则与文件管理一致：管理员可一路向上，普通用户出不了自己的 `home`。
 
-> 注意：`dir` 回传的是字符串，在 `main.lua` 里用 `zap.option("TARGET")` 读取；因为回传的是绝对路径，插件无需再拼站点根。
+### `paths` 类型参数示例
 
-### `file` / `files` 类型选项示例
-
-`file` 渲染单文件选择器（点文件选中、双击确认），`files` 渲染多文件选择器（每个文件带勾选框）。两者都从站点根（无站点上下文时从家目录）出发浏览，回传**绝对路径**：
+`paths` 渲染多文件选择器（每个文件带勾选框），回传**相对路径数组**（Lua 侧是 table）：
 
 ```yaml
-options:
-  - name: SRC            # 单文件
-    label: 源文件
-    type: file
-    desc: 选择一个文件，回传其绝对路径
-  - name: SRCS           # 多文件
-    label: 源文件清单
-    type: files
-    desc: 可多选，回传以空格连接的绝对路径串（如 /a.txt /b.txt）
+      SRCS:
+        type: paths        # 可多选，回传相对路径数组
+        label: 源文件清单
 ```
 
-行为约定：
-
-- 两者都回传字符串；`files` 多选时把路径用**空格**拼成一个字符串（与 `multiselect` 一致），在 `main.lua` 里用 `zap.option("SRCS")` 拿到后用 `split(" ")` 拆开即可。
-- 路径是绝对路径（与 `dir` 一致），插件可直接 `zap.exec_as_user("cat", { path })` 之类使用，无需再拼站点根。
-- 隔离规则与文件管理一致：管理员可一路向上，普通用户出不了自己的 `home`。
+```lua
+for _, rel in ipairs(ctx.params.SRCS or {}) do
+  zap.log('选中: ' .. rel)
+end
+```
 
 ## main.lua 可用能力（全局表 `zap`）
 
@@ -113,7 +105,6 @@ options:
 
 - `zap.log(msg)` —— 日志（回传前端）
 - `zap.logf(fmt, ...)` —— `string.format` 后写日志（公共库提供）
-- `zap.option(name)` —— 读取运行选项
 - `zap.run(prog, {args})` —— **按 scope 自动分派**：`site` 走站点账号，`user` 走面板用户账号，`system` 走 root
 - `zap.try_run(prog, {args})` —— 同上，但失败不抛错，返回 `(ok, output)`
 - `zap.exec(prog, {args})` —— 强制以 root 执行（仅 `scope=system`；`site`/`user` 下被禁止）
@@ -130,6 +121,9 @@ options:
 - `zap.time()` / `zap.date(fmt[, ts])` —— 时间戳 / 格式化（`%Y-%m-%d %H:%M:%S`）
 - `zap.env(name)` —— 环境变量（只放开 `ZAP_*` 与 `PATH/HOME/USER/SHELL/LANG/TMPDIR`）
 
+入参不在这个表里：统一从入口函数的 `ctx.params` 读取（宿主按 manifest 的 params schema
+校验 / coerce 过的类型化表）。
+
 ## 自带 HTML 界面（可选）
 
 声明 `ui.html: <文件名>` 后，前端不再渲染结构化表单，改为把该文件塞进
@@ -142,7 +136,7 @@ await zap.call('du', { TARGET: '' }, (line) => { ... })  // 流式日志（异�
 ```
 
 请求按 `action` 分发到 `main.lua` 的 `on_<action>`（未定义则回落到 `on_run`）。
-完整说明与示例见 `docs/guide/plugin-dev.md` 与 `examples/html-demo/`。
+完整说明与示例见 `docs/guide/plugin-dev.md` 与 `examples/hello-plugin/`。
 
 ## 公共函数库（自动加载）
 
@@ -162,7 +156,6 @@ await zap.call('du', { TARGET: '' }, (line) => { ... })  // 流式日志（异�
 | 表 | `zap.tbl.keys` `.values` `.count` `.map` `.filter` `.contains` `.index_of` `.merge` |
 | 文件系统 | `zap.fs.exists` `.is_dir` `.is_file` `.read` `.write` `.append` `.mkdir` `.remove` `.copy` `.move` `.chmod` `.list` `.read_lines` `.size` `.append_line` `.grep` |
 | Shell | `zap.shell_quote`（别名 `zap.q`） |
-| 选项 | `zap.opt` `.opt_required` `.opt_bool` `.opt_number` `.opt_list` |
 | 其它 | `zap.to_json` `.from_json` `.now` `.fmt_time` `.is_site_scope` |
 | 顶层别名 | `zap.split` `zap.trim` `zap.join` `zap.q` |
 
@@ -172,8 +165,8 @@ await zap.call('du', { TARGET: '' }, (line) => { ... })  // 流式日志（异�
 
 ```lua
 function on_run(ctx)
-  local name = zap.opt_required("NAME")
-  local dir  = zap.path.site(zap.opt("TARGET", ""))   -- 拼接站点根并校验不越界
+  local name = ctx.params.NAME                        -- required 参数宿主已校验非空
+  local dir  = zap.path.site(ctx.params.TARGET)       -- 拼接站点根并校验不越界
   if not zap.fs.is_dir(dir) then zap.fs.mkdir(dir) end
   zap.fs.write(zap.path.join(dir, name .. ".txt"), "hello\n")
   zap.logf("写了 %d 字节到 %s", #("hello\n"), dir)
@@ -193,6 +186,8 @@ end
   （**不含 `allow-same-origin`**）：碰不到面板 DOM / Cookie / localStorage，也发不出带凭据的请求，
   要调后端只能 `postMessage` 给父页面，由父页面带真实 JWT 代跑 `/plugin/run`。权限点与 scope 仍在后端把关。
 - 执行身份由 `scope` 决定；`site` 走 `user_cmd` + `drop_privileges`（清附加组 → setgid → setuid）降到站点账号，`system` 才是 root。
+- `exec` / `fs` / `net` 能力必须在 manifest 的 `capabilities` 里声明，**不声明 = 无能力（全拒）**：
+  `exec` 按程序 basename 匹配白名单，`fs` 限白名单根（cwd / home / plugin / site），`net` 只放开 curl。
 - **用户级插件不允许 `scope: system`**（安装和运行两处都会拒绝）—— 否则普通用户往 `~/.zap/plugins`
   放一个插件就能以 root 执行任意命令。系统级插件只有管理员能安装 / 卸载。
 - 列表/运行前 `zapd` 校验操作者身份与站点归属（复用 `site_in_scope`）。
@@ -201,12 +196,12 @@ end
 
 ## 最小闭环示例
 
-把 `examples/` 下的插件目录复制到某个用户的 `.zap` 目录下即可在对应站点详情页出现入口：
+把 `examples/` 下的插件目录复制到系统插件目录（`$ZAP_PATH/plugins/`，仅管理员可安装）即可在面板出现入口：
 
 ```sh
-cp -r data/plugins/examples/composer-create ~/<user>/.zap/plugins/composer-create
-cp -r data/plugins/examples/widgets-demo   ~/<user>/.zap/plugins/widgets-demo
+cp -r data/plugins/examples/hello-plugin  $ZAP_PATH/plugins/hello-plugin
+cp -r data/plugins/examples/widgets-demo  $ZAP_PATH/plugins/widgets-demo
 ```
 
-- `composer-create`：真实可用的「在站点根下 composer create-project」示例（`dir` 控件）。
-- `widgets-demo`：**控件全家桶示例**，把 `string` / `number` / `bool` / `select` / `multiselect` / `dir` / `file` / `files` 全部演示一遍，`main.lua` 会把每个控件回传的值打印出来，方便对照前端与 `zap.option` 的取值。
+- `hello-plugin`：自带 HTML 界面（`ui.html` + `zap.call`）示例，扫描目录 / 统计占用（`path` 参数 + `capabilities` 声明）。
+- `widgets-demo`：**控件全家桶示例**，把 params schema 的类型（`string` / `int` / `bool` / `enum` / `path` / `paths`）全部演示一遍，`main.lua` 会把 `ctx.params` 的值打印出来，方便对照前端表单。

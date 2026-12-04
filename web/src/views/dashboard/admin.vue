@@ -292,7 +292,7 @@
             <span class="tile-title">{{ t('dashboardAdmin.plugins') }}</span>
           </div>
         </template>
-        <PluginSlot ref="dashSlotRef" placement-slot="dashboard.card" hide-empty />
+        <PluginSlot placement-slot="dashboard.card" hide-empty />
       </el-card>
     </section>
   </div>
@@ -304,15 +304,22 @@ import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Icon, Refresh } from '@/icons'
 import PluginSlot from '@/components/PluginSlot.vue'
-import type { PluginInfo } from '@/api/plugin'
+import { pluginList, type PluginInfo } from '@/api/plugin'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 
-// dashboard.card 槽位：拿插件清单决定要不要显示这一块
-const dashSlotRef = ref<InstanceType<typeof PluginSlot> | null>(null)
-const dashPlugins = computed<PluginInfo[]>(() => {
-  const list = (dashSlotRef.value as unknown as { plugins?: PluginInfo[] } | null)?.plugins
-  return Array.isArray(list) ? list : []
-})
+// dashboard.card 槽位：拿插件清单决定要不要显示这一块。
+// 清单必须本页自己拉：PluginSlot 在 v-if 卡片内部，等卡片渲染才挂载去拉清单，
+// 会形成「没清单不渲染卡片 → 没挂载拉不到清单」的死锁，卡片永远不出现。
+const dashPlugins = ref<PluginInfo[]>([])
+async function loadDashPlugins() {
+  try {
+    const r: any = await pluginList({ slot: 'dashboard.card' })
+    const data = r?.data?.data ?? r?.data
+    dashPlugins.value = Array.isArray(data) ? data : []
+  } catch {
+    dashPlugins.value = []
+  }
+}
 import { formatBytes } from '@/utils/fmt'
 import { aggregateNetPoints } from '@/utils/net-metrics'
 import { isArray } from '@/utils/validate'
@@ -866,6 +873,7 @@ const updatedText = computed(() =>
 )
 
 onMounted(async () => {
+  void loadDashPlugins()
   const [infoResp, aboutResp] = await Promise.allSettled([getSystemInfo(), getSystemAbout()])
   if (infoResp.status === 'fulfilled' && infoResp.value.code === 0)
     sysinfo.value = infoResp.value.data || {}
