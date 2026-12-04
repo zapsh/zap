@@ -9,7 +9,7 @@
 #   ./release.sh --finish ["msg"]  // 开发完：未提交改动以 msg 自动提交，推送并用 gh 开 PR
 #   ./release.sh --land            // PR 合并后：切回 main 同步，清理已合并分支
 #   ./release.sh 1.5.0 --no-branch // bump on current branch (no new branch, no tag)
-#   ./release.sh --tag           // 免写版本号：读 Cargo.toml 当前版本直接打 tag
+#   ./release.sh --tag           // 免写版本号：读 Cargo.toml 当前版本打 tag；该版本已打过 tag 则自动 +patch
 #   ./release.sh 1.5.0 --tag    // 打 tag 后再跑 --sync
 #   ./release.sh 1.5.0 --sync  // mirror GitHub Release assets to COS + Cloudflare, publish latest.txt + install scripts
 #   ./release.sh 1.5.0 --sync-tag     // sync latest.txt only, no re-upload of assets
@@ -20,6 +20,7 @@
 #   <version>   semver, e.g. 1.5.1  (no leading v; the pushed tag is v<version>)
 #     可省略：自动读根 Cargo.toml 的 [workspace.package].version。
 #     典型场景：版本已由 PR 合入 main，直接 ./release.sh --tag / --sync / --sync-tag。
+#     --tag 时若 v<当前版本> 已打过 tag，自动 +patch 发下一版（--sync/--sync-tag 只读不增）。
 #
 #   --bump[=level]  自动递增 [workspace.package].version，level 默认 patch。
 #     版本号不用手抄，也不会漏改；与显式 <version>/省略版本号三选一，且不适用于 --sync/--sync-tag。
@@ -256,7 +257,15 @@ if [ -z "$VERSION" ]; then
     [ -n "$CURRENT" ] \
         || die "读不到 [workspace.package].version（检查根 Cargo.toml）"
     VERSION="$CURRENT"
-    info "未指定版本号，读取 Cargo.toml 当前版本：$VERSION"
+    # --tag 发布场景：tag v<当前版本> 已存在说明该版本发布过了，自动 +patch 发下一版；
+    # --sync/--sync-tag 是镜像既有版本，永远只读不增
+    if [ "$WITH_TAG" -eq 1 ] \
+        && git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null 2>&1; then
+        VERSION=$(bump_semver "$CURRENT" patch)
+        info "Cargo.toml 当前版本 $CURRENT 已打过 tag，自动 bump patch：$CURRENT -> $VERSION"
+    else
+        info "未指定版本号，读取 Cargo.toml 当前版本：$VERSION"
+    fi
 fi
 
 # --sync is standalone: it only mirrors GitHub Release assets, no bump/tag/commit
@@ -488,6 +497,8 @@ printf "${GREEN}   ZAP release v${VERSION} prepared${NC}\n"
 printf "${GREEN}========================================${NC}\n"
 if [ -n "$BUMP_LEVEL" ]; then
     echo "  Version:   $VERSION  (--bump $BUMP_LEVEL，原 $CURRENT)"
+elif [ -n "$CURRENT" ] && [ "$CURRENT" != "$VERSION" ]; then
+    echo "  Version:   $VERSION  (当前版本已打 tag，自动 bump，原 $CURRENT)"
 else
     echo "  Version:   $VERSION"
 fi
