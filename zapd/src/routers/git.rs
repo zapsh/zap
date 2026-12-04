@@ -141,7 +141,11 @@ pub struct GitRemoteReq {
 /// 登录用户对应的 Linux 账号（空 = 管理员，无账号 → zapexec 以 root 运行）。
 async fn linux_user_of(claims: &ValidatedClaims) -> Result<Option<String>, ZapError> {
     let (_home, linux_user) = super::plugins::load_user_home(claims.id as i64).await?;
-    Ok(if linux_user.is_empty() { None } else { Some(linux_user) })
+    Ok(if linux_user.is_empty() {
+        None
+    } else {
+        Some(linux_user)
+    })
 }
 
 /// 读操作：转发并解包（code != 0 转业务错误）。
@@ -150,7 +154,9 @@ async fn call_read(req: Request) -> ZapJsonResult {
     if resp.code != 0 {
         return Err(ZapError::New(resp.code, resp.message));
     }
-    Ok(Json(json!({ "code": 0, "message": resp.message, "data": resp.data })))
+    Ok(Json(
+        json!({ "code": 0, "message": resp.message, "data": resp.data }),
+    ))
 }
 
 /// 写操作：转发 + 审计（target 记仓库路径，便于事后追溯「谁动了哪个仓库」）。
@@ -165,20 +171,37 @@ async fn call_write(
     if resp.code != 0 {
         return Err(ZapError::New(resp.code, resp.message));
     }
-    audit::log(Some(claims), Some(addr.ip().to_string().as_str()), action, "git:repo", cwd).await;
-    Ok(Json(json!({ "code": 0, "message": resp.message, "data": resp.data })))
+    audit::log(
+        Some(claims),
+        Some(addr.ip().to_string().as_str()),
+        action,
+        "git:repo",
+        cwd,
+    )
+    .await;
+    Ok(Json(
+        json!({ "code": 0, "message": resp.message, "data": resp.data }),
+    ))
 }
 
 // ── 读操作 handler ────────────────────────────────────────
 
 pub async fn repo(claims: ValidatedClaims, Json(p): Json<GitCwdReq>) -> ZapJsonResult {
     let linux_user = linux_user_of(&claims).await?;
-    call_read(Request::GitRepo { cwd: p.cwd, linux_user }).await
+    call_read(Request::GitRepo {
+        cwd: p.cwd,
+        linux_user,
+    })
+    .await
 }
 
 pub async fn status(claims: ValidatedClaims, Json(p): Json<GitCwdReq>) -> ZapJsonResult {
     let linux_user = linux_user_of(&claims).await?;
-    call_read(Request::GitStatus { cwd: p.cwd, linux_user }).await
+    call_read(Request::GitStatus {
+        cwd: p.cwd,
+        linux_user,
+    })
+    .await
 }
 
 pub async fn log(claims: ValidatedClaims, Json(p): Json<GitLogReq>) -> ZapJsonResult {
@@ -207,7 +230,11 @@ pub async fn diff(claims: ValidatedClaims, Json(p): Json<GitDiffReq>) -> ZapJson
 
 pub async fn branches(claims: ValidatedClaims, Json(p): Json<GitCwdReq>) -> ZapJsonResult {
     let linux_user = linux_user_of(&claims).await?;
-    call_read(Request::GitBranches { cwd: p.cwd, linux_user }).await
+    call_read(Request::GitBranches {
+        cwd: p.cwd,
+        linux_user,
+    })
+    .await
 }
 
 pub async fn stash_list(claims: ValidatedClaims, Json(p): Json<GitCwdReq>) -> ZapJsonResult {
@@ -235,7 +262,12 @@ pub async fn stage(
         &addr,
         &format!("git_stage_{}", p.op),
         &p.cwd,
-        Request::GitStage { cwd: p.cwd.clone(), linux_user, op: p.op, paths: p.paths },
+        Request::GitStage {
+            cwd: p.cwd.clone(),
+            linux_user,
+            op: p.op,
+            paths: p.paths,
+        },
     )
     .await
 }
@@ -251,7 +283,12 @@ pub async fn commit(
         &addr,
         "git_commit",
         &p.cwd,
-        Request::GitCommit { cwd: p.cwd.clone(), linux_user, message: p.message, amend: p.amend },
+        Request::GitCommit {
+            cwd: p.cwd.clone(),
+            linux_user,
+            message: p.message,
+            amend: p.amend,
+        },
     )
     .await
 }
@@ -337,7 +374,13 @@ pub async fn setup(
         &addr,
         &format!("git_{}", p.op),
         &p.cwd,
-        Request::GitSetup { cwd: p.cwd.clone(), linux_user, op: p.op, url: p.url, ssh_key: p.ssh_key },
+        Request::GitSetup {
+            cwd: p.cwd.clone(),
+            linux_user,
+            op: p.op,
+            url: p.url,
+            ssh_key: p.ssh_key,
+        },
     )
     .await
 }

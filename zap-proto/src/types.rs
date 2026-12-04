@@ -2336,7 +2336,6 @@ pub enum Request {
     // - `linux_user`：由 zapd 按登录态填充（面板用户对应的 Linux 账号；None = root）。
     //   前端不能指定执行身份 —— git 以仓库文件的属主账号降权运行，与插件
     //   scope:user 同一约定，避免 root 操作污染用户仓库的文件属主。
-
     /// 仓库概览：根目录 / 当前分支 / 上游 / ahead-behind / remote / 变更数
     #[serde(rename = "git.repo")]
     GitRepo {

@@ -360,34 +360,80 @@ pub async fn dispatch(req: Request) -> Response {
         // ── 内置 Git（linux_user 由 zapd 按登录态填充，None = root）──
         Request::GitRepo { cwd, linux_user } => git::repo(cwd, linux_user).await,
         Request::GitStatus { cwd, linux_user } => git::status(cwd, linux_user).await,
-        Request::GitLog { cwd, linux_user, branch, limit, offset } => {
-            git::log(cwd, linux_user, branch, limit, offset).await
-        }
-        Request::GitDiff { cwd, linux_user, path, commit, staged } => {
-            git::diff(cwd, linux_user, path, commit, staged).await
-        }
-        Request::GitStage { cwd, linux_user, op, paths } => {
-            git::stage(cwd, linux_user, op, paths).await
-        }
-        Request::GitCommit { cwd, linux_user, message, amend } => {
-            git::commit(cwd, linux_user, message, amend).await
-        }
+        Request::GitLog {
+            cwd,
+            linux_user,
+            branch,
+            limit,
+            offset,
+        } => git::log(cwd, linux_user, branch, limit, offset).await,
+        Request::GitDiff {
+            cwd,
+            linux_user,
+            path,
+            commit,
+            staged,
+        } => git::diff(cwd, linux_user, path, commit, staged).await,
+        Request::GitStage {
+            cwd,
+            linux_user,
+            op,
+            paths,
+        } => git::stage(cwd, linux_user, op, paths).await,
+        Request::GitCommit {
+            cwd,
+            linux_user,
+            message,
+            amend,
+        } => git::commit(cwd, linux_user, message, amend).await,
         Request::GitBranches { cwd, linux_user } => git::branches(cwd, linux_user).await,
-        Request::GitBranch { cwd, linux_user, op, name, new_name, force } => {
-            git::branch(cwd, linux_user, op, name, new_name, force).await
+        Request::GitBranch {
+            cwd,
+            linux_user,
+            op,
+            name,
+            new_name,
+            force,
+        } => git::branch(cwd, linux_user, op, name, new_name, force).await,
+        Request::GitSync {
+            cwd,
+            linux_user,
+            op,
+            branch,
+            force,
+            remote,
+            ssh_key,
+            pull_mode,
+        } => {
+            git::sync(
+                cwd, linux_user, op, branch, force, remote, ssh_key, pull_mode,
+            )
+            .await
         }
-        Request::GitSync { cwd, linux_user, op, branch, force, remote, ssh_key, pull_mode } => {
-            git::sync(cwd, linux_user, op, branch, force, remote, ssh_key, pull_mode).await
-        }
-        Request::GitStash { cwd, linux_user, op, index, message } => {
-            git::stash(cwd, linux_user, op, index, message).await
-        }
-        Request::GitSetup { cwd, linux_user, op, url, ssh_key } => {
-            git::setup(cwd, linux_user, op, url, ssh_key).await
-        }
-        Request::GitRemote { cwd, linux_user, op, name, url, ssh_key, email, local } => {
-            git::remote(cwd, linux_user, op, name, url, ssh_key, email, local).await
-        }
+        Request::GitStash {
+            cwd,
+            linux_user,
+            op,
+            index,
+            message,
+        } => git::stash(cwd, linux_user, op, index, message).await,
+        Request::GitSetup {
+            cwd,
+            linux_user,
+            op,
+            url,
+            ssh_key,
+        } => git::setup(cwd, linux_user, op, url, ssh_key).await,
+        Request::GitRemote {
+            cwd,
+            linux_user,
+            op,
+            name,
+            url,
+            ssh_key,
+            email,
+            local,
+        } => git::remote(cwd, linux_user, op, name, url, ssh_key, email, local).await,
         Request::PluginRun {
             name,
             actor,

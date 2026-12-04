@@ -40,7 +40,9 @@ fn check_cwd(cwd: &str) -> Result<PathBuf, String> {
     if !p.is_absolute() {
         return Err("仓库路径必须是绝对路径".into());
     }
-    let c = p.canonicalize().map_err(|_| format!("仓库路径不存在: {cwd}"))?;
+    let c = p
+        .canonicalize()
+        .map_err(|_| format!("仓库路径不存在: {cwd}"))?;
     if !c.is_dir() {
         return Err(format!("仓库路径不是目录: {cwd}"));
     }
@@ -115,7 +117,10 @@ fn cap(s: String, n: usize) -> (String, bool) {
     if s.len() <= n {
         return (s, false);
     }
-    (s.chars().take(n).collect::<String>() + "\n…（输出过长已截断）", true)
+    (
+        s.chars().take(n).collect::<String>() + "\n…（输出过长已截断）",
+        true,
+    )
 }
 
 // ── 执行基础 ──────────────────────────────────────────────
@@ -215,7 +220,9 @@ fn check_remote_name(s: &str) -> Result<(), String> {
     if s.is_empty()
         || s.len() > 64
         || !s.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     {
         return Err("远程名称不合法（仅限字母数字与 _.-，字母数字开头）".into());
     }
@@ -230,7 +237,9 @@ fn check_key_name(s: &str) -> Result<(), String> {
     if s.is_empty()
         || s.len() > 64
         || !s.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
     {
         return Err("SSH 密钥名不合法".into());
     }
@@ -264,7 +273,10 @@ fn ssh_command_from_home(home: &Path, key: &str) -> Result<String, String> {
 
 /// 密钥规格 → GIT_SSH_COMMAND：空 / "default" = 不注入（走 ssh 默认身份与配置）。
 fn ssh_command_for(user: Option<&str>, key: Option<&str>) -> Result<Option<String>, String> {
-    match key.map(str::trim).filter(|s| !s.is_empty() && *s != "default") {
+    match key
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "default")
+    {
         None => Ok(None),
         Some(k) => Ok(Some(ssh_command_from_home(&home_of(user)?, k)?)),
     }
@@ -304,7 +316,9 @@ fn ssh_config(
     if let Ok((true, o, _)) = run_git(cwd, user, &["config", "--get-regexp", r"^zap\.ssh\."], None)
     {
         for line in o.lines() {
-            let Some((k, v)) = line.split_once(' ') else { continue };
+            let Some((k, v)) = line.split_once(' ') else {
+                continue;
+            };
             match k.strip_prefix("zap.ssh.").unwrap_or_default() {
                 "key" => def = v.trim().to_string(),
                 "sign" => sign = v.trim().to_string(),
@@ -410,7 +424,13 @@ fn op_repo(cwd: &Path, user: Option<&str>) -> Result<(String, Value), String> {
         .map(|(_, o, _)| o.trim().to_string())
         .unwrap_or_default();
     let upstream = run_git(cwd, user, &["rev-parse", "--abbrev-ref", "@{u}"], None)
-        .map(|(ok, o, _)| if ok { o.trim().to_string() } else { String::new() })
+        .map(|(ok, o, _)| {
+            if ok {
+                o.trim().to_string()
+            } else {
+                String::new()
+            }
+        })
         .unwrap_or_default();
     // ahead/behind：HEAD 与上游的双向差集计数（无上游时静默归零）
     let (mut ahead, mut behind) = (0u32, 0u32);
@@ -749,10 +769,12 @@ fn op_commit(
     if !ok {
         // 无暂存内容时 git 的原文（含子模块仅内部脏的场景）对面板用户不可读，转成可操作提示
         if format!("{err}\n{out}").contains("no changes added to commit") {
-            return Err("提交失败：没有已暂存的更改。请先在「变更」中勾选文件并暂存；\
+            return Err(
+                "提交失败：没有已暂存的更改。请先在「变更」中勾选文件并暂存；\
                         若改动只在子模块内部（指针未变），需先进入子模块目录提交其内部改动，\
                         再回父仓库提交指针更新。"
-                .into());
+                    .into(),
+            );
         }
         return Err(git_err("提交", &err, &out));
     }
@@ -1043,8 +1065,13 @@ fn op_setup(
             check_url(u)?;
             // ssh:// / git@host:… 形式的地址必须走 SSH，显式密钥经 GIT_SSH_COMMAND 注入
             let sshc = ssh_command_for(user, ssh_key)?;
-            let (ok, out, err) =
-                run_git_ssh(cwd, user, &["clone", u], Some(CLONE_TIMEOUT), sshc.as_deref())?;
+            let (ok, out, err) = run_git_ssh(
+                cwd,
+                user,
+                &["clone", u],
+                Some(CLONE_TIMEOUT),
+                sshc.as_deref(),
+            )?;
             (ok, out, err, "克隆完成".to_string())
         }
         _ => return Err(format!("不支持的建仓操作: {op}")),
@@ -1165,7 +1192,10 @@ fn op_remote(
                     return Err(git_err("配置提交签名", &err, &out));
                 }
             }
-            Ok((format!("已启用 SSH 密钥 {key} 签名提交"), json!({ "ok": true })))
+            Ok((
+                format!("已启用 SSH 密钥 {key} 签名提交"),
+                json!({ "ok": true }),
+            ))
         }
         // 提交身份：local=true 写仓库本地 user.name/user.email；false 清除本地配置回退全局
         "set_identity" => {
@@ -1190,7 +1220,10 @@ fn op_remote(
                     return Err(git_err("设置提交身份", &err, &out));
                 }
             }
-            Ok((format!("本仓库提交身份已设为 {n} <{e}>"), json!({ "ok": true })))
+            Ok((
+                format!("本仓库提交身份已设为 {n} <{e}>"),
+                json!({ "ok": true }),
+            ))
         }
         _ => Err(format!("不支持的远程操作: {op}")),
     }
@@ -1226,7 +1259,13 @@ pub async fn log(
     offset: Option<u32>,
 ) -> Response {
     blocking(cwd, user, move |c, u| {
-        op_log(c, u, branch.as_deref(), limit.unwrap_or(50), offset.unwrap_or(0))
+        op_log(
+            c,
+            u,
+            branch.as_deref(),
+            limit.unwrap_or(50),
+            offset.unwrap_or(0),
+        )
     })
     .await
 }
@@ -1308,7 +1347,10 @@ pub async fn setup(
     url: Option<String>,
     ssh_key: Option<String>,
 ) -> Response {
-    blocking(cwd, user, move |c, u| op_setup(c, u, &op, url.as_deref(), ssh_key.as_deref())).await
+    blocking(cwd, user, move |c, u| {
+        op_setup(c, u, &op, url.as_deref(), ssh_key.as_deref())
+    })
+    .await
 }
 #[allow(clippy::too_many_arguments)] // 与 op_remote 字段一一对应
 pub async fn remote(
@@ -1367,8 +1409,17 @@ mod tests {
         assert!(check_cwd("/definitely/not/exists/zap").is_err());
         // pull 策略：白名单外取值在触碰网络前拒绝
         assert!(
-            op_sync(Path::new("/tmp"), None, "pull", None, false, None, None, Some("bogus"))
-                .is_err()
+            op_sync(
+                Path::new("/tmp"),
+                None,
+                "pull",
+                None,
+                false,
+                None,
+                None,
+                Some("bogus")
+            )
+            .is_err()
         );
     }
 
@@ -1558,7 +1609,11 @@ mod tests {
         assert!(c.contains("BatchMode=yes") && c.contains("StrictHostKeyChecking=accept-new"));
 
         // 不存在的密钥 → 可读报错；非法名称 → 拒绝
-        assert!(ssh_command_from_home(&base, "nosuch").unwrap_err().contains("不存在"));
+        assert!(
+            ssh_command_from_home(&base, "nosuch")
+                .unwrap_err()
+                .contains("不存在")
+        );
         assert!(ssh_command_from_home(&base, "a b").is_err());
         assert!(ssh_command_from_home(&base, "-rf").is_err());
         assert!(ssh_command_from_home(&base, &"k".repeat(65)).is_err());
@@ -1592,45 +1647,175 @@ mod tests {
         assert_eq!(d["default_key"], json!(""));
 
         // 非法名称 / URL 拒绝；保留名拒绝
-        assert!(op_remote(&base, None, "add", Some("-bad"), Some("https://x/y.git"), None, None, false).is_err());
-        assert!(op_remote(&base, None, "add", Some("key"), Some("https://x/y.git"), None, None, false).is_err());
-        assert!(op_remote(&base, None, "add", Some("r1"), Some("file:///etc"), None, None, false).is_err());
-        assert!(op_remote(&base, None, "add", Some("r1"), Some("ssh://git@h/../../x"), None, None, false).is_err());
+        assert!(
+            op_remote(
+                &base,
+                None,
+                "add",
+                Some("-bad"),
+                Some("https://x/y.git"),
+                None,
+                None,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            op_remote(
+                &base,
+                None,
+                "add",
+                Some("key"),
+                Some("https://x/y.git"),
+                None,
+                None,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            op_remote(
+                &base,
+                None,
+                "add",
+                Some("r1"),
+                Some("file:///etc"),
+                None,
+                None,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            op_remote(
+                &base,
+                None,
+                "add",
+                Some("r1"),
+                Some("ssh://git@h/../../x"),
+                None,
+                None,
+                false
+            )
+            .is_err()
+        );
 
         // 添加（scp 风格地址）+ 单远程绑定不存在的密钥 → 报错且不写 config
-        op_remote(&base, None, "add", Some("origin"), Some("git@github.com:u/r.git"), None, None, false)
-            .unwrap();
-        assert!(op_remote(&base, None, "set_key", Some("origin"), None, Some("nosuch"), None, false)
+        op_remote(
+            &base,
+            None,
+            "add",
+            Some("origin"),
+            Some("git@github.com:u/r.git"),
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        assert!(
+            op_remote(
+                &base,
+                None,
+                "set_key",
+                Some("origin"),
+                None,
+                Some("nosuch"),
+                None,
+                false
+            )
             .unwrap_err()
-            .contains("不存在"));
+            .contains("不存在")
+        );
 
         // default 绑定 → list 与 repo 均可见；随后清除
-        op_remote(&base, None, "set_key", Some("origin"), None, Some("default"), None, false).unwrap();
+        op_remote(
+            &base,
+            None,
+            "set_key",
+            Some("origin"),
+            None,
+            Some("default"),
+            None,
+            false,
+        )
+        .unwrap();
         let (_, d) = op_remote(&base, None, "list", None, None, None, None, false).unwrap();
         assert_eq!(d["remotes"][0]["name"], json!("origin"));
         assert_eq!(d["remotes"][0]["ssh_key"], json!("default"));
-        op_remote(&base, None, "set_key", Some("origin"), None, Some(""), None, false).unwrap();
+        op_remote(
+            &base,
+            None,
+            "set_key",
+            Some("origin"),
+            None,
+            Some(""),
+            None,
+            false,
+        )
+        .unwrap();
         let (_, d) = op_remote(&base, None, "list", None, None, None, None, false).unwrap();
         assert_eq!(d["remotes"][0]["ssh_key"], json!(""));
 
         // 仓库默认密钥 + op_repo 透出
-        op_remote(&base, None, "set_key", None, None, Some("default"), None, false).unwrap();
+        op_remote(
+            &base,
+            None,
+            "set_key",
+            None,
+            None,
+            Some("default"),
+            None,
+            false,
+        )
+        .unwrap();
         let (_, rp) = op_repo(&base, None).unwrap();
         assert_eq!(rp["default_key"], json!("default"));
         assert_eq!(rp["sign"]["enabled"], json!(false));
 
         // set_url / remove
-        op_remote(&base, None, "set_url", Some("origin"), Some("https://h/u/r.git"), None, None, false)
-            .unwrap();
+        op_remote(
+            &base,
+            None,
+            "set_url",
+            Some("origin"),
+            Some("https://h/u/r.git"),
+            None,
+            None,
+            false,
+        )
+        .unwrap();
         let (_, d) = op_remote(&base, None, "list", None, None, None, None, false).unwrap();
         assert_eq!(d["remotes"][0]["url"], json!("https://h/u/r.git"));
-        op_remote(&base, None, "remove", Some("origin"), None, None, None, false).unwrap();
+        op_remote(
+            &base,
+            None,
+            "remove",
+            Some("origin"),
+            None,
+            None,
+            None,
+            false,
+        )
+        .unwrap();
         let (_, d) = op_remote(&base, None, "list", None, None, None, None, false).unwrap();
         assert!(d["remotes"].as_array().unwrap().is_empty());
 
         // 签名：密钥公钥缺失 → 报错；关闭 → gpgsign=false
-        assert!(op_remote(&base, None, "set_sign", None, None, Some("nosuch"), None, false).is_err());
-        let (label, _) = op_remote(&base, None, "set_sign", None, None, Some(""), None, false).unwrap();
+        assert!(
+            op_remote(
+                &base,
+                None,
+                "set_sign",
+                None,
+                None,
+                Some("nosuch"),
+                None,
+                false
+            )
+            .is_err()
+        );
+        let (label, _) =
+            op_remote(&base, None, "set_sign", None, None, Some(""), None, false).unwrap();
         assert!(label.contains("关闭"));
         let (ok, v, _) =
             run_git(&base, None, &["config", "--get", "commit.gpgsign"], None).unwrap();
@@ -1653,19 +1838,31 @@ mod tests {
         assert_eq!(rp["identity"]["local"]["name"], json!("Zap"));
         assert_eq!(rp["identity"]["local"]["email"], json!("zap@example.com"));
         assert!(
-            op_remote(&base, None, "set_identity", Some("Zap"), None, None, None, true).is_err()
+            op_remote(
+                &base,
+                None,
+                "set_identity",
+                Some("Zap"),
+                None,
+                None,
+                None,
+                true
+            )
+            .is_err()
         );
-        assert!(op_remote(
-            &base,
-            None,
-            "set_identity",
-            Some("Zap"),
-            None,
-            None,
-            Some("bad-email"),
-            true,
-        )
-        .is_err());
+        assert!(
+            op_remote(
+                &base,
+                None,
+                "set_identity",
+                Some("Zap"),
+                None,
+                None,
+                Some("bad-email"),
+                true,
+            )
+            .is_err()
+        );
 
         // 回退全局：本地配置被清除，全局不受影响
         let (label, _) =
