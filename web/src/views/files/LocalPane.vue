@@ -56,6 +56,13 @@
       </el-scrollbar>
     </div>
 
+    <!-- 移动端目录树抽屉的遮罩：点任意处收起 -->
+    <div
+      v-if="viewportNarrow && !treeCollapsed"
+      class="fm-tree-backdrop"
+      @click="treeCollapsed = true"
+    />
+
     <!-- 右侧文件列表 -->
     <div class="fm-main">
       <!-- 工具栏 -->
@@ -79,6 +86,17 @@
           </el-breadcrumb>
         </div>
         <div class="fm-toolbar-right">
+          <!-- 移动端目录树开合入口：并入右侧按钮组，不再孤悬在面包屑左边 -->
+          <el-button
+            v-if="viewportNarrow"
+            size="small"
+            text
+            class="fm-tree-toggle"
+            :title="t('filesLocal.expandTree')"
+            @click="treeCollapsed = false"
+          >
+            <el-icon><Fold /></el-icon>
+          </el-button>
           <el-button-group class="view-toggle">
             <el-button
               :type="viewMode === 'list' ? 'primary' : ''"
@@ -158,25 +176,34 @@
             </el-button>
           </el-button-group>
           <!-- 打开常驻编辑器浮窗：已打开时复用同一实例（可能正缩成图标）；图标按钮 -->
-          <el-button size="small" :title="t('filesLocal.openInEditor')" :disabled="!canOpenInEditor" @click="openInEditor()">
+          <el-button
+            size="small"
+            :title="t('filesLocal.openInEditor')"
+            :disabled="!canOpenInEditor"
+            @click="openInEditor()"
+          >
             <el-icon><Edit /></el-icon>
           </el-button>
-          <!-- 文件搜索：在当前目录及子目录递归搜索文件名（* 通配） -->
-          <el-input
-            v-model="searchKeyword"
-            :placeholder="t('filesLocal.searchPlaceholder')"
-            size="small"
-            clearable
-            :disabled="loading"
-            class="fm-search-input"
-            @keyup.enter="runSearch"
-            @clear="clearSearch"
-          >
-            <template #prefix><el-icon><Search /></el-icon></template>
-          </el-input>
-          <el-button size="small" :loading="searching" @click="runSearch">
-            <el-icon><Search /></el-icon>
-          </el-button>
+          <!-- 文件搜索：在当前目录及子目录递归搜索文件名（* 通配）；成组便于移动端独占一行 -->
+          <div class="fm-search-group">
+            <el-input
+              v-model="searchKeyword"
+              :placeholder="t('filesLocal.searchPlaceholder')"
+              size="small"
+              clearable
+              :disabled="loading"
+              class="fm-search-input"
+              @keyup.enter="runSearch"
+              @clear="clearSearch"
+            >
+              <template #prefix>
+                <el-icon><Search /></el-icon>
+              </template>
+            </el-input>
+            <el-button size="small" :loading="searching" @click="runSearch">
+              <el-icon><Search /></el-icon>
+            </el-button>
+          </div>
         </div>
       </div>
 
@@ -186,40 +213,81 @@
           {{ t('filesLocal.selectedCount', { n: selectionCount, total: fileList.length }) }}
         </span>
         <el-button-group class="fm-selection-actions">
-          <el-button size="small" :disabled="!canOpen" @click="openSelected">
+          <el-button
+            size="small"
+            :title="t('filesLocal.open')"
+            :disabled="!canOpen"
+            @click="openSelected"
+          >
             <el-icon><Open /></el-icon>
             {{ t('filesLocal.open') }}
           </el-button>
-          <el-button size="small" :disabled="!canCopy" @click="showCopyDialog(false)">
+          <el-button
+            size="small"
+            :title="t('filesLocal.copy')"
+            :disabled="!canCopy"
+            @click="showCopyDialog(false)"
+          >
             <el-icon><Copy /></el-icon>
             {{ t('filesLocal.copy') }}
           </el-button>
-          <el-button size="small" :disabled="!canDuplicate" @click="showDuplicateDialog">
+          <el-button
+            size="small"
+            :title="t('filesLocal.duplicate')"
+            :disabled="!canDuplicate"
+            @click="showDuplicateDialog"
+          >
             <el-icon><Copy /></el-icon>
             {{ t('filesLocal.duplicate') }}
           </el-button>
-          <el-button size="small" :disabled="!canMove" @click="showMoveDialog(false)">
+          <el-button
+            size="small"
+            :title="t('filesLocal.move')"
+            :disabled="!canMove"
+            @click="showMoveDialog(false)"
+          >
             <el-icon><Move /></el-icon>
             {{ t('filesLocal.move') }}
           </el-button>
-          <el-button size="small" :disabled="!canDownload" @click="downloadSelected">
+          <el-button
+            size="small"
+            :title="t('filesLocal.download')"
+            :disabled="!canDownload"
+            @click="downloadSelected"
+          >
             <el-icon><Download /></el-icon>
             {{ t('filesLocal.download') }}
           </el-button>
-          <el-button size="small" :disabled="!canArchive" @click="showArchiveDialog">
+          <el-button
+            size="small"
+            :title="t('filesLocal.archive')"
+            :disabled="!canArchive"
+            @click="showArchiveDialog"
+          >
             <el-icon><Archive /></el-icon>
             {{ t('filesLocal.archive') }}
           </el-button>
-          <el-button size="small" :disabled="!canExtract" @click="extractFromToolbar">
+          <el-button
+            size="small"
+            :title="t('filesLocal.extract')"
+            :disabled="!canExtract"
+            @click="extractFromToolbar"
+          >
             <el-icon><Box /></el-icon>
             {{ t('filesLocal.extract') }}
           </el-button>
-          <el-button size="small" :disabled="!canRename" @click="showRenameDialog(singleSelected!)">
+          <el-button
+            size="small"
+            :title="t('filesLocal.rename')"
+            :disabled="!canRename"
+            @click="showRenameDialog(singleSelected!)"
+          >
             <el-icon><Edit /></el-icon>
             {{ t('filesLocal.rename') }}
           </el-button>
           <el-button
             size="small"
+            :title="t('filesLocal.perm')"
             :disabled="!canSetPermissions"
             @click="showPermDialogForSelection"
           >
@@ -229,13 +297,20 @@
           <el-button
             v-if="isAdmin"
             size="small"
+            :title="t('filesLocal.owner')"
             :disabled="!hasSelection"
             @click="showOwnerDialogForSelection"
           >
             <el-icon><User /></el-icon>
             {{ t('filesLocal.owner') }}
           </el-button>
-          <el-button size="small" type="danger" :disabled="!canRemove" @click="removeSelected">
+          <el-button
+            size="small"
+            type="danger"
+            :title="t('common.delete')"
+            :disabled="!canRemove"
+            @click="removeSelected"
+          >
             <el-icon><Delete /></el-icon>
             {{ t('common.delete') }}
           </el-button>
@@ -248,7 +323,13 @@
       <!-- 搜索结果提示条：搜索模式下显示范围 / 数量，可一键退出 -->
       <div v-if="searchInfo" class="fm-search-banner">
         <el-icon><Search /></el-icon>
-        <span>{{ t('filesLocal.searchResult', { keyword: searchInfo.keyword, path: searchInfo.root_path, n: searchInfo.total }) }}</span>
+        <span>{{
+          t('filesLocal.searchResult', {
+            keyword: searchInfo.keyword,
+            path: searchInfo.root_path,
+            n: searchInfo.total,
+          })
+        }}</span>
         <span v-if="searchInfo.truncated" class="fm-search-trunc">
           {{ t('filesLocal.searchTruncated', { n: searchInfo.total }) }}
         </span>
@@ -280,7 +361,7 @@
             style="width: 100%"
           >
             <el-table-column type="selection" width="40" />
-            <el-table-column :label="t('common.name')" min-width="260">
+            <el-table-column :label="t('common.name')" :min-width="viewportNarrow ? 160 : 260">
               <template #default="{ row }">
                 <div
                   class="fm-file-name"
@@ -295,21 +376,28 @@
                   >
                     <Folder v-if="row.is_dir" />
                     <Document v-else />
-                    </el-icon>
-                    <span>{{ row.name }}</span>
-                    <span
-                      v-if="row.is_symlink"
-                      class="fm-link"
-                      :class="{ 'is-broken': row.broken }"
-                      :title="row.broken ? t('filesLocal.linkBroken') : t('filesLocal.linkTitle')"
-                    >
-                      <el-icon><Link /></el-icon>
-                      <span class="fm-link-target">{{ row.link_target }}</span>
-                    </span>
-                    </div>
+                  </el-icon>
+                  <span>{{ row.name }}</span>
+                  <span
+                    v-if="row.is_symlink"
+                    class="fm-link"
+                    :class="{ 'is-broken': row.broken }"
+                    :title="row.broken ? t('filesLocal.linkBroken') : t('filesLocal.linkTitle')"
+                  >
+                    <el-icon><Link /></el-icon>
+                    <span class="fm-link-target">{{ row.link_target }}</span>
+                  </span>
+                </div>
               </template>
             </el-table-column>
-            <el-table-column :label="t('common.size')" width="150" align="right">
+            <!-- 次要列（大小/时间/权限/属主/属组）窄屏隐藏：440px 放不下 6 列，
+                 详情走行长按上下文菜单，不必挤横向滚动条 -->
+            <el-table-column
+              v-if="!viewportNarrow"
+              :label="t('common.size')"
+              width="150"
+              align="right"
+            >
               <template #default="{ row }">
                 <span v-if="!row.is_dir">{{ formatSize(row.size) }}</span>
                 <span v-else class="fm-dir-size">
@@ -317,7 +405,9 @@
                     <el-icon class="is-loading"><Loading /></el-icon>
                   </span>
                   <template v-else>
-                    <span v-if="dirSizes[row.path] != null">{{ formatSize(dirSizes[row.path]) }}</span>
+                    <span v-if="dirSizes[row.path] != null">{{
+                      formatSize(dirSizes[row.path])
+                    }}</span>
                     <span v-else class="text-muted">-</span>
                     <el-button
                       size="small"
@@ -330,12 +420,16 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('filesLocal.colModified')" width="180">
+            <el-table-column
+              v-if="!viewportNarrow"
+              :label="t('filesLocal.colModified')"
+              width="180"
+            >
               <template #default="{ row }">
                 {{ row.modified }}
               </template>
             </el-table-column>
-            <el-table-column :label="t('filesLocal.perm')" width="110">
+            <el-table-column v-if="!viewportNarrow" :label="t('filesLocal.perm')" width="110">
               <template #default="{ row }">
                 <el-button
                   link
@@ -348,7 +442,7 @@
                 </el-button>
               </template>
             </el-table-column>
-            <el-table-column :label="t('common.user')" width="110">
+            <el-table-column v-if="!viewportNarrow" :label="t('common.user')" width="110">
               <template #default="{ row }">
                 <!-- admin 可点击直接修改属主/属组，其余角色只读展示 -->
                 <el-button
@@ -365,7 +459,7 @@
                 <span v-else class="text-muted">-</span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('common.group')" width="110">
+            <el-table-column v-if="!viewportNarrow" :label="t('common.group')" width="110">
               <template #default="{ row }">
                 <el-button
                   v-if="isAdmin"
@@ -409,15 +503,16 @@
                 >
                   <Folder v-if="row.is_dir" />
                   <Document v-else />
-                  </el-icon>
-                  <span class="fm-grid-name" :title="row.name">{{ row.name }}</span>
-                  <span
-                    v-if="row.is_symlink"
-                    class="fm-grid-link"
-                    :class="{ 'is-broken': row.broken }"
-                    :title="row.broken ? t('filesLocal.linkBroken') : t('filesLocal.linkTitle')"
-                  >↪ {{ row.link_target }}</span>
-                  <span v-if="!row.is_dir" class="fm-grid-size">{{ formatSize(row.size) }}</span>
+                </el-icon>
+                <span class="fm-grid-name" :title="row.name">{{ row.name }}</span>
+                <span
+                  v-if="row.is_symlink"
+                  class="fm-grid-link"
+                  :class="{ 'is-broken': row.broken }"
+                  :title="row.broken ? t('filesLocal.linkBroken') : t('filesLocal.linkTitle')"
+                  >↪ {{ row.link_target }}</span
+                >
+                <span v-if="!row.is_dir" class="fm-grid-size">{{ formatSize(row.size) }}</span>
               </div>
               <div v-if="fileList.length === 0 && !loading" class="fm-grid-empty">
                 {{ t('filesLocal.emptyDir') }}
@@ -432,7 +527,11 @@
           <div class="fm-dropzone-inner">
             <el-icon :size="42"><Upload /></el-icon>
             <div class="fm-dropzone-text">
-              {{ t('filesLocal.dropHint', { path: dropTargetDir || currentPath || t('filesLocal.currentDir') }) }}
+              {{
+                t('filesLocal.dropHint', {
+                  path: dropTargetDir || currentPath || t('filesLocal.currentDir'),
+                })
+              }}
             </div>
           </div>
         </div>
@@ -862,11 +961,7 @@
           <el-icon><Archive /></el-icon>
           <span>{{ t('filesLocal.archive') }}</span>
         </div>
-        <div
-          class="fm-context-item"
-          :class="{ disabled: !canExtract }"
-          @click="extractFromMenu"
-        >
+        <div class="fm-context-item" :class="{ disabled: !canExtract }" @click="extractFromMenu">
           <el-icon><Box /></el-icon>
           <span>{{ t('filesLocal.extract') }}</span>
         </div>
@@ -999,6 +1094,7 @@ import {
   ArrowBack,
   ArrowRight,
   Branch,
+  Fold,
 } from '@/icons'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { ElTree } from 'element-plus'
@@ -1033,7 +1129,7 @@ const FileEditorWindow = defineAsyncComponent(() => import('./FileEditorWindow.v
 const { t } = useI18n()
 
 /** 左侧目录树折叠：移动端（<768px）默认折叠，桌面默认展开 */
-const treeCollapsed = ref(window.innerWidth < 768)
+const treeCollapsed = ref(window.innerWidth <= 768)
 
 // ── store ──────────────────────────────────────────────────
 
@@ -1056,9 +1152,12 @@ const fileList = ref<FileEntry[]>([])
 /** 文件搜索状态：非空表示当前处于搜索结果视图（双击目录进入会自动退出） */
 const searchKeyword = ref('')
 const searching = ref(false)
-const searchInfo = ref<{ root_path: string; keyword: string; total: number; truncated: boolean } | null>(
-  null,
-)
+const searchInfo = ref<{
+  root_path: string
+  keyword: string
+  total: number
+  truncated: boolean
+} | null>(null)
 const viewMode = ref<'list' | 'grid'>('list')
 /** 当前选中的条目路径集合（支持多选） */
 const selectedEntries = ref<Set<string>>(new Set())
@@ -1083,7 +1182,9 @@ const canOpen = computed(() => selectionCount.value === 1)
 /** 「使用编辑器打开」：选中单项时打开该项；未选中时以当前浏览目录为根打开（逐级回退到家目录） */
 const canOpenInEditor = computed(() => selectionCount.value <= 1)
 /** 「Git 仓库」：仅单选目录时可点 */
-const canGitDir = computed(() => selectionCount.value === 1 && selectedItems.value[0]?.is_dir === true)
+const canGitDir = computed(
+  () => selectionCount.value === 1 && selectedItems.value[0]?.is_dir === true,
+)
 const canRename = computed(() => selectionCount.value === 1)
 const canDuplicate = computed(() => selectionCount.value === 1)
 const canSetPermissions = computed(() => hasSelection.value)
@@ -1153,7 +1254,13 @@ const treeData = ref<TreeNode[]>([])
 function buildTreeData(): TreeNode[] {
   const nodes: TreeNode[] = []
   if (homePath.value) {
-    nodes.push({ name: homePath.value, path: homePath.value, is_dir: true, key: homePath.value, icon: 'home' })
+    nodes.push({
+      name: homePath.value,
+      path: homePath.value,
+      is_dir: true,
+      key: homePath.value,
+      icon: 'home',
+    })
   }
   // 普通用户到不了 home 之外（后端白名单），只有管理员需要这个入口
   if (isAdmin.value) {
@@ -1475,6 +1582,8 @@ async function loadTreeNode(node: any, resolve: (data: TreeNode[]) => void) {
 function onTreeNodeClick(data: TreeNode) {
   if (data.path) {
     navigateTo(data.path)
+    // 移动端目录树是浮层抽屉：选好目录就自动收起，把视野还给文件列表
+    if (viewportNarrow.value) treeCollapsed.value = true
   }
 }
 
@@ -1708,6 +1817,14 @@ function handleRowClick(row: FileEntry, event?: MouseEvent) {
 }
 
 function onRowClick(row: FileEntry, _column: any, event: MouseEvent) {
+  // 触屏没有可靠的双击：移动端点行即操作——目录进入、文件打开编辑；勾选框点击仍走选中
+  const target = event?.target as HTMLElement | undefined
+  const onCheckbox = target?.closest?.('.el-checkbox')
+  if (viewportNarrow.value && !onCheckbox) {
+    if (row.is_dir) navigateTo(row.path)
+    else void onRowDblClick(row)
+    return
+  }
   handleRowClick(row, event)
 }
 
@@ -1725,6 +1842,12 @@ function onTableSelectionChange(rows: FileEntry[]) {
 }
 
 function onGridItemClick(row: FileEntry, event: MouseEvent) {
+  // 同列表视图：移动端点目录进入、点文件打开编辑（勾选框已 stop 冒泡，不会误触）
+  if (viewportNarrow.value) {
+    if (row.is_dir) navigateTo(row.path)
+    else void onRowDblClick(row)
+    return
+  }
   handleRowClick(row, event)
 }
 
@@ -2076,7 +2199,8 @@ async function doRename() {
     return
   }
   const base = renameBaseDir.value || currentPath.value
-  const newPath = !base || base === '/' ? `/${renameName.value.trim()}` : `${base}/${renameName.value.trim()}`
+  const newPath =
+    !base || base === '/' ? `/${renameName.value.trim()}` : `${base}/${renameName.value.trim()}`
 
   try {
     await renameFile(renameTarget.value.path, newPath)
@@ -3032,6 +3156,8 @@ watch(
   display: flex;
   /* 高度由外层（本地/云存储 标签页容器）给定 */
   height: 100%;
+  /* 移动端目录树抽屉的定位参照 */
+  position: relative;
   background: var(--el-bg-color);
   border-radius: 4px;
   overflow: hidden;
@@ -3066,14 +3192,14 @@ watch(
   flex-direction: column;
   /*background: var(--el-bg-color-page);*/
 
-  /* 折叠态：只留一条窄边栏，点展开按钮恢复 */
+  /* 折叠态：只留一条窄边栏；展开按钮贴右缘（紧邻列表区，位置符合「开合分界」直觉） */
   &.is-collapsed {
     width: 42px;
     min-width: 42px;
 
     .fm-sidebar-header {
       padding: 12px 2px;
-      justify-content: center;
+      justify-content: flex-end;
     }
   }
 
@@ -3195,22 +3321,41 @@ watch(
   }
 }
 
+/* 搜索组：输入框 + 搜索按钮（移动端整行展示） */
+.fm-search-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 移动端目录树开关（v-if viewportNarrow 才渲染，位于右侧按钮组首位） */
+.fm-tree-toggle {
+  flex-shrink: 0;
+}
+
+/* 目录树抽屉遮罩：盖住列表区，抽屉本体 z-index 更高 */
+.fm-tree-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  background: rgb(0 0 0 / 30%);
+}
+
 /* 搜索框宽度（原内联样式，抽出以便移动端覆盖） */
 .fm-search-input {
   width: 240px;
 }
 
-/* 移动端：顶部按钮收成纯图标（语义走 :title），整行横向滚动，避免折行截断 */
-@media (max-width: 767px) {
+/* 移动端：顶部按钮收成一条紧凑图标带，搜索整组换到下一行占满宽度，不再零散分布 */
+@media (max-width: 768px) {
   .fm-toolbar {
     padding: 8px 10px;
   }
 
   .fm-toolbar-right {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    gap: 4px;
     width: 100%;
-    overflow-x: auto;
-    padding-bottom: 2px;
   }
 
   /* 文本节点继承 font-size:0 被隐藏，图标单独定尺寸 */
@@ -3223,13 +3368,60 @@ watch(
     }
   }
 
+  /* 搜索组独占一行，输入框吃掉剩余宽度 */
+  .fm-search-group {
+    flex: 1 1 100%;
+    gap: 4px;
+  }
+
   .fm-search-input {
-    width: 130px;
+    flex: 1;
+    width: auto;
   }
 
   .fm-selection-bar {
     padding: 6px 10px;
     gap: 6px;
+  }
+
+  /* 操作条同样收成纯图标（语义走 :title），整行横向滚动，不再溢出截断 */
+  .fm-selection-actions .el-button {
+    font-size: 0;
+    padding: 8px 9px;
+
+    .el-icon {
+      font-size: 15px;
+    }
+  }
+
+  /* 移动端不留折叠侧栏条：开合入口在顶部按钮，列表区全宽 */
+  .fm-sidebar.is-collapsed {
+    display: none;
+  }
+
+  /* 目录树展开态改为浮层抽屉：不占列表宽度，点节点/收起按钮/遮罩后回到全宽列表 */
+  .fm-sidebar:not(.is-collapsed) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    width: min(72%, 280px);
+    background: var(--el-bg-color);
+    box-shadow: var(--el-box-shadow-light);
+  }
+
+  /* 面包屑吃掉剩余宽度，长路径横向滚动；每段截断再收紧一点 */
+  .fm-toolbar-left {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .fm-crumbs {
+    :deep(.el-breadcrumb__inner) {
+      max-width: 120px;
+    }
   }
 }
 

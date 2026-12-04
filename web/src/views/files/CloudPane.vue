@@ -79,6 +79,13 @@
       </el-scrollbar>
     </div>
 
+    <!-- 移动端存储列表抽屉的遮罩：点任意处收起 -->
+    <div
+      v-if="viewportNarrow && !storeCollapsed"
+      class="cm-store-backdrop"
+      @click="storeCollapsed = true"
+    />
+
     <!-- 右侧：对象浏览 -->
     <div class="cm-main">
       <template v-if="activeStore">
@@ -109,6 +116,17 @@
             </el-breadcrumb>
           </div>
           <div class="cm-toolbar-right">
+            <!-- 移动端存储列表开合入口：并入右侧按钮组，不再孤悬在面包屑左边 -->
+            <el-button
+              v-if="viewportNarrow"
+              size="small"
+              text
+              class="cm-store-toggle"
+              :title="t('filesCloud.expandStores')"
+              @click="storeCollapsed = false"
+            >
+              <el-icon><Fold /></el-icon>
+            </el-button>
             <el-button size="small" :title="t('filesCloud.upload')" @click="openUploadDialog">
               <el-icon><Upload /></el-icon>
               {{ t('filesCloud.upload') }}
@@ -139,9 +157,10 @@
             stripe
             highlight-current-row
             style="width: 100%"
+            @row-click="onRowClick"
             @row-dblclick="onRowDblClick"
           >
-            <el-table-column :label="t('common.name')" min-width="300">
+            <el-table-column :label="t('common.name')" :min-width="viewportNarrow ? 160 : 300">
               <template #default="{ row }">
                 <div class="cm-file-name" @click="onNameClick(row)">
                   <el-icon
@@ -163,7 +182,7 @@
                 <span v-else class="cm-muted">-</span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('filesCloud.modified')" width="180">
+            <el-table-column v-if="!viewportNarrow" :label="t('filesCloud.modified')" width="180">
               <template #default="{ row }">
                 <span class="cm-muted">{{ formatTime(row.modified) }}</span>
               </template>
@@ -515,12 +534,24 @@
  * - 对象存储没有真正的目录：目录是「以 / 结尾的路径 + 零字节占位对象」，
  *   这里的路径始终以 `/` 结尾表示目录，删除/重命名都由后端按此规则处理。
  */
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, TableInstance, UploadFile } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 
-import { ArrowBack, ArrowRight, Cloud, Document, Folder, FolderAdd, MoreFilled, Plus, Refresh, Upload } from '@/icons'
+import {
+  ArrowBack,
+  ArrowRight,
+  Cloud,
+  Document,
+  Fold,
+  Folder,
+  FolderAdd,
+  MoreFilled,
+  Plus,
+  Refresh,
+  Upload,
+} from '@/icons'
 import {
   cloudDelete,
   cloudMkdir,
@@ -544,7 +575,13 @@ import type { FileEntry } from '@/api/file'
 const { t } = useI18n()
 
 /** 左侧存储列表折叠：移动端（<768px）默认折叠，桌面默认展开 */
-const storeCollapsed = ref(window.innerWidth < 768)
+const storeCollapsed = ref(window.innerWidth <= 768)
+
+/** 窄视口（≤768px，移动端 / 窄窗口）：隐藏次要列，存储列表用浮层抽屉 */
+const viewportNarrow = ref(window.innerWidth <= 768)
+function updateViewportNarrow() {
+  viewportNarrow.value = window.innerWidth <= 768
+}
 
 // ── state ──────────────────────────────────────────────────
 
@@ -708,6 +745,8 @@ function selectStore(store: CloudStore) {
     activeStoreId.value = store.id
     currentPath.value = ''
   }
+  // 移动端存储列表是浮层抽屉：选好就自动收起，把视野还给文件列表
+  if (viewportNarrow.value) storeCollapsed.value = true
   loadFiles()
 }
 
@@ -842,12 +881,19 @@ function navigateTo(path: string) {
 }
 
 function onNameClick(row: CloudEntry) {
+  // 移动端由 row-click 统一处理，避免名称点击与行点击重复导航
+  if (viewportNarrow.value) return
   if (row.is_dir) navigateTo(row.path)
 }
 
 function onRowDblClick(row: CloudEntry) {
   if (row.is_dir) navigateTo(row.path)
   else downloadEntry(row)
+}
+
+function onRowClick(row: CloudEntry) {
+  // 触屏没有可靠的双击：移动端点行即执行桌面双击的语义（目录进入、文件下载）
+  if (viewportNarrow.value) onRowDblClick(row)
 }
 
 async function downloadEntry(row: CloudEntry) {
@@ -1191,6 +1237,11 @@ function formatTime(value: string): string {
 
 onMounted(() => {
   loadStores()
+  window.addEventListener('resize', updateViewportNarrow)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateViewportNarrow)
 })
 </script>
 
@@ -1198,12 +1249,27 @@ onMounted(() => {
 .cloud-manager {
   display: flex;
   height: 100%;
+  /* 移动端存储列表抽屉的定位参照 */
+  position: relative;
   background: var(--el-bg-color);
   border-radius: 4px;
   overflow: hidden;
 }
 
 /* ── 左侧存储列表 ─────────────────────────────────────── */
+
+/* 移动端存储列表开关（v-if viewportNarrow 才渲染，位于右侧按钮组首位） */
+.cm-store-toggle {
+  flex-shrink: 0;
+}
+
+/* 存储列表抽屉遮罩：盖住列表区，抽屉本体 z-index 更高 */
+.cm-store-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  background: rgb(0 0 0 / 30%);
+}
 
 .cm-sidebar {
   width: 240px;
@@ -1212,14 +1278,14 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
 
-  /* 折叠态：只留一条窄边栏，点展开按钮恢复 */
+  /* 折叠态：只留一条窄边栏；展开按钮贴右缘（紧邻列表区，符合开合分界直觉） */
   &.is-collapsed {
     width: 42px;
     min-width: 42px;
 
     .cm-sidebar-header {
       padding: 10px 2px;
-      justify-content: center;
+      justify-content: flex-end;
     }
   }
 }
@@ -1365,7 +1431,7 @@ onMounted(() => {
 }
 
 /* 移动端：顶部按钮收成纯图标（语义走 :title），整行横向滚动，避免折行截断 */
-@media (max-width: 767px) {
+@media (max-width: 768px) {
   .cm-toolbar-right {
     flex-wrap: nowrap;
     width: 100%;
@@ -1381,6 +1447,23 @@ onMounted(() => {
     .el-icon {
       font-size: 15px;
     }
+  }
+
+  /* 移动端不留折叠侧栏条：开合入口在顶部按钮，列表区全宽 */
+  .cm-sidebar.is-collapsed {
+    display: none;
+  }
+
+  /* 存储列表展开态改为浮层抽屉：不占文件列表宽度，选完/点遮罩自动收起 */
+  .cm-sidebar:not(.is-collapsed) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    width: min(72%, 280px);
+    background: var(--el-bg-color);
+    box-shadow: var(--el-box-shadow-light);
   }
 }
 
