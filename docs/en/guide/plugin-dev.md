@@ -412,6 +412,10 @@ await zap.configSet('branch', branch || 'main') // null / '' deletes the key
 
 // Open the panel's directory / file picker
 await zap.pickDir({ startPath: '' })
+
+// Panel language & localization (see "Localization" below)
+zap.locale                                        // e.g. 'zh-CN'
+zap.t({ 'zh-CN': '扫描', 'en-US': 'Scan' })        // picks by panel language; plain strings pass through
 ```
 
 Call chain:
@@ -424,6 +428,36 @@ ui.html ──postMessage──▶ parent page ──/plugin/run (with the real 
 The parent page only accepts messages from **its own iframe** (`ev.source === iframe.contentWindow`) and forwards
 requests to `on_<action>` based on `action`. The permission point (`plugin:run`) and the `scope` privilege drop all
 live in the backend and cannot be bypassed.
+
+### Localization
+
+The host injects `zap.locale` (current panel language, e.g. `zh-CN`) and `zap.t(languageMap)` into the iframe.
+`zap.t` resolves with the same rules as the manifest's language maps: exact language → language prefix → `zh-CN` →
+`en-US` → first value; a plain string passes through unchanged.
+
+When the panel language changes the host **rebuilds the iframe** (the interface reloads in the new language), so a
+plugin page only needs to render once at load time in the current language — no need to listen for language switches.
+Recommended pattern (complete example in `examples/hello-plugin/ui.html`):
+
+```html
+<h3 data-i18n="title"></h3>
+<script>
+  var I18N = {
+    title: { 'zh-CN': '目录体检', 'en-US': 'Directory Checkup' },
+    failed: { 'zh-CN': '失败: ', 'en-US': 'Failed: ' }
+  }
+  function t(key) { return zap.t(I18N[key]) }
+
+  // Static text: sweep data-i18n, and align <html lang> with the panel language
+  document.documentElement.lang = zap.locale
+  document.querySelectorAll('[data-i18n]').forEach(function (el) {
+    el.textContent = t(el.getAttribute('data-i18n'))
+  })
+
+  // Dynamic text (errors, status, picker titles): call t() directly
+  el.textContent = t('failed') + e.message
+</script>
+```
 
 ### UIKit: host-injected styles and `zap.ui.*`
 

@@ -133,9 +133,12 @@ end
 ```js
 await zap.call('scan', { TARGET: 'public' })             // -> Promise<输出文本>
 await zap.call('du', { TARGET: '' }, (line) => { ... })  // 流式日志（异步插件）
+zap.locale                                               // 当前面板语言，如 'zh-CN'
+zap.t({ 'zh-CN': '扫描', 'en-US': 'Scan' })               // 按面板语言取文案（多语言）
 ```
 
 请求按 `action` 分发到 `main.lua` 的 `on_<action>`（未定义则回落到 `on_run`）。
+切换面板语言时宿主会重建 iframe，插件页面按加载时的语言渲染一次即可。
 完整说明与示例见 `docs/guide/plugin-dev.md` 与 `examples/hello-plugin/`。
 
 ## 公共函数库（自动加载）

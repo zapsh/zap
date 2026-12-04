@@ -439,8 +439,10 @@ function runLabel(p?: PluginInfo | null) {
  * 要调后端只能 postMessage 给父页面，由父页面带着真实 JWT 代跑 `/plugin/run`，
  * 权限点与 scope 仍旧在后端把关。
  */
-const RPC_BRIDGE = `<script>
+function rpcBridge(locale: string) {
+  return `<script>
 (function () {
+  var LOCALE = ${JSON.stringify(locale)};
   var seq = 0, pending = {};
   window.addEventListener('message', function (ev) {
     var d = ev.data;
@@ -472,6 +474,18 @@ const RPC_BRIDGE = `<script>
     });
   }
   window.zap = {
+    // 当前面板语言（如 'zh-CN'）。切换语言时宿主会重建 iframe，插件按打开时的语言渲染一次即可
+    locale: LOCALE,
+    // 按面板语言取文案：入参是语言 map（{'zh-CN': …, 'en-US': …}）或纯字符串。
+    // 取值规则与 manifest 多语言字段一致：精确语言 → 语言前缀 → zh-CN → en-US → 第一个值
+    t: function (v) {
+      if (v === null || v === undefined) return '';
+      if (typeof v === 'string') return v;
+      var m = v[LOCALE] || v[String(LOCALE).split('-')[0]] || v['zh-CN'] || v['en-US'];
+      if (m) return m;
+      for (var k in v) return v[k];
+      return '';
+    },
     call: call,
     run: function (options, onLine) { return call('run', options, onLine); },
     // 调用父页面的目录 / 文件选择器（与声明式表单的 path / paths 参数同一套组件），
@@ -516,6 +530,7 @@ const RPC_BRIDGE = `<script>
 })();
 <\/script>
 `
+}
 
 const htmlDialog = ref(false)
 const htmlLoading = ref(false)
@@ -731,7 +746,7 @@ async function openHtml(p: PluginInfo) {
       htmlDialog.value = false
       return
     }
-    htmlDoc.value = RPC_BRIDGE + html
+    htmlDoc.value = rpcBridge(String(locale.value || 'zh-CN')) + html
   } catch (e: any) {
     ElMessage.error(e?.message || '加载插件界面失败')
     htmlDialog.value = false

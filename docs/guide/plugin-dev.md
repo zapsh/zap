@@ -399,6 +399,10 @@ await zap.configSet('branch', branch || 'main') // 传 null / '' 删除该键
 
 // 打开面板的目录 / 文件选择器
 await zap.pickDir({ startPath: '' })
+
+// 面板语言与本地化（见下方「多语言」）
+zap.locale                                        // 如 'zh-CN'
+zap.t({ 'zh-CN': '扫描', 'en-US': 'Scan' })        // 按面板语言取值；纯字符串原样返回
 ```
 
 调用链路：
@@ -411,6 +415,36 @@ ui.html ──postMessage──▶ 父页面 ──/plugin/run（带真实 JWT�
 父页面只认**自己那个 iframe** 发来的消息（`ev.source === iframe.contentWindow`），
 并会按 `action` 把请求转发给 `on_<action>`。权限点（`plugin:run`）与 `scope` 降权
 全在后端，绕过不了。
+
+### 多语言
+
+宿主往 iframe 注入 `zap.locale`（当前面板语言，如 `zh-CN`）和 `zap.t(语言map)`。
+`zap.t` 的取值规则与 manifest 多语言字段一致：精确语言 → 语言前缀 → `zh-CN` →
+`en-US` → 第一个值；传纯字符串则原样返回。
+
+切换面板语言时宿主会**重建 iframe**（界面按新语言重新加载），所以插件页面只需在
+加载时按当时的语言渲染一次，不必监听语言切换。推荐写法（完整示例见
+`examples/hello-plugin/ui.html`）：
+
+```html
+<h3 data-i18n="title"></h3>
+<script>
+  var I18N = {
+    title: { 'zh-CN': '目录体检', 'en-US': 'Directory Checkup' },
+    failed: { 'zh-CN': '失败: ', 'en-US': 'Failed: ' }
+  }
+  function t(key) { return zap.t(I18N[key]) }
+
+  // 静态文案：扫一遍 data-i18n，顺带把 <html lang> 对齐面板语言
+  document.documentElement.lang = zap.locale
+  document.querySelectorAll('[data-i18n]').forEach(function (el) {
+    el.textContent = t(el.getAttribute('data-i18n'))
+  })
+
+  // 动态文案（错误、状态、选择器标题）：直接调 t()
+  el.textContent = t('failed') + e.message
+</script>
+```
 
 ### UIKit：宿主注入的样式与 `zap.ui.*`
 
