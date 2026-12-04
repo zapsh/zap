@@ -40,4 +40,3 @@ bollard = "0.21.1"
 futures-util = "0.3"
 base64 = "0.22"
 mlua = { version = "0.9", features = ["lua54", "vendored"] }
-fs-err = { version = "3", features = ["tokio"] }

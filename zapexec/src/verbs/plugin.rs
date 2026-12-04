@@ -3420,7 +3420,9 @@ actions:
     /// legacy 无 params（前端回落 options）、多语言 label 透传。
     #[test]
     fn widgets_demo_manifest_v2_shapes() {
-        let raw = include_str!("../../../plugins/widgets-demo/manifest.yaml");
+        // 用 git 跟踪的 data/plugins/examples 源（根 plugins/ 是运行期目录，被 .gitignore
+        // 忽略，CI 干净检出时不存在，include_str! 会直接编译失败）
+        let raw = include_str!("../../../data/plugins/examples/widgets-demo/manifest.yaml");
         let m: serde_yaml::Value =
             serde_yaml::from_str(raw).expect("widgets-demo manifest 不是合法 YAML");
         // hello：多语言 label / enum 白名单 / bool default 原样下发
@@ -3446,7 +3448,7 @@ actions:
         assert_eq!(effective_scope(&m, "hello"), "system");
         // main.lua 语法回归
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../plugins/widgets-demo/main.lua");
+            .join("../data/plugins/examples/widgets-demo/main.lua");
         let code = std::fs::read_to_string(&path).expect("读取 widgets-demo main.lua 失败");
         let lua = mlua::Lua::new();
         lua.load(&code)
