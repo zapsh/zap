@@ -9,17 +9,20 @@
 #   ./release.sh --finish ["msg"]  // 开发完：未提交改动以 msg 自动提交，推送并用 gh 开 PR
 #   ./release.sh --land            // PR 合并后：切回 main 同步，清理已合并分支
 #   ./release.sh 1.5.0 --no-branch // bump on current branch (no new branch, no tag)
+#   ./release.sh --tag           // 免写版本号：读 Cargo.toml 当前版本直接打 tag
 #   ./release.sh 1.5.0 --tag    // 打 tag 后再跑 --sync
 #   ./release.sh 1.5.0 --sync  // mirror GitHub Release assets to COS + Cloudflare, publish latest.txt + install scripts
 #   ./release.sh 1.5.0 --sync-tag     // sync latest.txt only, no re-upload of assets
 #
 # Usage:
-#   ./release.sh <version|--bump [major|minor|patch]> [--no-branch] [--tag] [--no-latest] [--sync] [--sync-tag]
+#   ./release.sh [<version>|--bump [major|minor|patch]] [--no-branch] [--tag] [--no-latest] [--sync] [--sync-tag]
 #   ./release.sh --start <branch> | --finish | --land
 #   <version>   semver, e.g. 1.5.1  (no leading v; the pushed tag is v<version>)
+#     可省略：自动读根 Cargo.toml 的 [workspace.package].version。
+#     典型场景：版本已由 PR 合入 main，直接 ./release.sh --tag / --sync / --sync-tag。
 #
 #   --bump[=level]  自动递增 [workspace.package].version，level 默认 patch。
-#     版本号不用手抄，也不会漏改；与显式 <version> 二选一，且不适用于 --sync/--sync-tag。
+#     版本号不用手抄，也不会漏改；与显式 <version>/省略版本号三选一，且不适用于 --sync/--sync-tag。
 #
 #   Default (contributor PR flow):
 #     bump version -> create branch bump-version-v<ver> -> commit -> push branch
@@ -98,6 +101,7 @@ SYNC=0
 SYNC_TAG=0
 BUMP_LEVEL=""
 VERSION=""
+CURRENT=""
 DEV_ACTION=""
 BRANCH_NAME=""
 FINISH_MSG=""
@@ -244,7 +248,16 @@ if [ -n "$BUMP_LEVEL" ]; then
     info "自动 bump（$BUMP_LEVEL）：$CURRENT -> $VERSION"
 fi
 
-[ -n "$VERSION" ] || die "version required, e.g. ./release.sh 1.5.0  或  ./release.sh --bump [major|minor|patch]"
+# 既没给版本号也没 --bump：直接读 Cargo.toml 当前版本（PR 已合入 bump 后
+# 在 main 上 ./release.sh --tag / --sync / --sync-tag 免抄版本号）
+if [ -z "$VERSION" ]; then
+    CURRENT=$(get_cargo_version) \
+        || die "读不到 Cargo.toml，省略版本号时请在仓库根目录运行（或显式传版本号）"
+    [ -n "$CURRENT" ] \
+        || die "读不到 [workspace.package].version（检查根 Cargo.toml）"
+    VERSION="$CURRENT"
+    info "未指定版本号，读取 Cargo.toml 当前版本：$VERSION"
+fi
 
 # --sync is standalone: it only mirrors GitHub Release assets, no bump/tag/commit
 if [ "$SYNC" -eq 1 ] && [ "$WITH_TAG" -eq 1 ]; then
