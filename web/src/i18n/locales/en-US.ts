@@ -3139,6 +3139,11 @@ const enUS: Messages = {
     pythonInstallUv: 'Install uv',
     pythonUvOk: 'uv installed',
     pythonUvShared: 'Installed at /usr/local/bin, available to all users',
+    pythonUvMissing: 'uv (Python version manager) not detected',
+    pythonUvMissingHint:
+      'Click "Install uv" below to set it up; you can then install and manage Python versions on this page.',
+    pythonUvInstallHint:
+      'uv itself is installed via pip first (using the PyPI index configured below); the official script is only a fallback when pip is missing.',
     pythonIndex: 'PyPI index',
     pythonIndexApply: 'Apply',
     pythonIndexCurrent: 'Active: {url}',
@@ -3155,7 +3160,7 @@ const enUS: Messages = {
     mirrorChina: 'China mirror (when GitHub / nodejs.org are slow)',
     mirrorOk: 'Download mirror switched',
     mirrorHint:
-      'uv installs via pip (using the PyPI index above); fnm and Node use mirrored downloads.',
+      'The mirror applies when installing fnm and downloading Node builds (pick the China mirror when GitHub / nodejs.org are slow).',
     npmRegistry: 'npm registry',
     npmRegistryApply: 'Apply',
     npmRegistryCurrent: 'Active: {url}',

@@ -29,14 +29,6 @@
         <span class="mono dim">{{ py.uv_path }}</span>
       </div>
       <div class="row">
-        <span class="dim">{{ t('serviceConf.mirror') }}</span>
-        <el-select v-model="mirrorKey" size="small" class="index-select" @change="applyMirror">
-          <el-option :label="t('serviceConf.mirrorOfficial')" value="official" />
-          <el-option :label="t('serviceConf.mirrorChina')" value="china" />
-        </el-select>
-      </div>
-      <div class="hint">{{ t('serviceConf.mirrorHint') }}</div>
-      <div class="row">
         <el-button
           v-if="!py?.uv"
           type="primary"
@@ -48,6 +40,8 @@
         </el-button>
         <span v-else class="dim">{{ t('serviceConf.pythonUvShared') }}</span>
       </div>
+      <!-- 下载镜像只作用于 fnm / Node 安装，与本页无关，故此处只解释 uv 自身的安装路径 -->
+      <div class="hint">{{ t('serviceConf.pythonUvInstallHint') }}</div>
     </div>
 
     <!-- PyPI 源 -->
@@ -55,12 +49,7 @@
       <div class="block-title">{{ t('serviceConf.pythonIndex') }}</div>
       <div class="row">
         <el-select v-model="indexKey" size="small" class="index-select">
-          <el-option
-            v-for="o in indexOptions"
-            :key="o.key"
-            :label="o.label"
-            :value="o.key"
-          />
+          <el-option v-for="o in indexOptions" :key="o.key" :label="o.label" :value="o.key" />
         </el-select>
         <el-input
           v-if="indexKey === 'custom'"
@@ -69,12 +58,7 @@
           class="index-input"
           placeholder="https://..."
         />
-        <el-button
-          type="primary"
-          size="small"
-          :loading="savingIndex"
-          @click="applyIndex"
-        >
+        <el-button type="primary" size="small" :loading="savingIndex" @click="applyIndex">
           {{ t('serviceConf.pythonIndexApply') }}
         </el-button>
       </div>
@@ -104,7 +88,7 @@
             <span class="mono dim">{{ row.path || '--' }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.action')" width="200" align="right">
+        <el-table-column :label="t('common.operation')" width="200" align="right">
           <template #default="{ row }">
             <el-button
               v-if="row.source === 'uv'"
@@ -188,23 +172,25 @@ const env = ref<any>(null)
 /** 源预设：默认官方，国内源可选 */
 const indexOptions = computed(() => [
   { key: 'official', label: t('serviceConf.pyIndexOfficial'), url: 'https://pypi.org/simple' },
-  { key: 'tuna', label: t('serviceConf.pyIndexTuna'), url: 'https://pypi.tuna.tsinghua.edu.cn/simple' },
-  { key: 'aliyun', label: t('serviceConf.pyIndexAliyun'), url: 'https://mirrors.aliyun.com/pypi/simple' },
-  { key: 'tencent', label: t('serviceConf.pyIndexTencent'), url: 'https://mirrors.cloud.tencent.com/pypi/simple' },
+  {
+    key: 'tuna',
+    label: t('serviceConf.pyIndexTuna'),
+    url: 'https://pypi.tuna.tsinghua.edu.cn/simple',
+  },
+  {
+    key: 'aliyun',
+    label: t('serviceConf.pyIndexAliyun'),
+    url: 'https://mirrors.aliyun.com/pypi/simple',
+  },
+  {
+    key: 'tencent',
+    label: t('serviceConf.pyIndexTencent'),
+    url: 'https://mirrors.cloud.tencent.com/pypi/simple',
+  },
   { key: 'custom', label: t('serviceConf.pyIndexCustom'), url: '' },
 ])
 const indexKey = ref('official')
 const customUrl = ref('')
-/** 下载镜像：official（默认直连）/ china（GitHub 与官方源慢时走国内镜像） */
-const mirrorKey = ref('official')
-
-watch(
-  () => env.value?.conf?.download_mirror,
-  (v) => {
-    mirrorKey.value = v === 'china' ? 'china' : 'official'
-  },
-  { immediate: true },
-)
 
 const py = computed(() => env.value?.payload?.python ?? null)
 const versions = computed<any[]>(() => py.value?.versions ?? [])
@@ -276,15 +262,6 @@ async function installUv() {
     ElMessage.error(e?.message || t('common.system'))
   } finally {
     installingUv.value = false
-  }
-}
-
-async function applyMirror() {
-  try {
-    await saveServerEnvDefaults({ download_mirror: mirrorKey.value })
-    ElMessage.success(t('serviceConf.mirrorOk'))
-  } catch (e: any) {
-    ElMessage.error(e?.message || t('common.system'))
   }
 }
 

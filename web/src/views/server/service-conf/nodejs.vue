@@ -112,7 +112,7 @@
             <span class="mono dim">{{ row.path || '--' }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.action')" width="220" align="right">
+        <el-table-column :label="t('common.operation')" width="220" align="right">
           <template #default="{ row }">
             <el-button
               v-if="row.source === 'fnm'"

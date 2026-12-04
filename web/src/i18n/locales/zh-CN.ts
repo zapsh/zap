@@ -3077,6 +3077,11 @@ export default {
     pythonInstallUv: '一键安装 uv',
     pythonUvOk: 'uv 安装完成',
     pythonUvShared: '已安装到 /usr/local/bin，所有用户可用',
+    pythonUvMissing: '未检测到 uv（Python 版本管理器）',
+    pythonUvMissingHint:
+      '点下方「一键安装 uv」即可装好；装完后就能在本页安装 / 管理各 Python 版本。',
+    pythonUvInstallHint:
+      'uv 本体优先用 pip 安装（走下方配置的 PyPI 源）；机器上没有 pip 时才回退官方脚本。',
     pythonIndex: 'PyPI 源',
     pythonIndexApply: '应用',
     pythonIndexCurrent: '当前生效：{url}',
@@ -3092,7 +3097,7 @@ export default {
     mirrorOfficial: '官方源（直连）',
     mirrorChina: '国内镜像（GitHub / nodejs.org 慢时用）',
     mirrorOk: '下载镜像已切换',
-    mirrorHint: 'uv 会优先用 pip 安装（走上面的 PyPI 源）；fnm 与 Node 走镜像直链。',
+    mirrorHint: '安装 fnm 与下载 Node 版本时走镜像直链（GitHub / nodejs.org 慢时选国内镜像）。',
     npmRegistry: 'npm 源',
     npmRegistryApply: '应用',
     npmRegistryCurrent: '当前生效：{url}',

@@ -548,13 +548,8 @@ pub fn detect_python() -> Value {
         None => String::new(),
     };
     let mut versions: Vec<Value> = Vec::new();
-    // uv 管理的版本：`uv python list` 每行形如
-    //   cpython-3.12.4-linux-x86_64-gnu    /usr/local/share/uv/python/.../bin/python3.12
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     if let Some(uv) = &uv_path {
-        // 只要已安装的；老版本 uv 不认 --only-installed（输出为空）时退回完整列表，
-        // 再靠 uv_list_installed 的路径判断把未安装项剔掉。
-        // 带上 UV_PYTHON_INSTALL_DIR：装在共享目录里的解释器才能被列出来
-        //（不设的话 uv 只看执行者家目录，root 探测就漏掉全局版本）。
         let mut txt = String::new();
         if let Ok(o) = root_cmd(uv)
             .args(["python", "list", "--only-installed"])
@@ -573,28 +568,24 @@ pub fn detect_python() -> Value {
         }
         for line in txt.lines() {
             if let Some((ver, path)) = uv_list_installed(line) {
-                versions.push(json!({
-                    "version": ver,
-                    "path": path,
-                    "source": "uv",
-                }));
+                let source = if path.starts_with(UV_PYTHON_INSTALL_DIR) {
+                    "uv"
+                } else {
+                    "system"
+                };
+                push_version_entry(&mut versions, &mut seen, ver, path, source);
             }
         }
     }
-    // 系统自带：扫描 /usr/bin/python3.*
-    for cand in system_pythons() {
-        let short = short_version(&cand);
-        if versions
-            .iter()
-            .any(|v| v.get("version").and_then(|x| x.as_str()) == Some(short.as_str()))
-        {
-            continue;
-        }
-        versions.push(json!({
-            "version": short,
-            "path": format!("/usr/bin/python{short}"),
-            "source": "system",
-        }));
+    // 系统自带：扫描 /usr/bin/python3.*（uv 已发现过的同一路径会被合并掉）
+    for short in system_pythons() {
+        push_version_entry(
+            &mut versions,
+            &mut seen,
+            short.clone(),
+            format!("/usr/bin/python{short}"),
+            "system",
+        );
     }
     versions.sort_by(|a, b| {
         b.get("version")
@@ -612,11 +603,6 @@ pub fn detect_python() -> Value {
 }
 
 /// 从 `cpython-3.12.4-linux-x86_64-gnu` 里取出 `3.12.4`。
-/// 解析 `uv python list` 的一行，只接受**已安装**的解释器。
-///
-/// 未安装的行第二列是 `<download available>` 之类而不是路径，形如：
-///   cpython-3.13.0-linux-x86_64-gnu    <download available>
-/// 以前只看第一列版本就收，导致部署向导里能选到根本没装的版本（一部署就失败）。
 fn uv_list_installed(line: &str) -> Option<(String, String)> {
     let t = line.trim();
     if t.is_empty() || t.starts_with("Installed") || t.starts_with("Available") {
@@ -628,6 +614,35 @@ fn uv_list_installed(line: &str) -> Option<(String, String)> {
         return None;
     }
     Some((ver, path))
+}
+
+/// 往版本表里加一行，按 canonical 路径去重：同一解释器常被以多个入口路径重复
+fn push_version_entry(
+    versions: &mut Vec<Value>,
+    seen: &mut BTreeMap<String, usize>,
+    ver: String,
+    path: String,
+    source: &str,
+) {
+    let key = std::fs::canonicalize(&path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.clone());
+    if let Some(&i) = seen.get(&key) {
+        let cur = versions[i]
+            .get("version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if ver.len() > cur.len() {
+            versions[i] = json!({ "version": ver, "path": path, "source": source });
+        }
+        return;
+    }
+    seen.insert(key, versions.len());
+    versions.push(json!({
+        "version": ver,
+        "path": path,
+        "source": source,
+    }));
 }
 
 #[cfg(test)]
@@ -1492,6 +1507,39 @@ mod python_tests {
         assert!(!is_safe_version("3.12 ls"));
         assert!(!is_safe_version("$(id)"));
         assert!(!is_safe_version("3.12`id`"));
+    }
+
+    /// 同一解释器被多个入口路径重复发现（uv 的 /usr/bin/python3 与系统扫描的
+    /// /usr/bin/python3.13）时合并成一行，且保留更精确的版本号（3.13.5 优于 3.13）。
+    #[test]
+    fn push_version_entry_merges_same_path_and_keeps_precise() {
+        let mut versions: Vec<Value> = Vec::new();
+        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+        push_version_entry(
+            &mut versions,
+            &mut seen,
+            "3.13".to_string(),
+            "/usr/bin/python3.13".to_string(),
+            "system",
+        );
+        push_version_entry(
+            &mut versions,
+            &mut seen,
+            "3.13.5".to_string(),
+            "/usr/bin/python3.13".to_string(),
+            "system",
+        );
+        push_version_entry(
+            &mut versions,
+            &mut seen,
+            "3.12.4".to_string(),
+            "/usr/local/share/uv/python/cpython-3.12.4/bin/python3.12".to_string(),
+            "uv",
+        );
+        assert_eq!(versions.len(), 2, "{versions:?}");
+        assert_eq!(versions[0]["version"], "3.13.5");
+        assert_eq!(versions[0]["source"], "system");
+        assert_eq!(versions[1]["source"], "uv");
     }
 
     #[test]
