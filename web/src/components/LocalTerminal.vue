@@ -109,6 +109,8 @@ function initTerm() {
       selectionBackground: '#264f78',
     },
     allowProposedApi: true,
+    // 粘贴纯文本，避免 shell 未消费 bracketed paste 标记时显示 ^[[200~ / ^[[201~
+    ignoreBracketedPasteMode: true,
   })
   fitAddon = new FitAddon()
   term.loadAddon(fitAddon)
