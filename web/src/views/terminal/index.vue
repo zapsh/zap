@@ -1550,6 +1550,9 @@ async function openTerminal(conn: SshConnection) {
       selectionBackground: '#264f78',
     },
     allowProposedApi: true,
+    // 远端 shell 开启 bracketed paste 时，xterm 会把粘贴内容包上 ^[[200~ / ^[[201~，
+    // 部分 shell 会把标记显示在命令行上；这里只发送纯文本
+    ignoreBracketedPasteMode: true,
   })
 
   const fitAddon = new FitAddon()

@@ -146,6 +146,8 @@ function initTerminal() {
       selectionBackground: '#264f78',
     },
     allowProposedApi: true,
+    // 容器终端只接收纯文本粘贴，避免 ^[[200~ / ^[[201~ 标记进入 shell
+    ignoreBracketedPasteMode: true,
   })
   fitAddon = new FitAddon()
   term.loadAddon(fitAddon)
