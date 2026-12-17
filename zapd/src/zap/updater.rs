@@ -5,12 +5,13 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::zap::{ZapError, appstore as ast, release_key, update_config};
+use crate::zap::{ZapError, appstore as ast, release_key, task, update_config};
 use crate::{config, db, zapexec};
 use sha2::Digest;
 use tracing::warn;
@@ -29,6 +30,12 @@ static RUN_REGISTERED: AtomicBool = AtomicBool::new(false);
 pub const UPGRADE_BINS: [&str; 4] = ["zapd", "zapexec", "zapctl", "zapupgrade"];
 /// task_queue 中系统升级运行的 action 标识。
 pub const ACTION_ZAP_UPDATE: &str = "zap_update";
+/// 用户取消升级时的内部退出码（区别于普通下载/校验失败）。
+const UPGRADE_CANCELED: i64 = -8;
+/// 取消控制位的轮询间隔（下载在 spawn_blocking 中，靠原子标志打断）。
+const CANCEL_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+/// 下载连续这么久没有任何字节进展就中止，避免弱网假死把任务挂几小时。
+const DOWNLOAD_STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 /// 默认更新渠道（与 build.sh 上传目录一致）。
 pub const DEFAULT_CHANNEL: &str = update_config::DEFAULT_CHANNEL;
 
@@ -159,9 +166,73 @@ fn append_log_line(path: &Path, line: &str) {
     }
 }
 
+/// 用户取消升级：控制位在 task_queue 里，后台下载通过原子标志感知后尽快退出，
+/// 不再把“已请求取消”停留在界面上直到整包下载完。
+fn canceled_error() -> ZapError {
+    ZapError::New(UPGRADE_CANCELED, "升级已取消".to_string())
+}
+
+fn is_upgrade_canceled(e: &ZapError) -> bool {
+    matches!(e, ZapError::New(code, _) if *code == UPGRADE_CANCELED)
+}
+
+fn ensure_not_canceled(cancel: &AtomicBool) -> Result<(), ZapError> {
+    if cancel.load(Ordering::SeqCst) {
+        Err(canceled_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// 控制位是否已请求取消（含已被其它路径落为 canceled 的记录）。
+pub async fn cancel_requested(run_id: &str) -> bool {
+    matches!(
+        task::get(run_id).await,
+        Ok(Some(t))
+            if t.control == task::CONTROL_CANCEL || t.status == task::STATUS_CANCELED
+    )
+}
+
+/// 轮询取消控制位与下载字节进展；停滞超时也写入原子标志，让阻塞读取循环退出。
+async fn watch_cancel(
+    run_id: String,
+    cancel: Arc<AtomicBool>,
+    progress: Arc<AtomicU64>,
+    log_path: String,
+) {
+    let mut last_bytes = 0u64;
+    let mut changed_at = std::time::Instant::now();
+    loop {
+        if cancel_requested(&run_id).await {
+            cancel.store(true, Ordering::SeqCst);
+            return;
+        }
+        let bytes = progress.load(Ordering::SeqCst);
+        if bytes != last_bytes {
+            last_bytes = bytes;
+            changed_at = std::time::Instant::now();
+        }
+        if changed_at.elapsed() >= DOWNLOAD_STALL_TIMEOUT {
+            append_log_line(
+                Path::new(&log_path),
+                "Download stalled for 10 minutes, aborting upgrade",
+            );
+            cancel.store(true, Ordering::SeqCst);
+            return;
+        }
+        tokio::time::sleep(CANCEL_POLL_INTERVAL).await;
+    }
+}
+
 /// 下载到内存；`log` 传入时把进度（开始 / 每 8MB / 完成）追加进日志，
-/// 供面板轮询展示——整包几十 MB，弱网下载数分钟，静默会像卡死。
-fn http_get_bytes_progress(url: &str, log: Option<&Path>) -> Result<Vec<u8>, ZapError> {
+/// `cancel` 置位后立即中断——弱网卡住时用户点取消无需等整包下载完。
+fn http_get_bytes_progress(
+    url: &str,
+    log: Option<&Path>,
+    cancel: &AtomicBool,
+    progress: &AtomicU64,
+) -> Result<Vec<u8>, ZapError> {
+    ensure_not_canceled(cancel)?;
     let resp = http_agent()
         .get(url)
         .call()
@@ -183,6 +254,7 @@ fn http_get_bytes_progress(url: &str, log: Option<&Path>) -> Result<Vec<u8>, Zap
     let mut chunk = [0u8; 64 * 1024];
     let mut last_report = 0u64;
     loop {
+        ensure_not_canceled(cancel)?;
         let n = reader
             .read(&mut chunk)
             .map_err(|e| ZapError::New(-1, format!("读取响应体失败 {url}: {e}")))?;
@@ -190,6 +262,7 @@ fn http_get_bytes_progress(url: &str, log: Option<&Path>) -> Result<Vec<u8>, Zap
             break;
         }
         buf.extend_from_slice(&chunk[..n]);
+        progress.store(buf.len() as u64, Ordering::SeqCst);
         if let Some(p) = log
             && buf.len() as u64 - last_report >= 8 * 1024 * 1024
         {
@@ -197,6 +270,7 @@ fn http_get_bytes_progress(url: &str, log: Option<&Path>) -> Result<Vec<u8>, Zap
             append_log_line(p, &format!("Downloaded {} MB …", buf.len() / 1024 / 1024));
         }
     }
+    ensure_not_canceled(cancel)?;
     if let Some(p) = log {
         append_log_line(
             p,
@@ -377,7 +451,20 @@ pub async fn download_and_stage(
     let stage = stage_dir_for(run_id);
     // 在闭包外算好并 move 进去：闭包需 'static，不能捕获 run_id(&str)
     let log_path = log_path_for(run_id);
-    tokio::task::spawn_blocking(move || -> Result<PathBuf, ZapError> {
+    // 下载在 spawn_blocking 中，普通 tokio 取消无法打断；用控制位驱动原子标志，
+    // 让阻塞读取循环能在下一次分片时立即退出，而不是等到整包下完。
+    if cancel_requested(run_id).await {
+        return Err(canceled_error());
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    let progress = Arc::new(AtomicU64::new(0));
+    let watcher = tokio::spawn(watch_cancel(
+        run_id.to_string(),
+        cancel.clone(),
+        progress.clone(),
+        log_path.clone(),
+    ));
+    let joined = tokio::task::spawn_blocking(move || -> Result<PathBuf, ZapError> {
         // GitHub 渠道包体在 .../download/v{ver}/ 下；镜像类渠道即 channel 根
         let base = if is_github_channel(&channel) {
             format!("{channel}/download/v{version}/{pkg}")
@@ -385,7 +472,12 @@ pub async fn download_and_stage(
             format!("{channel}/{pkg}")
         };
         // 主包下载写进度日志：弱网下用户能在面板看到进度，而不是全程静默像卡死
-        let data = http_get_bytes_progress(&base, Some(Path::new(&log_path)))?;
+        let data = http_get_bytes_progress(
+            &base,
+            Some(Path::new(&log_path)),
+            &cancel,
+            &progress,
+        )?;
 
         // Tier 2：发布签名（Ed25519 分离签名 {pkg}.sig）
         // 签名由 CI 私钥签署，二进制内固化发布公钥；比 sha256 更强（抗中间人替换包体）。
@@ -409,6 +501,7 @@ pub async fn download_and_stage(
         } else {
             warn!("未配置发布公钥，跳过签名校验（仅依赖 sha256）");
         }
+        ensure_not_canceled(&cancel)?;
 
         // Tier 1：sha256 强校验（fail-closed，缺失 / 不匹配均拒绝）
         // 旧实现用 unwrap_or_default() 在 .sha256 取不到时静默跳过，已被绕过；
@@ -439,6 +532,7 @@ pub async fn download_and_stage(
                 ));
             }
         }
+        ensure_not_canceled(&cancel)?;
         // 解包（发行包来自可信渠道，Archive::unpack 足够）
         std::fs::create_dir_all(&stage).map_err(|e| {
             // 只说「Permission denied」没人修得动：升级区被 zapd（zapadm）与
@@ -461,6 +555,7 @@ pub async fn download_and_stage(
         normalize_stage(&stage);
         std::fs::write(stage.join("version"), format!("v{version}"))
             .map_err(|e| ZapError::New(-1, format!("写入版本文件失败: {e}")))?;
+        ensure_not_canceled(&cancel)?;
         if stage.is_absolute() {
             Ok(stage)
         } else {
@@ -469,8 +564,9 @@ pub async fn download_and_stage(
                 .join(stage))
         }
     })
-    .await
-    .map_err(|e| ZapError::New(-1, format!("下载升级包任务异常: {e}")))?
+    .await;
+    watcher.abort();
+    joined.map_err(|e| ZapError::New(-1, format!("下载升级包任务异常: {e}")))?
 }
 
 // 升级触发与收尾
@@ -551,6 +647,14 @@ async fn prepare_update(username: &str) -> Result<PreparedUpdate, ZapError> {
     })
 }
 
+/// 用户取消：落 canceled 终态，避免队列一直停在“进行中”。
+async fn finish_canceled(p: &PreparedUpdate) {
+    append_log_line(Path::new(&p.log_path), "Upgrade canceled");
+    ast::finish_run(&p.run_id, task::STATUS_CANCELED, -1).await;
+    record_check(&p.latest, true, "");
+    UPGRADING.store(false, Ordering::SeqCst);
+}
+
 /// 后台执行：下载+校验+解包 → 拉起 zapupgrade 安装。失败写日志并收尾。
 async fn run_update_background(p: PreparedUpdate) {
     append_log_line(
@@ -563,16 +667,25 @@ async fn run_update_background(p: PreparedUpdate) {
     let stage = match download_and_stage(&p.channel, &p.latest, &p.run_id).await {
         Ok(s) => s,
         Err(e) => {
-            append_log_line(
-                Path::new(&p.log_path),
-                &format!("Download or unpack failed: {e}"),
-            );
-            ast::finish_run(&p.run_id, "failed", -1).await;
-            record_check(&p.latest, true, &e.to_string());
-            UPGRADING.store(false, Ordering::SeqCst);
+            if is_upgrade_canceled(&e) {
+                finish_canceled(&p).await;
+            } else {
+                append_log_line(
+                    Path::new(&p.log_path),
+                    &format!("Download or unpack failed: {e}"),
+                );
+                ast::finish_run(&p.run_id, "failed", -1).await;
+                record_check(&p.latest, true, &e.to_string());
+                UPGRADING.store(false, Ordering::SeqCst);
+            }
             return;
         }
     };
+    // 包刚下载完就点取消：不再拉起安装器，直接落 canceled。
+    if cancel_requested(&p.run_id).await {
+        finish_canceled(&p).await;
+        return;
+    }
     append_log_line(
         Path::new(&p.log_path),
         "Upgrade package ready, launching the upgrader to install (the panel restarts automatically when done) …",
@@ -639,16 +752,27 @@ fn now_secs() -> u64 {
 }
 
 /// 当前正在进行的系统升级（`task_queue` 中 action=zap_update 且 status=running 的最新一条）。
+///
+/// 进程重启后遗留的 running 记录若已写入 cancel 控制位，后台下载/安装任务已不存在，
+/// 直接落 canceled，避免页面永久卡在“进行中”且无法再发起新升级。
 pub async fn running_run() -> Option<ast::AppstoreRun> {
     let pool = db::get_db_pool().await;
-    sqlx::query_as::<_, ast::AppstoreRun>(
+    let Some(run) = sqlx::query_as::<_, ast::AppstoreRun>(
         "SELECT * FROM task_queue WHERE action = ? AND status = 'running' ORDER BY id DESC LIMIT 1",
     )
     .bind(ACTION_ZAP_UPDATE)
     .fetch_optional(pool)
     .await
     .ok()
-    .flatten()
+    .flatten() else {
+        return None;
+    };
+    if run.control == task::CONTROL_CANCEL && !UPGRADING.load(Ordering::SeqCst) {
+        let _ = ast::finish_run(&run.task_id, task::STATUS_CANCELED, -1).await;
+        UPGRADING.store(false, Ordering::SeqCst);
+        return None;
+    }
+    Some(run)
 }
 
 /// 系统升级历史（按时间倒序）。
@@ -739,6 +863,20 @@ mod tests {
         );
         assert_eq!(github_owner_repo("https://github.com/zapsh"), None);
         assert_eq!(github_owner_repo("github.com/zapsh/zap/releases"), None);
+    }
+
+    #[test]
+    fn cancel_flag_stops_staging_checks() {
+        let cancel = AtomicBool::new(false);
+        assert!(ensure_not_canceled(&cancel).is_ok());
+
+        cancel.store(true, Ordering::SeqCst);
+        let err = ensure_not_canceled(&cancel).unwrap_err();
+        assert!(is_upgrade_canceled(&err));
+        assert!(!is_upgrade_canceled(&ZapError::New(
+            -1,
+            "普通失败".to_string()
+        )));
     }
 
     #[test]

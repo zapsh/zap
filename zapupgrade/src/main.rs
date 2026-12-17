@@ -692,6 +692,28 @@ fn normalize_stage(stage: &Path) {
     }
 }
 
+/// 是否为 GitHub Release 渠道：与 zapd `updater::is_github_channel` 保持一致。
+fn is_github_channel(channel: &str) -> bool {
+    let parts: Vec<&str> = channel.split('/').filter(|s| !s.is_empty()).collect();
+    parts.get(1) == Some(&"github.com") && parts.len() >= 4
+}
+
+/// 发行包下载地址：GitHub 的资产在 `.../releases/download/v<版本>/<包名>` 下，
+/// 镜像渠道则是 `channel/<包名>`（与面板升级器一致）。
+fn release_download_url(channel: &str, version: &str, pkg: &str) -> String {
+    let channel = channel.trim_end_matches('/');
+    if is_github_channel(channel) {
+        // 渠道可能写成 repo 根 / 带 releases / 带尾斜杠，统一规范化到 releases
+        let parts: Vec<&str> = channel.split('/').filter(|s| !s.is_empty()).collect();
+        format!(
+            "https://github.com/{}/{}/releases/download/v{version}/{pkg}",
+            parts[2], parts[3]
+        )
+    } else {
+        format!("{channel}/{pkg}")
+    }
+}
+
 /// 下载发行包 → sha256 校验 → 解包 → 规整到 `{dir}/data/upgrade/stage/cli-{ts}/`。
 fn download_and_stage(
     channel: &str,
@@ -699,9 +721,9 @@ fn download_and_stage(
     dir: &Path,
     log: &str,
 ) -> Result<PathBuf, String> {
-    let channel = channel.trim_end_matches('/');
     let arch = target_arch()?;
-    let base = format!("{channel}/zap-v{version}-linux-{arch}.tar.gz");
+    let pkg = format!("zap-v{version}-linux-{arch}.tar.gz");
+    let base = release_download_url(channel, version, &pkg);
     log_line(log, &format!("Downloading release package: {base}"));
 
     let data = http_get_bytes(&base)?;
@@ -1202,6 +1224,29 @@ mod tests {
             "aarch64" => assert_eq!(arch.unwrap(), "arm64"),
             _ => assert!(arch.is_err()),
         }
+    }
+
+    #[test]
+    fn release_download_url_for_github_and_mirror() {
+        let pkg = "zap-v1.8.3-linux-amd64.tar.gz";
+        assert_eq!(
+            release_download_url(DEFAULT_CHANNEL, "1.8.3", pkg),
+            "https://github.com/zapsh/zap/releases/download/v1.8.3/zap-v1.8.3-linux-amd64.tar.gz"
+        );
+        // 渠道写法不同（尾斜杠 / 省略 releases）都规范化到同一 GitHub 资产地址
+        assert_eq!(
+            release_download_url("https://github.com/zapsh/zap/", "1.8.3", pkg),
+            "https://github.com/zapsh/zap/releases/download/v1.8.3/zap-v1.8.3-linux-amd64.tar.gz"
+        );
+        assert_eq!(
+            release_download_url("https://github.com/zapsh/zap", "1.8.3", pkg),
+            "https://github.com/zapsh/zap/releases/download/v1.8.3/zap-v1.8.3-linux-amd64.tar.gz"
+        );
+        // 镜像渠道仍然是 channel/<包名>
+        assert_eq!(
+            release_download_url("https://mirrors.zap.cn/zap/releases/", "1.8.3", pkg),
+            "https://mirrors.zap.cn/zap/releases/zap-v1.8.3-linux-amd64.tar.gz"
+        );
     }
 
     /// 升级器的数据库快照必须落到与二进制备份同目录、且内容一致（VACUUM INTO）。
