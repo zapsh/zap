@@ -159,6 +159,9 @@ fn is_transient_http_error(msg: &str) -> bool {
         || m.contains("connection refused")
         || m.contains("status code 5")
         || m.contains("status code 429")
+        || m.contains("response body closed")
+        || m.contains("closed before all bytes")
+        || m.contains("unexpected eof")
 }
 
 /// 带重试的小文件请求；调用方统一拿到最后一次错误信息。
@@ -261,8 +264,10 @@ async fn watch_cancel(
     }
 }
 
-/// 下载到内存；`log` 传入时把进度（开始 / 每 8MB / 完成）追加进日志，
-/// `cancel` 置位后立即中断——弱网卡住时用户点取消无需等整包下载完。
+/// 下载到内存；`log` 传入时把进度（开始 / 每 8MB / 完成）追加进日志。
+///
+/// 大包走断点续传：连接中断后用 `Range` 从已收字节继续，避免 36MB 包每次从头下；
+/// 服务端忽略 Range（返回 200）时退回整包重下。`cancel` 置位后立即中断。
 fn http_get_bytes_progress(
     url: &str,
     log: Option<&Path>,
@@ -270,54 +275,133 @@ fn http_get_bytes_progress(
     progress: &AtomicU64,
 ) -> Result<Vec<u8>, ZapError> {
     ensure_not_canceled(cancel)?;
-    let resp = http_agent()
-        .get(url)
-        .call()
-        .map_err(|e| ZapError::New(-1, format!("下载失败 {url}: {e}")))?;
-    let total = resp
-        .header("Content-Length")
-        .and_then(|v| v.parse::<u64>().ok());
-    if let Some(p) = log {
-        match total {
-            Some(t) => append_log_line(
-                p,
-                &format!("Download started (~{} MB)", t / 1024 / 1024 + 1),
-            ),
-            None => append_log_line(p, "Download started …"),
-        }
-    }
-    let mut reader = resp.into_reader();
     let mut buf = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
-    let mut last_report = 0u64;
-    loop {
+    let mut last_error = String::new();
+
+    for attempt in 1..=HTTP_RETRY_ATTEMPTS {
+        let start = buf.len() as u64;
+        let mut req = http_agent().get(url);
+        if start > 0 {
+            let range = format!("bytes={start}-");
+            req = req.set("Range", &range);
+        }
+        let resp = match req.call() {
+            Ok(r) => r,
+            Err(e) => {
+                last_error = format!("下载失败 {url}: {e}");
+                if attempt == HTTP_RETRY_ATTEMPTS || !is_transient_http_error(&last_error) {
+                    return Err(ZapError::New(-1, last_error));
+                }
+                if let Some(p) = log {
+                    append_log_line(
+                        p,
+                        &format!(
+                            "Download request failed after {} MB, retrying ({}/{HTTP_RETRY_ATTEMPTS}) …",
+                            start / 1024 / 1024,
+                            attempt + 1
+                        ),
+                    );
+                }
+                std::thread::sleep(HTTP_RETRY_BASE_DELAY * attempt as u32);
+                continue;
+            }
+        };
+
+        let status = resp.status();
+        if start > 0 && status == 200 {
+            // 服务端不支持 Range：只能从头来过。
+            buf.clear();
+            if let Some(p) = log {
+                append_log_line(p, "Server ignored Range, restarting download …");
+            }
+        } else if status != 200 && status != 206 {
+            return Err(ZapError::New(
+                -1,
+                format!("下载失败 {url}: 服务端返回 HTTP {status}"),
+            ));
+        }
+        let mut last_report = buf.len() as u64;
+        let content_len = resp
+            .header("Content-Length")
+            .and_then(|v| v.parse::<u64>().ok());
+        let expected_total = if status == 206 {
+            buf.len() as u64 + content_len.unwrap_or(0)
+        } else {
+            content_len.unwrap_or(0)
+        };
+        if let Some(p) = log {
+            if attempt == 1 {
+                match expected_total {
+                    t if t > 0 => append_log_line(
+                        p,
+                        &format!("Download started (~{} MB)", t / 1024 / 1024 + 1),
+                    ),
+                    _ => append_log_line(p, "Download started …"),
+                }
+            } else {
+                append_log_line(
+                    p,
+                    &format!(
+                        "Resuming download from {} MB (attempt {attempt}/{HTTP_RETRY_ATTEMPTS}) …",
+                        buf.len() / 1024 / 1024
+                    ),
+                );
+            }
+        }
+
+        let mut reader = resp.into_reader();
+        let mut read_error = None;
+        loop {
+            ensure_not_canceled(cancel)?;
+            let n = match reader.read(&mut chunk) {
+                Ok(n) => n,
+                Err(e) => {
+                    read_error = Some(format!("读取响应体失败 {url}: {e}"));
+                    break;
+                }
+            };
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            progress.store(buf.len() as u64, Ordering::SeqCst);
+            if let Some(p) = log
+                && buf.len() as u64 - last_report >= 8 * 1024 * 1024
+            {
+                last_report = buf.len() as u64;
+                append_log_line(p, &format!("Downloaded {} MB …", buf.len() / 1024 / 1024));
+            }
+        }
         ensure_not_canceled(cancel)?;
-        let n = reader
-            .read(&mut chunk)
-            .map_err(|e| ZapError::New(-1, format!("读取响应体失败 {url}: {e}")))?;
-        if n == 0 {
-            break;
+
+        if let Some(e) = read_error {
+            last_error = e;
+        } else if expected_total > 0 && (buf.len() as u64) < expected_total {
+            last_error = format!(
+                "读取响应体失败 {url}: response body closed before all bytes were read ({} / {} bytes)",
+                buf.len(),
+                expected_total
+            );
+        } else {
+            if let Some(p) = log {
+                append_log_line(
+                    p,
+                    &format!(
+                        "Download complete, {} MB total",
+                        buf.len() / 1024 / 1024 + 1
+                    ),
+                );
+            }
+            return Ok(buf);
         }
-        buf.extend_from_slice(&chunk[..n]);
-        progress.store(buf.len() as u64, Ordering::SeqCst);
-        if let Some(p) = log
-            && buf.len() as u64 - last_report >= 8 * 1024 * 1024
-        {
-            last_report = buf.len() as u64;
-            append_log_line(p, &format!("Downloaded {} MB …", buf.len() / 1024 / 1024));
+
+        if attempt == HTTP_RETRY_ATTEMPTS || !is_transient_http_error(&last_error) {
+            return Err(ZapError::New(-1, last_error));
         }
+        std::thread::sleep(HTTP_RETRY_BASE_DELAY * attempt as u32);
     }
-    ensure_not_canceled(cancel)?;
-    if let Some(p) = log {
-        append_log_line(
-            p,
-            &format!(
-                "Download complete, {} MB total",
-                buf.len() / 1024 / 1024 + 1
-            ),
-        );
-    }
-    Ok(buf)
+    Err(ZapError::New(-1, last_error))
 }
 
 pub fn target_arch() -> Result<&'static str, ZapError> {
@@ -503,9 +587,6 @@ pub async fn download_and_stage(
         log_path.clone(),
     ));
     let joined = tokio::task::spawn_blocking(move || -> Result<PathBuf, ZapError> {
-        // GitHub 渠道包体在 .../download/v{ver}/ 下；镜像类渠道即 channel 根。
-        // 若面板配置了 GitHub 加速模板，主包 / .sig / .sha256 统一走代理，
-        // 校验仍按原始包内容执行，加速不改变信任边界。
         let base = if is_github_channel(&channel) {
             let direct = format!("{channel}/download/v{version}/{pkg}");
             mirror::render_github_url(&github_proxy, &direct)
@@ -513,7 +594,6 @@ pub async fn download_and_stage(
         } else {
             format!("{channel}/{pkg}")
         };
-        // 主包下载写进度日志：弱网下用户能在面板看到进度，而不是全程静默像卡死
         let data = http_get_bytes_progress(
             &base,
             Some(Path::new(&log_path)),
@@ -911,6 +991,9 @@ mod tests {
         ));
         assert!(is_transient_http_error("status code 502"));
         assert!(is_transient_http_error("operation timed out"));
+        assert!(is_transient_http_error(
+            "response body closed before all bytes were read"
+        ));
         assert!(!is_transient_http_error("status code 404"));
         assert!(!is_transient_http_error("sha256 mismatch"));
     }
