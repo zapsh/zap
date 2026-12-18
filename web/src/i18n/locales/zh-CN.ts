@@ -846,8 +846,8 @@ export default {
     githubProxy: 'GitHub 加速模板',
     githubProxyPlaceholder: '留空直连；填代理域名或完整模板',
     githubProxyFormat: '支持占位符：',
-    githubProxyUrl: '完整原始地址（前缀代理）',
-    githubProxyEnc: 'URL 编码后的地址（查询参数代理）',
+    githubProxyUrl: '完整原始地址，原样插入（前缀代理）',
+    githubProxyEnc: '编码后的地址，通常用于 url 查询参数',
     githubProxyPath: '去掉 github.com 的路径（路径透传代理）',
     githubProxyHint:
       '用于 fnm 安装和系统更新的 GitHub 下载。只填域名会自动按路径透传形式补全（如 https://gh.zap.dev）；改完下一次下载生效。',

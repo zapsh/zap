@@ -47,9 +47,18 @@
           </el-select>
           <div class="format-list">
             <div class="format-title">{{ t('mirrorCfg.githubProxyFormat') }}</div>
-            <div class="format-item"><code>{URL}</code> {{ t('mirrorCfg.githubProxyUrl') }}</div>
-            <div class="format-item"><code>{ENC}</code> {{ t('mirrorCfg.githubProxyEnc') }}</div>
-            <div class="format-item"><code>{PATH}</code> {{ t('mirrorCfg.githubProxyPath') }}</div>
+            <div class="format-item">
+              <code>https://domain.com/{URL}</code>
+              <span>{{ t('mirrorCfg.githubProxyUrl') }}</span>
+            </div>
+            <div class="format-item">
+              <code>https://domain.com/?url={ENC}</code>
+              <span>{{ t('mirrorCfg.githubProxyEnc') }}</span>
+            </div>
+            <div class="format-item">
+              <code>https://domain.com/{PATH}</code>
+              <span>{{ t('mirrorCfg.githubProxyPath') }}</span>
+            </div>
           </div>
           <div class="hint">{{ t('mirrorCfg.githubProxyHint') }}</div>
           <div class="preview">{{ githubPreview }}</div>
@@ -237,7 +246,7 @@ export default { name: 'MirrorConfig' }
 }
 .format-item code {
   display: inline-block;
-  min-width: 88px;
+  min-width: 210px;
   color: var(--el-color-primary);
   font-weight: 600;
 }

@@ -821,8 +821,8 @@ const enUS: Messages = {
     githubProxy: 'GitHub proxy template',
     githubProxyPlaceholder: 'Blank = direct; enter a proxy domain or full template',
     githubProxyFormat: 'Placeholders:',
-    githubProxyUrl: 'full original URL (prefix proxy)',
-    githubProxyEnc: 'URL-encoded address (query-parameter proxy)',
+    githubProxyUrl: 'full original URL, inserted as-is (prefix proxy)',
+    githubProxyEnc: 'encoded address, typically used as a url query parameter',
     githubProxyPath: 'path without github.com (path-passthrough proxy)',
     githubProxyHint:
       'Used for GitHub downloads in fnm installation and system updates. A bare domain is auto-completed as a path-passthrough proxy (e.g. https://gh.zap.dev). Applies to the next download.',
