@@ -1622,6 +1622,9 @@ pub enum Request {
         /// 附加参数：下载镜像（official / china）或 `set_registry` 时的 registry 地址
         #[serde(default)]
         extra: String,
+        /// GitHub 加速模板：`{URL}` 为原始 URL，`{ENC}` 为 URL 编码后的值；空串表示直连
+        #[serde(default)]
+        github_proxy: String,
     },
     /// 应用动作：start | stop | restart | enable | disable
     #[serde(rename = "app.action")]

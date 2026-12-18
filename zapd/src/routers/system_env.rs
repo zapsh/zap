@@ -173,6 +173,7 @@ pub async fn env_fnm_install(
         action: "install_fnm".to_string(),
         version: String::new(),
         extra: mirror.clone(),
+        github_proxy: crate::zap::mirror::github_proxy(),
     })
     .await?;
     if resp.code != 0 {
@@ -218,6 +219,7 @@ pub async fn env_nodejs_action(
         action: action.clone(),
         version: version.clone(),
         extra: mirror.clone(),
+        github_proxy: crate::zap::mirror::github_proxy(),
     })
     .await?;
     if resp.code != 0 {
@@ -327,6 +329,7 @@ pub async fn env_node_registry(
         action: "set_registry".to_string(),
         version: registry.clone(),
         extra: String::new(),
+        github_proxy: crate::zap::mirror::github_proxy(),
     })
     .await?;
     if resp.code != 0 {

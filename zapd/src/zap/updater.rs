@@ -794,16 +794,13 @@ fn now_secs() -> u64 {
 /// 直接落 canceled，避免页面永久卡在“进行中”且无法再发起新升级。
 pub async fn running_run() -> Option<ast::AppstoreRun> {
     let pool = db::get_db_pool().await;
-    let Some(run) = sqlx::query_as::<_, ast::AppstoreRun>(
+    let run = sqlx::query_as::<_, ast::AppstoreRun>(
         "SELECT * FROM task_queue WHERE action = ? AND status = 'running' ORDER BY id DESC LIMIT 1",
     )
     .bind(ACTION_ZAP_UPDATE)
     .fetch_optional(pool)
     .await
-    .ok()
-    .flatten() else {
-        return None;
-    };
+    .ok()??;
     if run.control == task::CONTROL_CANCEL && !UPGRADING.load(Ordering::SeqCst) {
         let _ = ast::finish_run(&run.task_id, task::STATUS_CANCELED, -1).await;
         UPGRADING.store(false, Ordering::SeqCst);

@@ -9,14 +9,6 @@
         </div>
       </template>
 
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        :title="t('mirrorCfg.hint')"
-        style="margin-bottom: 16px"
-      />
-
       <el-form :model="form" label-width="140px" style="max-width: 720px" @submit.prevent>
         <el-form-item :label="t('mirrorCfg.source')">
           <el-select
@@ -29,10 +21,38 @@
             <el-option v-for="p in presets" :key="p.value" :label="p.label" :value="p.value" />
           </el-select>
           <div class="hint">{{ t('mirrorCfg.sourceHint') }}</div>
+          <div class="hint">{{ t('mirrorCfg.localFileHint') }}</div>
           <!-- 填本地目录时把要求说在前面：目录得在面板所在机器上存在，
                存在性只有后端知道，这里先提醒，省一次「保存 → 报错」的往返 -->
           <div v-if="looksLocal" class="hint warn">{{ t('mirrorCfg.localPending') }}</div>
           <div v-else-if="looksBad" class="hint bad">{{ t('mirrorCfg.badFormat') }}</div>
+        </el-form-item>
+
+        <el-form-item :label="t('mirrorCfg.githubProxy')">
+          <el-select
+            v-model="form.githubProxy"
+            filterable
+            allow-create
+            default-first-option
+            clearable
+            style="width: 420px"
+            :placeholder="t('mirrorCfg.githubProxyPlaceholder')"
+          >
+            <el-option
+              v-for="p in githubProxyPresets"
+              :key="p.value"
+              :label="p.label"
+              :value="p.value"
+            />
+          </el-select>
+          <div class="format-list">
+            <div class="format-title">{{ t('mirrorCfg.githubProxyFormat') }}</div>
+            <div class="format-item"><code>{URL}</code> {{ t('mirrorCfg.githubProxyUrl') }}</div>
+            <div class="format-item"><code>{ENC}</code> {{ t('mirrorCfg.githubProxyEnc') }}</div>
+            <div class="format-item"><code>{PATH}</code> {{ t('mirrorCfg.githubProxyPath') }}</div>
+          </div>
+          <div class="hint">{{ t('mirrorCfg.githubProxyHint') }}</div>
+          <div class="preview">{{ githubPreview }}</div>
         </el-form-item>
 
         <el-form-item :label="t('mirrorCfg.current')">
@@ -53,6 +73,17 @@
           <el-button size="small" @click="load">{{ t('common.refresh') }}</el-button>
         </el-form-item>
       </el-form>
+
+      <el-alert type="info" :closable="false" show-icon style="margin-top: 16px">
+        <template #title>
+          <div class="alert-title">{{ t('mirrorCfg.hintTitle') }}</div>
+        </template>
+        <div class="alert-lines">
+          <div>{{ t('mirrorCfg.hintLine1') }}</div>
+          <div>{{ t('mirrorCfg.hintLine2') }}</div>
+          <div>{{ t('mirrorCfg.hintLine3') }}</div>
+        </div>
+      </el-alert>
     </el-card>
   </div>
 </template>
@@ -77,10 +108,12 @@ const { t } = useI18n()
 const loading = ref(false)
 const saving = ref(false)
 const pkgMirror = ref('')
+const githubProxy = ref('')
 const configPath = ref('')
 const isLocal = ref(false)
 const presets = ref<MirrorPreset[]>([])
-const form = ref({ pkgMirror: '' })
+const githubProxyPresets = ref<MirrorPreset[]>([])
+const form = ref({ pkgMirror: '', githubProxy: '' })
 
 /** 看起来是本地目录源（`/…` 或 `file://…`） */
 const looksLocal = computed(() => /^(file:\/\/|\/)/.test(form.value.pkgMirror.trim()))
@@ -90,16 +123,37 @@ const looksBad = computed(() => {
   return v.length > 0 && !looksLocal.value && !/^https?:\/\//.test(v)
 })
 
+/** 代理模板预览：直接展示 fnm 实际会拉取的 URL */
+const FNM_URL = 'https://github.com/Schniz/fnm/releases/latest/download/fnm-linux.zip'
+const githubPreview = computed(() => {
+  const template = (form.value.githubProxy ?? '').trim()
+  if (!template) return FNM_URL
+  const encoded = encodeURIComponent(FNM_URL)
+  const path = FNM_URL.replace(/^https?:\/\/github\.com\//, '')
+  const placeholders = ['{URL}', '{ENC}', '{ENCODED_URL}', '{PATH}'].filter((p) =>
+    template.includes(p),
+  ).length
+  const normalized = placeholders === 0 ? `${template.replace(/\/+$/, '')}/{PATH}` : template
+  return normalized
+    .replaceAll('{ENCODED_URL}', encoded)
+    .replaceAll('{ENC}', encoded)
+    .replaceAll('{PATH}', path)
+    .replaceAll('{URL}', FNM_URL)
+})
+
 async function load() {
   loading.value = true
   try {
     const res = await getMirror()
     const d = res.data
     pkgMirror.value = d.pkgMirror || ''
+    githubProxy.value = d.githubProxy || ''
     configPath.value = d.path || ''
     isLocal.value = !!d.isLocal
     presets.value = d.presets ?? []
+    githubProxyPresets.value = d.githubProxyPresets ?? []
     form.value.pkgMirror = pkgMirror.value
+    form.value.githubProxy = githubProxy.value
   } catch {
     /* handled */
   } finally {
@@ -120,10 +174,12 @@ async function save() {
   }
   saving.value = true
   try {
-    const res = await saveMirror(base)
+    const res = await saveMirror(base, (form.value.githubProxy ?? '').trim())
     const saved = res.data?.pkgMirror || base
     pkgMirror.value = saved
     form.value.pkgMirror = saved
+    githubProxy.value = res.data?.githubProxy ?? (form.value.githubProxy ?? '').trim()
+    form.value.githubProxy = githubProxy.value
     // 本地目录由后端统一规范成 file:// 前缀，这里按它回显类型
     isLocal.value = saved.startsWith('file://')
     ElMessage.success(res.message || t('mirrorCfg.saved'))
@@ -159,6 +215,31 @@ export default { name: 'MirrorConfig' }
 .sub {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+.alert-title {
+  font-weight: 600;
+}
+.alert-lines {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.format-list {
+  margin-top: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.format-title {
+  color: var(--el-text-color-primary);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.format-item code {
+  display: inline-block;
+  min-width: 88px;
+  color: var(--el-color-primary);
+  font-weight: 600;
 }
 .hint {
   color: var(--el-text-color-secondary);

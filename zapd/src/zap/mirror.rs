@@ -8,9 +8,6 @@
 //! 与功能开关等运行时设置共用 `server_env`：面板写、zapexec 读后注入 `ZAP_PKG_MIRROR`
 //! （见 `verbs/appstore::base_env`），脚本侧由 `bash_utils::pkg_mirror()` 消费。
 //! `fetch_file` 认得 `/path` 与 `file:///path`，本地目录源直接 `cp`，不发网络请求。
-//! conf 走内存 + mtime 缓存，手工改 / `zapctl env set` 无需重启。
-//!
-//! 旧版独立文件 `{data}/mirror.yaml` 首次读到时一次性迁入 conf 并删除，老实例升级无感。
 
 use std::path::PathBuf;
 
@@ -19,6 +16,11 @@ use crate::zap::server_env;
 const CONF_KEY: &str = "pkg_mirror";
 const REMARK: &str = "应用商店包下载源";
 const LEGACY_FILE: &str = "mirror.yaml";
+
+/// GitHub 加速模板配置：空串表示直连 GitHub。
+const GH_CONF_KEY: &str = "github_proxy_template";
+const GH_REMARK: &str = "GitHub 下载加速模板";
+pub const DEFAULT_GITHUB_PROXY: &str = "";
 
 /// 国内镜像（默认）。
 pub const MIRROR_CN: &str = "https://mirrors.zap.cn/pkg";
@@ -35,6 +37,59 @@ pub fn pkg_mirror() -> String {
         return validate(&v).unwrap_or_else(|_| DEFAULT_PKG_MIRROR.to_string());
     }
     migrate_legacy().unwrap_or_else(|| DEFAULT_PKG_MIRROR.to_string())
+}
+
+/// 当前 GitHub 加速模板；未配置或配置失效时直连。
+pub fn github_proxy() -> String {
+    server_env::conf_get(GH_CONF_KEY)
+        .and_then(|v| validate_github_proxy(&v).ok())
+        .unwrap_or_else(|| DEFAULT_GITHUB_PROXY.to_string())
+}
+
+/// 保存 GitHub 加速模板（空串表示恢复直连）。
+pub fn save_github_proxy(raw: &str) -> Result<String, String> {
+    let value = validate_github_proxy(raw)?;
+    server_env::try_conf_set(GH_CONF_KEY, &value, GH_REMARK)
+        .map_err(|e| format!("保存 GitHub 加速模板失败：{e}"))?;
+    Ok(value)
+}
+
+/// 校验模板：只收 http(s)，支持 `{URL}` / `{ENC}` / `{PATH}` 三种占位符且至多一个。
+/// 只填域名时按 `{PATH}` 自动补全（如 `https://gh.zap.dev` → `https://gh.zap.dev/{PATH}`）。
+/// 空串合法（直连）；拒绝空白、控制字符和单引号，避免拼进 shell 命令时被注入。
+pub fn validate_github_proxy(raw: &str) -> Result<String, String> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    if value.len() > MAX_LEN {
+        return Err(format!("GitHub 加速模板过长（≤{MAX_LEN} 字符）"));
+    }
+    if value
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '\'')
+    {
+        return Err("GitHub 加速模板不能包含空白、控制字符或单引号".to_string());
+    }
+    if !value.starts_with("https://") && !value.starts_with("http://") {
+        return Err("GitHub 加速模板需以 http(s):// 开头".to_string());
+    }
+    let rest = value.split("://").nth(1).unwrap_or("");
+    if rest.is_empty() || rest.starts_with('/') {
+        return Err("GitHub 加速模板缺少主机名".to_string());
+    }
+    let placeholders = value.matches("{URL}").count()
+        + value.matches("{ENC}").count()
+        + value.matches("{ENCODED_URL}").count()
+        + value.matches("{PATH}").count();
+    if placeholders == 0 {
+        // 裸域名按“路径透传”型代理处理：gh.zap.dev → gh.zap.dev/{PATH}
+        return Ok(format!("{}/{{PATH}}", value.trim_end_matches('/')));
+    }
+    if placeholders != 1 {
+        return Err("GitHub 加速模板只能包含一个占位符：{URL} / {ENC} / {PATH}".to_string());
+    }
+    Ok(value.to_string())
 }
 
 /// 旧 `{data}/mirror.yaml` 迁到 conf：读到合法值就写入并删文件，之后不再看它。
@@ -76,6 +131,11 @@ pub fn info() -> serde_json::Value {
         "presets": [
             { "label": "国内镜像（mirrors.zap.cn）", "value": MIRROR_CN },
             { "label": "Cloudflare 镜像（mirrors.zap.sh）", "value": MIRROR_CF },
+        ],
+        "githubProxy": github_proxy(),
+        "githubProxyPresets": [
+            { "label": "GitHub", "value": DEFAULT_GITHUB_PROXY },
+            { "label": "gh-proxy.org", "value": "https://gh-proxy.org/{URL}" },
         ],
     })
 }
@@ -179,6 +239,30 @@ mod tests {
         assert!(validate("https://a b/pkg").is_err());
         assert!(validate("/").is_err());
         assert!(validate("https://x/pkg\nZAP_USER=root").is_err());
+    }
+
+    #[test]
+    fn github_proxy_template_validation() {
+        assert_eq!(validate_github_proxy("").unwrap(), "");
+        assert_eq!(
+            validate_github_proxy(" https://gh-proxy.org/{URL} ").unwrap(),
+            "https://gh-proxy.org/{URL}"
+        );
+        assert_eq!(
+            validate_github_proxy("https://proxy.example.com/?url={ENC}").unwrap(),
+            "https://proxy.example.com/?url={ENC}"
+        );
+        assert_eq!(
+            validate_github_proxy("https://gh.zap.dev").unwrap(),
+            "https://gh.zap.dev/{PATH}"
+        );
+        assert_eq!(
+            validate_github_proxy("https://gh.zap.dev/{PATH}").unwrap(),
+            "https://gh.zap.dev/{PATH}"
+        );
+        assert!(validate_github_proxy("gh-proxy.org/{URL}").is_err());
+        assert!(validate_github_proxy("https://a/{URL}/{ENC}").is_err());
+        assert!(validate_github_proxy("https://a/{URL}'").is_err());
     }
 
     #[test]

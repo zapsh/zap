@@ -642,7 +642,8 @@ pub async fn dispatch(req: Request) -> Response {
             action,
             version,
             extra,
-        } => env::nodejs(&action, &version, &extra).await,
+            github_proxy,
+        } => env::nodejs(&action, &version, &extra, &github_proxy).await,
         Request::AppAction {
             site_id,
             name,

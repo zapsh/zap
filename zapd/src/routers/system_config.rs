@@ -479,6 +479,9 @@ pub async fn mirror_get(claims: ValidatedClaims) -> ZapJsonResult {
 #[derive(Debug, Deserialize)]
 pub struct SetMirrorPayload {
     pub pkg_mirror: String,
+    /// 不传表示保持原值；空串表示恢复直连 GitHub。
+    #[serde(default)]
+    pub github_proxy: Option<String>,
 }
 
 /// 设置下载源：`https://…/pkg` 或本地目录（绝对路径 / file:// 开头）。
@@ -491,7 +494,11 @@ pub async fn mirror_set(
 ) -> ZapJsonResult {
     require_admin(&claims)?;
     let base = crate::zap::mirror::save(&payload.pkg_mirror).map_err(|e| ZapError::New(-1, e))?;
-    audit::log(Some(&claims), None, "system_mirror_set", &base, "").await;
-    info!(mirror = %base, "包下载源已更新");
-    crate::zap::api_ok(json!({ "pkgMirror": base }))
+    let proxy = match payload.github_proxy {
+        Some(v) => crate::zap::mirror::save_github_proxy(&v).map_err(|e| ZapError::New(-1, e))?,
+        None => crate::zap::mirror::github_proxy(),
+    };
+    audit::log(Some(&claims), None, "system_mirror_set", &base, &proxy).await;
+    info!(mirror = %base, github_proxy = %proxy, "包下载源已更新");
+    crate::zap::api_ok(json!({ "pkgMirror": base, "githubProxy": proxy }))
 }

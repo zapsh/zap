@@ -808,10 +808,24 @@ const enUS: Messages = {
       'Where AppStore pulls source tarballs from (nginx / php / mysql, …); a local directory works offline',
     pillHint: 'Mirror for AppStore source tarballs / local offline directory',
 
-    hint: 'AppStore fetches source tarballs from this base. Use mirrors.zap.cn inside China, Cloudflare mirrors.zap.sh when the CN mirror is unreachable; in air-gapped networks point it at a local directory (e.g. /opt/zap-pkg) holding the same layout. The change applies to the next install — running tasks are unaffected.',
+    hintTitle: 'AppStore fetches source tarballs from this base.',
+    hintLine1: 'Inside China: mirrors.zap.cn; overseas: Cloudflare mirrors.zap.sh.',
+    hintLine2:
+      'For air-gapped networks, use a local directory such as file:///opt/zap-pkg holding the same layout.',
+    hintLine3: 'The change applies to the next install — running tasks are unaffected.',
     source: 'Source',
     sourceHint:
       'Pick a built-in mirror, or type one: an https://…/pkg mirror, or an absolute local directory (offline)',
+    localFileHint:
+      'Local directory: /opt/zap-pkg or file:///opt/zap-pkg; it will be normalized to file:///opt/zap-pkg on save.',
+    githubProxy: 'GitHub proxy template',
+    githubProxyPlaceholder: 'Blank = direct; enter a proxy domain or full template',
+    githubProxyFormat: 'Placeholders:',
+    githubProxyUrl: 'full original URL (prefix proxy)',
+    githubProxyEnc: 'URL-encoded address (query-parameter proxy)',
+    githubProxyPath: 'path without github.com (path-passthrough proxy)',
+    githubProxyHint:
+      'Used for GitHub downloads such as fnm. A bare domain is auto-completed as a path-passthrough proxy (e.g. https://gh.zap.dev). Applies to the next install.',
     current: 'In effect',
     remote: 'Remote mirror',
     local: 'Local directory (offline)',

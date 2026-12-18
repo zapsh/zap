@@ -21,7 +21,7 @@ pub async fn detect() -> Response {
         .unwrap_or_else(|e| Response::err(-1, e))
 }
 
-/// fnm 安装目录：固定放全局，装一次所有用户都能用（各自只需挑版本）。
+/// fnm 安装目录 - all users
 pub const FNM_DIR: &str = "/usr/local/fnm";
 
 /// uv 解释器的共享安装目录：root 统一装到这里，所有用户（站点应用）都能用。
@@ -44,8 +44,69 @@ const INSTALL_UV_CMD: &str = "if command -v pip3 >/dev/null 2>&1; then \
 /// Node 版本下载镜像：nodejs.org 直连慢时走 npmmirror。
 const NODE_DIST_MIRROR: &str = "https://npmmirror.com/mirrors/node/";
 
-/// GitHub 下载加速前缀（fnm 二进制在 GitHub Releases）。
-const GH_MIRROR_PREFIX: &str = "https://ghfast.top/";
+/// fnm 二进制的 GitHub Release 地址（代理模板里的 `{URL}` 就是它）。
+const FNM_RELEASE_URL: &str =
+    "https://github.com/Schniz/fnm/releases/latest/download/fnm-linux.zip";
+
+/// 只做 URL 安全编码，避免引入额外依赖。
+fn percent_encode(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// 按面板配置的模板渲染 GitHub 下载地址：
+/// - `{URL}`：原始 URL（适合 `https://proxy/{URL}` 这类前缀代理）
+/// - `{ENC}` / `{ENCODED_URL}`：编码后的 URL（适合 `?url={ENC}` 这类查询参数代理）
+/// - `{PATH}`：去掉 `https://github.com/` 的路径（适合 `https://gh.zap.dev/{PATH}`）
+///
+/// 空模板直连；只填域名自动按 `{PATH}` 补全；校验失败时返回错误，不静默走失效代理。
+fn render_github_url(template: &str, raw_url: &str) -> Result<String, String> {
+    let trimmed = template.trim();
+    if trimmed.is_empty() {
+        return Ok(raw_url.to_string());
+    }
+    if trimmed.len() > 512 {
+        return Err("GitHub 加速模板过长（≤512 字符）".to_string());
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '\'')
+    {
+        return Err("GitHub 加速模板含非法字符".to_string());
+    }
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("GitHub 加速模板需以 http(s):// 开头".to_string());
+    }
+    let placeholders = trimmed.matches("{URL}").count()
+        + trimmed.matches("{ENC}").count()
+        + trimmed.matches("{ENCODED_URL}").count()
+        + trimmed.matches("{PATH}").count();
+    if placeholders > 1 {
+        return Err("GitHub 加速模板只能包含一个占位符：{URL} / {ENC} / {PATH}".to_string());
+    }
+    let normalized = if placeholders == 0 {
+        format!("{}/{{PATH}}", trimmed.trim_end_matches('/'))
+    } else {
+        trimmed.to_string()
+    };
+    let encoded = percent_encode(raw_url);
+    let path = raw_url
+        .strip_prefix("https://github.com/")
+        .or_else(|| raw_url.strip_prefix("http://github.com/"))
+        .unwrap_or_else(|| raw_url.trim_start_matches('/'));
+    Ok(normalized
+        .replace("{ENCODED_URL}", &encoded)
+        .replace("{ENC}", &encoded)
+        .replace("{PATH}", path)
+        .replace("{URL}", raw_url))
+}
 
 /// npm 全局配置：/etc/npmrc 对所有用户生效。
 fn write_npm_registry(url: &str) -> Result<(), String> {
@@ -69,31 +130,34 @@ fn current_npm_registry() -> String {
 }
 
 /// Node.js 运行时管理入口（fnm）：detect / install_fnm / install / default / uninstall。
-pub async fn nodejs(action: &str, version: &str, mirror: &str) -> Response {
+pub async fn nodejs(action: &str, version: &str, mirror: &str, github_proxy: &str) -> Response {
     let action = action.to_string();
     let version = version.to_string();
     let mirror = mirror.to_string();
+    let github_proxy = github_proxy.to_string();
     tokio::task::spawn_blocking(move || -> Result<Response, String> {
-        Ok(nodejs_inner(&action, &version, &mirror))
+        Ok(nodejs_inner(&action, &version, &mirror, &github_proxy))
     })
     .await
     .unwrap_or_else(|e| Ok(Response::err(-1, format!("任务执行失败: {e}"))))
     .unwrap_or_else(|e| Response::err(-1, e))
 }
 
-fn nodejs_inner(action: &str, version: &str, mirror: &str) -> Response {
+fn nodejs_inner(action: &str, version: &str, mirror: &str, github_proxy: &str) -> Response {
     let fresh = || json!({ "nodejs": detect_nodejs() });
     match action {
         "detect" => Response::ok("Node.js 运行时探测完成", Some(fresh())),
         // 一键安装 fnm 到全局目录（其他用户只管用，不用自己装管理器）。
-        // 国内镜像模式下直接拉 GitHub Release 的 zip：
-        // 官方脚本会去连 GitHub API，国内环境经常卡在那里超时。
+        // 国内镜像模式下直接拉 GitHub Release 的 zip，加速模板由面板设置决定。
         "install_fnm" => {
             let cmd = if mirror == "china" {
+                let url = match render_github_url(github_proxy, FNM_RELEASE_URL) {
+                    Ok(u) => u,
+                    Err(e) => return Response::err(-1, e),
+                };
                 format!(
                     "mkdir -p {FNM_DIR} && \
-                     curl -fsSL {GH_MIRROR_PREFIX}https://github.com/Schniz/fnm/releases/latest/download/fnm-linux.zip \
-                       -o /tmp/fnm.zip && \
+                     curl -fsSL '{url}' -o /tmp/fnm.zip && \
                      (unzip -o -q /tmp/fnm.zip -d {FNM_DIR} 2>/dev/null || \
                       python3 -c \"import zipfile; zipfile.ZipFile('/tmp/fnm.zip').extractall('{FNM_DIR}')\") && \
                      chmod +x {FNM_DIR}/fnm && rm -f /tmp/fnm.zip"
@@ -1580,6 +1644,31 @@ mod mirror_tests {
 
         let off = fnm_script("fnm install 20", "official");
         assert!(!off.contains("FNM_NODE_DIST_MIRROR"), "{off}");
+    }
+
+    #[test]
+    fn github_proxy_template_renders_prefix_and_query_forms() {
+        assert_eq!(
+            render_github_url("", FNM_RELEASE_URL).unwrap(),
+            FNM_RELEASE_URL
+        );
+        assert_eq!(
+            render_github_url("https://gh-proxy.org/{URL}", FNM_RELEASE_URL).unwrap(),
+            format!("https://gh-proxy.org/{FNM_RELEASE_URL}")
+        );
+        let encoded =
+            render_github_url("https://proxy.example.com/?url={ENC}", FNM_RELEASE_URL).unwrap();
+        assert!(encoded.starts_with("https://proxy.example.com/?url=https%3A%2F%2Fgithub.com"));
+        let expected_path = "https://gh.zap.dev/Schniz/fnm/releases/latest/download/fnm-linux.zip";
+        assert_eq!(
+            render_github_url("https://gh.zap.dev/{PATH}", FNM_RELEASE_URL).unwrap(),
+            expected_path
+        );
+        assert_eq!(
+            render_github_url("https://gh.zap.dev", FNM_RELEASE_URL).unwrap(),
+            expected_path
+        );
+        assert!(render_github_url("https://a/{URL}/{ENC}", FNM_RELEASE_URL).is_err());
     }
 
     /// 装 uv 要先试 pip（走已配的 PyPI 源，国内快），最后才回退官方脚本。

@@ -834,10 +834,23 @@ export default {
     subtitle: '应用商店取源码包（nginx / php / mysql 等）的地址，支持本地目录（离线环境）',
     pillHint: '应用商店源码包的下载地址 / 离线本地目录',
 
-    hint: '应用商店安装软件时从此处下载源码包。国内服务器用 mirrors.zap.cn,海外Cloudflare mirrors.zap.sh; 离线机房没有外网，可填一个本地目录（如 /opt/zap-pkg），按相同目录结构预先放好包即可。改动只对下一次安装生效，正在跑的任务不受影响。',
+    hintTitle: '应用商店安装软件时从此处下载源码包。',
+    hintLine1: '国内服务器：mirrors.zap.cn；海外服务器：Cloudflare mirrors.zap.sh。',
+    hintLine2: '离线机房没有外网时，可填 file:///opt/zap-pkg 形式的本地目录，并按相同目录结构预放源码包。',
+    hintLine3: '改动只对下一次安装生效，正在跑的任务不受影响。',
     source: '下载源',
     sourceHint:
       '可从下拉选择内置镜像，也可直接输入：https://…/pkg 形式的镜像地址，或本地目录的绝对路径（离线环境）',
+    localFileHint:
+      '本地目录可填 /opt/zap-pkg 或 file:///opt/zap-pkg；保存后会统一规范为 file:///opt/zap-pkg。',
+    githubProxy: 'GitHub 加速模板',
+    githubProxyPlaceholder: '留空直连；填代理域名或完整模板',
+    githubProxyFormat: '支持占位符：',
+    githubProxyUrl: '完整原始地址（前缀代理）',
+    githubProxyEnc: 'URL 编码后的地址（查询参数代理）',
+    githubProxyPath: '去掉 github.com 的路径（路径透传代理）',
+    githubProxyHint:
+      '用于 fnm 等 GitHub 下载。只填域名会自动按路径透传形式补全（如 https://gh.zap.dev）；改完下一次安装生效。',
     current: '当前生效',
     remote: '远端镜像',
     local: '本地目录（离线）',
