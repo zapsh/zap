@@ -825,7 +825,7 @@ const enUS: Messages = {
     githubProxyEnc: 'URL-encoded address (query-parameter proxy)',
     githubProxyPath: 'path without github.com (path-passthrough proxy)',
     githubProxyHint:
-      'Used for GitHub downloads such as fnm. A bare domain is auto-completed as a path-passthrough proxy (e.g. https://gh.zap.dev). Applies to the next install.',
+      'Used for GitHub downloads in fnm installation and system updates. A bare domain is auto-completed as a path-passthrough proxy (e.g. https://gh.zap.dev). Applies to the next download.',
     current: 'In effect',
     remote: 'Remote mirror',
     local: 'Local directory (offline)',

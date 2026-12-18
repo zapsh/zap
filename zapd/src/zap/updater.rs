@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::zap::{ZapError, appstore as ast, release_key, task, update_config};
+use crate::zap::{ZapError, appstore as ast, mirror, release_key, task, update_config};
 use crate::{config, db, zapexec};
 use sha2::Digest;
 use tracing::warn;
@@ -495,6 +495,7 @@ pub async fn download_and_stage(
     }
     let cancel = Arc::new(AtomicBool::new(false));
     let progress = Arc::new(AtomicU64::new(0));
+    let github_proxy = mirror::github_proxy();
     let watcher = tokio::spawn(watch_cancel(
         run_id.to_string(),
         cancel.clone(),
@@ -502,9 +503,13 @@ pub async fn download_and_stage(
         log_path.clone(),
     ));
     let joined = tokio::task::spawn_blocking(move || -> Result<PathBuf, ZapError> {
-        // GitHub 渠道包体在 .../download/v{ver}/ 下；镜像类渠道即 channel 根
+        // GitHub 渠道包体在 .../download/v{ver}/ 下；镜像类渠道即 channel 根。
+        // 若面板配置了 GitHub 加速模板，主包 / .sig / .sha256 统一走代理，
+        // 校验仍按原始包内容执行，加速不改变信任边界。
         let base = if is_github_channel(&channel) {
-            format!("{channel}/download/v{version}/{pkg}")
+            let direct = format!("{channel}/download/v{version}/{pkg}");
+            mirror::render_github_url(&github_proxy, &direct)
+                .map_err(|e| ZapError::New(-1, format!("GitHub 加速模板无效: {e}")))?
         } else {
             format!("{channel}/{pkg}")
         };

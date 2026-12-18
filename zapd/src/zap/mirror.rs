@@ -92,6 +92,39 @@ pub fn validate_github_proxy(raw: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
+/// URL 安全编码（避免为渲染模板引入额外依赖）。
+fn percent_encode(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// 按加速模板渲染 GitHub URL，供系统更新与 fnm 安装共用同一套语义。
+/// `{URL}` 原始地址，`{ENC}` 编码地址，`{PATH}` 去掉 github.com 的路径；
+/// 空模板直连，裸域名自动补 `{PATH}`。
+pub fn render_github_url(template: &str, raw_url: &str) -> Result<String, String> {
+    let normalized = validate_github_proxy(template)?;
+    if normalized.is_empty() {
+        return Ok(raw_url.to_string());
+    }
+    let encoded = percent_encode(raw_url);
+    let path = raw_url
+        .strip_prefix("https://github.com/")
+        .or_else(|| raw_url.strip_prefix("http://github.com/"))
+        .unwrap_or_else(|| raw_url.trim_start_matches('/'));
+    Ok(normalized
+        .replace("{ENCODED_URL}", &encoded)
+        .replace("{ENC}", &encoded)
+        .replace("{PATH}", path)
+        .replace("{URL}", raw_url))
+}
+
 /// 旧 `{data}/mirror.yaml` 迁到 conf：读到合法值就写入并删文件，之后不再看它。
 fn migrate_legacy() -> Option<String> {
     let path = server_env::path().with_file_name(LEGACY_FILE);
@@ -263,6 +296,26 @@ mod tests {
         assert!(validate_github_proxy("gh-proxy.org/{URL}").is_err());
         assert!(validate_github_proxy("https://a/{URL}/{ENC}").is_err());
         assert!(validate_github_proxy("https://a/{URL}'").is_err());
+    }
+
+    #[test]
+    fn github_proxy_renders_release_url_for_updater() {
+        let raw =
+            "https://github.com/zapsh/zap/releases/download/v1.8.6/zap-v1.8.6-linux-amd64.tar.gz";
+        assert_eq!(render_github_url("", raw).unwrap(), raw);
+        assert_eq!(
+            render_github_url("https://gh.zap.dev", raw).unwrap(),
+            "https://gh.zap.dev/zapsh/zap/releases/download/v1.8.6/zap-v1.8.6-linux-amd64.tar.gz"
+        );
+        assert_eq!(
+            render_github_url("https://gh-proxy.org/{URL}", raw).unwrap(),
+            format!("https://gh-proxy.org/{raw}")
+        );
+        assert!(
+            render_github_url("https://proxy/?url={ENC}", raw)
+                .unwrap()
+                .starts_with("https://proxy/?url=https%3A%2F%2Fgithub.com")
+        );
     }
 
     #[test]
