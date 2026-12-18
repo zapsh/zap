@@ -632,25 +632,62 @@ fn http_agent() -> ureq::Agent {
         .build()
 }
 
+/// 小文件 / 下载请求次数与退避基数；只重试瞬时网络错误。
+const HTTP_RETRY_ATTEMPTS: usize = 4;
+const HTTP_RETRY_BASE_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+
+fn is_transient_http_error(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    m.contains("temporarily unavailable")
+        || m.contains("network error")
+        || m.contains("timed out")
+        || m.contains("timeout")
+        || m.contains("connection reset")
+        || m.contains("connection refused")
+        || m.contains("status code 5")
+        || m.contains("status code 429")
+}
+
+fn retry_http<T>(fetch: impl Fn() -> Result<T, String>) -> Result<T, String> {
+    let mut last = String::new();
+    for attempt in 1..=HTTP_RETRY_ATTEMPTS {
+        match fetch() {
+            Ok(v) => return Ok(v),
+            Err(e) => {
+                last = e;
+                if attempt == HTTP_RETRY_ATTEMPTS || !is_transient_http_error(&last) {
+                    break;
+                }
+                std::thread::sleep(HTTP_RETRY_BASE_DELAY * attempt as u32);
+            }
+        }
+    }
+    Err(last)
+}
+
 fn http_get_text(url: &str) -> Result<String, String> {
-    let resp = http_agent()
-        .get(url)
-        .call()
-        .map_err(|e| format!("Request failed {url}: {e}"))?;
-    resp.into_string()
-        .map_err(|e| format!("Failed to read response {url}: {e}"))
+    retry_http(|| {
+        let resp = http_agent()
+            .get(url)
+            .call()
+            .map_err(|e| format!("Request failed {url}: {e}"))?;
+        resp.into_string()
+            .map_err(|e| format!("Failed to read response {url}: {e}"))
+    })
 }
 
 fn http_get_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let resp = http_agent()
-        .get(url)
-        .call()
-        .map_err(|e| format!("Download failed {url}: {e}"))?;
-    let mut buf = Vec::new();
-    resp.into_reader()
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("Failed to read response body {url}: {e}"))?;
-    Ok(buf)
+    retry_http(|| {
+        let resp = http_agent()
+            .get(url)
+            .call()
+            .map_err(|e| format!("Download failed {url}: {e}"))?;
+        let mut buf = Vec::new();
+        resp.into_reader()
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("Failed to read response body {url}: {e}"))?;
+        Ok(buf)
+    })
 }
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -1224,6 +1261,16 @@ mod tests {
             "aarch64" => assert_eq!(arch.unwrap(), "arm64"),
             _ => assert!(arch.is_err()),
         }
+    }
+
+    #[test]
+    fn transient_http_errors_are_retried_but_404_is_not() {
+        assert!(is_transient_http_error(
+            "Download failed: Network Error: Resource temporarily unavailable (os error 11)"
+        ));
+        assert!(is_transient_http_error("status code 503"));
+        assert!(!is_transient_http_error("status code 404"));
+        assert!(!is_transient_http_error("sha256 mismatch"));
     }
 
     #[test]

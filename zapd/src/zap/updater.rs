@@ -144,13 +144,50 @@ fn http_agent() -> ureq::Agent {
         .build()
 }
 
+/// 小文件（latest.txt / .sig / .sha256）请求次数与退避基数。
+const HTTP_RETRY_ATTEMPTS: usize = 4;
+const HTTP_RETRY_BASE_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// 只对网络类瞬时错误重试；404 等确定性失败不再浪费请求。
+fn is_transient_http_error(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    m.contains("temporarily unavailable")
+        || m.contains("network error")
+        || m.contains("timed out")
+        || m.contains("timeout")
+        || m.contains("connection reset")
+        || m.contains("connection refused")
+        || m.contains("status code 5")
+        || m.contains("status code 429")
+}
+
+/// 带重试的小文件请求；调用方统一拿到最后一次错误信息。
+fn http_get_text_retry(fetch: impl Fn() -> Result<String, String>) -> Result<String, ZapError> {
+    let mut last = String::new();
+    for attempt in 1..=HTTP_RETRY_ATTEMPTS {
+        match fetch() {
+            Ok(text) => return Ok(text),
+            Err(e) => {
+                last = e;
+                if attempt == HTTP_RETRY_ATTEMPTS || !is_transient_http_error(&last) {
+                    break;
+                }
+                std::thread::sleep(HTTP_RETRY_BASE_DELAY * attempt as u32);
+            }
+        }
+    }
+    Err(ZapError::New(-1, last))
+}
+
 fn http_get_text(url: &str) -> Result<String, ZapError> {
-    let resp = http_agent()
-        .get(url)
-        .call()
-        .map_err(|e| ZapError::New(-1, format!("请求失败 {url}: {e}")))?;
-    resp.into_string()
-        .map_err(|e| ZapError::New(-1, format!("读取响应失败 {url}: {e}")))
+    http_get_text_retry(|| {
+        let resp = http_agent()
+            .get(url)
+            .call()
+            .map_err(|e| format!("请求失败 {url}: {e}"))?;
+        resp.into_string()
+            .map_err(|e| format!("读取响应失败 {url}: {e}"))
+    })
 }
 
 /// 追加一行到升级日志（下载进度用，弱网下让用户看到「还在动」）。
@@ -863,6 +900,17 @@ mod tests {
         );
         assert_eq!(github_owner_repo("https://github.com/zapsh"), None);
         assert_eq!(github_owner_repo("github.com/zapsh/zap/releases"), None);
+    }
+
+    #[test]
+    fn transient_http_errors_are_retried_but_404_is_not() {
+        assert!(is_transient_http_error(
+            "请求失败 https://x: Network Error: Resource temporarily unavailable (os error 11)"
+        ));
+        assert!(is_transient_http_error("status code 502"));
+        assert!(is_transient_http_error("operation timed out"));
+        assert!(!is_transient_http_error("status code 404"));
+        assert!(!is_transient_http_error("sha256 mismatch"));
     }
 
     #[test]
