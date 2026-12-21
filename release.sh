@@ -6,7 +6,7 @@
 #   ./release.sh --bump        // 不手写版本号：读 Cargo.toml 自动 +patch（1.7.10 -> 1.7.11）
 #   ./release.sh --bump minor  // 自动 +minor -> 1.8.0；--bump major -> 2.0.0；--bump=patch 同 --bump
 #   ./release.sh --start docs/foo  // 从最新 main 拉开发分支（纯 git，不碰版本号）
-#   ./release.sh --finish ["msg"]  // 开发完：未提交改动以 msg 自动提交，推送并用 gh 开 PR
+#   ./release.sh --finish ["msg"]  // 开发完：未提交改动（含新增文件）以 msg 自动提交，推送并用 gh 开 PR
 #   ./release.sh --land            // PR 合并后：切回 main 同步，清理已合并分支
 #   ./release.sh 1.5.0 --no-branch // bump on current branch (no new branch, no tag)
 #   ./release.sh --tag           // 免写版本号：读 Cargo.toml 当前版本打 tag；该版本已打过 tag 则自动 +patch
@@ -172,6 +172,13 @@ if [ -n "$DEV_ACTION" ]; then
         finish)
             cur=$(git rev-parse --abbrev-ref HEAD)
             [ "$cur" != "$RELEASE_BRANCH" ] || die "--finish 应在开发分支上执行（当前在 $RELEASE_BRANCH）"
+            # 新文件（新模块 / 新配置）默认一并提交。以前只 git add -u 会漏掉新文件，
+            # PR 合并后 main 引用了不存在的模块，直接编译失败。
+            untracked=$(git ls-files --others --exclude-standard)
+            if [ -n "$untracked" ]; then
+                git add -A
+                info "已将新增文件一并提交：$(printf '%s' "$untracked" | head -3 | tr '\n' ' ')"
+            fi
             # 已跟踪文件的未提交改动：自动带上（消息来自参数；缺失且有终端则交互询问）
             if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
                 if [ -z "$FINISH_MSG" ] && [ -t 0 ]; then
@@ -185,9 +192,6 @@ if [ -n "$DEV_ACTION" ]; then
                 ok "已提交：$FINISH_MSG"
             elif [ -n "$FINISH_MSG" ]; then
                 warn "工作区干净，--finish 携带的提交信息用不上，忽略"
-            fi
-            if git status --porcelain | grep -q '^?? '; then
-                warn "未跟踪文件不会进入提交：$(git status --porcelain | awk '$1 == "??" {print $2}' | head -3 | tr '\n' ' ')…"
             fi
             ahead=$(git rev-list --count "origin/$RELEASE_BRANCH..$cur" 2>/dev/null || echo 0)
             [ "$ahead" -gt 0 ] \
