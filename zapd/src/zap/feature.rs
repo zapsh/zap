@@ -200,7 +200,14 @@ fn merge_results(
 /// exec 侧的 installed 已与 socket 解耦（二进制 / 服务单元 / 包记录任一命中），
 /// 因为 daemon 一停 socket 就没了，拿它判断「装没装」必然误判。
 async fn probe_docker() -> ProbeResult {
-    match tokio::time::timeout(DETECT_TIMEOUT, zapexec::call(Request::DockerStatus)).await {
+    match tokio::time::timeout(
+        DETECT_TIMEOUT,
+        zapexec::call(Request::DockerStatus {
+            owner_user: String::new(),
+        }),
+    )
+    .await
+    {
         Ok(Ok(resp)) => resp
             .data
             .as_ref()

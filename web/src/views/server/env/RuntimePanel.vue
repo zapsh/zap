@@ -32,6 +32,8 @@ const form = reactive<EnvConf>({
   fpm_pool_defaults: '',
   user_home_root: '/home',
   container_runtime: 'auto',
+  podman_socket: '',
+  podman_rootless: false,
 })
 
 /** fpm pool 默认规格 —— 数值字段 */
@@ -112,6 +114,9 @@ function openDefaultsDialog() {
   form.database = c?.database ?? ''
   form.user_home_root = c?.user_home_root || '/home'
   form.container_runtime = c?.container_runtime || 'auto'
+  form.podman_socket = (c?.podman_socket as string) || ''
+  form.podman_rootless =
+    c?.podman_rootless === true || form.podman_socket.includes('/run/user/')
   // 回填 fpm 默认规格（先重置再覆盖）
   resetFpmForm()
   defAdminValue.value = []
@@ -169,6 +174,8 @@ async function saveDefaults() {
       fpm_pool_defaults: fpmSpecJson(),
       user_home_root: form.user_home_root.trim(),
       container_runtime: form.container_runtime,
+      podman_socket: form.podman_socket.trim(),
+      podman_rootless: form.podman_rootless,
     })
     ElMessage.success(res.message || t('serverEnv.defaultsSaved'))
     dialogVisible.value = false
@@ -1126,6 +1133,20 @@ onMounted(() => {
           </el-select>
           <div class="form-tip">{{ t('serverEnv.containerRuntimeTip') }}</div>
         </el-form-item>
+        <template v-if="form.container_runtime === 'podman'">
+          <el-form-item :label="t('serverEnv.podmanSocket')">
+            <el-input
+              v-model="form.podman_socket"
+              placeholder="/run/podman/podman.sock"
+              style="max-width: 480px"
+            />
+            <div class="form-tip">{{ t('serverEnv.podmanSocketTip') }}</div>
+          </el-form-item>
+          <el-form-item :label="t('serverEnv.podmanRootless')">
+            <el-switch v-model="form.podman_rootless" />
+            <div class="form-tip">{{ t('serverEnv.podmanRootlessTip') }}</div>
+          </el-form-item>
+        </template>
 
         <el-divider content-position="left">{{ t('serverEnv.fpmDefaultsTitle') }}</el-divider>
         <el-form-item :label="t('serverEnv.fpmField.pm')">

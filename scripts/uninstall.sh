@@ -68,6 +68,29 @@ else
     L_PURGE_HINT="To fully remove (including database), run: sudo bash %s --purge"
 fi
 
+# 可选：卸载安装脚本装过的 Podman / podman-compose。
+# 默认不动系统容器运行时，避免误删用户自行安装的 Docker/Podman。
+purge_container_runtime() {
+    [ "${PURGE_RUNTIME:-0}" = "1" ] || return 0
+    info "Removing podman-compose / podman ..."
+    if command -v pip3 >/dev/null 2>&1; then
+        pip3 uninstall -y podman-compose >/dev/null 2>&1 || true
+    fi
+    local pm=""
+    for c in apt-get dnf yum apk pacman zypper; do
+        command -v "$c" >/dev/null 2>&1 && { pm="$c"; break; }
+    done
+    case "$pm" in
+        apt-get) apt-get purge -y podman podman-compose >/dev/null 2>&1 || true ;;
+        dnf|yum) "$pm" remove -y podman podman-compose >/dev/null 2>&1 || true ;;
+        apk)     apk del podman py3-pip >/dev/null 2>&1 || true ;;
+        pacman)  pacman -Rns --noconfirm podman >/dev/null 2>&1 || true ;;
+        zypper)  zypper --non-interactive remove podman >/dev/null 2>&1 || true ;;
+    esac
+    systemctl disable --now podman.socket >/dev/null 2>&1 || true
+    ok "Podman runtime removed"
+}
+
 # ── 权限检查 ────────────────────────────────────────────────
 [ "$(id -u)" -eq 0 ] || die "$L_MUST_ROOT"
 
@@ -81,9 +104,14 @@ esac
 
 # ── 参数解析 ────────────────────────────────────────────────
 PURGE=0
-if [ "${1:-}" = "--purge" ]; then
-    PURGE=1
-fi
+PURGE_RUNTIME=0
+for arg in "$@"; do
+    case "$arg" in
+        --purge) PURGE=1 ;;
+        --purge-runtime) PURGE_RUNTIME=1 ;;
+        *) die "unknown argument: $arg" ;;
+    esac
+done
 
 echo -e "${RED}========================================${NC}"
 echo -e "${RED}${L_UNINSTALL_TITLE}${NC}"
@@ -144,6 +172,8 @@ else
         rm -rf /usr/local/zap
     fi
 fi
+
+purge_container_runtime
 
 # ── 完成 ────────────────────────────────────────────────────
 ok "$L_DONE"

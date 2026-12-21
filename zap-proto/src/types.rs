@@ -2140,19 +2140,34 @@ pub enum Request {
     // ── Docker 容器管理（面板「容器」）──────────────────────
     /// 环境探测：docker 是否安装、守护进程是否可用、compose 插件是否存在。
     #[serde(rename = "docker.status")]
-    DockerStatus,
+    DockerStatus {
+        /// 发起操作的面板用户；Podman rootless 时用于路由到该用户的 socket
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 容器列表。`all = true` 时含已停止容器（`docker container ls -a`）。
     #[serde(rename = "docker.containers")]
-    DockerContainers { all: bool },
+    DockerContainers {
+        all: bool,
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 容器批量动作：start / stop / restart / pause / unpause / kill / remove。
     #[serde(rename = "docker.container_action")]
-    DockerContainerAction { ids: Vec<String>, action: String },
+    DockerContainerAction {
+        ids: Vec<String>,
+        action: String,
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 容器快启：等价 `docker run -d`（创建 + 启动一步到位），返回新容器 ID。
     ///
     /// 供镜像列表的「启动」按钮使用 —— 只透传白名单字段，参数走 Engine API 而不拼命令。
     /// `name` 为空时由 daemon 自动起名；`ports` 支持 `[IP:]宿主机端口:容器端口[/udp]`。
     #[serde(rename = "docker.container_run")]
     DockerContainerRun {
+        #[serde(default)]
+        owner_user: String,
         image: String,
         #[serde(default)]
         name: String,
@@ -2164,10 +2179,16 @@ pub enum Request {
     },
     /// 容器详情：透传 `docker container inspect` 的原始 JSON 对象。
     #[serde(rename = "docker.container_inspect")]
-    DockerContainerInspect { id: String },
+    DockerContainerInspect {
+        id: String,
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 容器日志尾部（一次性拉取；前端按需轮询实现跟随）。
     #[serde(rename = "docker.container_logs")]
     DockerContainerLogs {
+        #[serde(default)]
+        owner_user: String,
         id: String,
         tail: Option<u32>,
         since: Option<String>,
@@ -2175,16 +2196,31 @@ pub enum Request {
     },
     /// 实时资源快照（`docker stats --no-stream`）：CPU / 内存 / 网络 / 磁盘 IO。
     #[serde(rename = "docker.stats")]
-    DockerStats,
+    DockerStats {
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 镜像列表（含悬空镜像）。
     #[serde(rename = "docker.images")]
-    DockerImages,
+    DockerImages {
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 镜像动作：pull（id 为仓库引用）/ remove（id 为镜像 ID 或引用）/ prune。
     #[serde(rename = "docker.image_action")]
-    DockerImageAction { id: String, action: String },
+    DockerImageAction {
+        id: String,
+        action: String,
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 镜像详情：`inspect` 原始 JSON + 构建历史（每层对应的构建指令）。
     #[serde(rename = "docker.image_inspect")]
-    DockerImageInspect { id: String },
+    DockerImageInspect {
+        id: String,
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 用 Containerfile / Dockerfile 构建镜像。
     ///
     /// 构建是长任务，因此和其它运行记录一样「先登记、后后台执行」：stdout / stderr
@@ -2192,6 +2228,8 @@ pub enum Request {
     /// 前端用 `/appstore/ws/{run_id}` 看实时日志。
     #[serde(rename = "docker.image_build")]
     DockerImageBuild {
+        #[serde(default)]
+        owner_user: String,
         run_id: String,
         log_path: String,
         /// 构建上下文目录（绝对路径）
@@ -2209,6 +2247,16 @@ pub enum Request {
         no_cache: bool,
         #[serde(default)]
         pull: bool,
+    },
+    /// 为普通用户准备独立的 Podman rootless 命名空间与 system service。
+    #[serde(rename = "container.user_ns_ensure")]
+    ContainerUserNamespaceEnsure { user: String },
+    /// Docker → Podman 迁移：kind = images / volumes，names 为镜像引用或卷名。
+    #[serde(rename = "container.migrate")]
+    ContainerMigrate {
+        kind: String,
+        names: Vec<String>,
+        run_id: String,
     },
     /// 数据卷列表。
     #[serde(rename = "docker.volumes")]
@@ -2296,6 +2344,8 @@ pub enum Request {
     /// `cmd` 为空时退回 `sh`。
     #[serde(rename = "docker.container_exec")]
     DockerContainerExec {
+        #[serde(default)]
+        owner_user: String,
         id: String,
         cmd: Vec<String>,
         /// 容器内执行用户（`user[:group]`），为空用镜像默认用户
@@ -2320,7 +2370,10 @@ pub enum Request {
     ///
     /// 同样是长会话：连接期间持续推送事件，断开即结束，因此也走 `Message::StreamOpen`。
     #[serde(rename = "docker.events")]
-    DockerEvents,
+    DockerEvents {
+        #[serde(default)]
+        owner_user: String,
+    },
     /// 列出可用插件（统一在系统级 $ZAP_PATH/plugins），按 placement 槽位与 scope 过滤
     #[serde(rename = "plugin.list")]
     PluginList {

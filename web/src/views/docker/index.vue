@@ -19,6 +19,9 @@
         <el-button v-if="isAdmin" size="small" :icon="Setting" @click="settingsVisible = true">
           {{ t('docker.settings') }}
         </el-button>
+        <el-button v-if="isAdmin" size="small" @click="migrateVisible = true">
+          {{ t('docker.migrate') }}
+        </el-button>
         <el-button size="small" :icon="Refresh" @click="reload">{{ t('docker.refresh') }}</el-button>
       </div>
     </header>
@@ -67,15 +70,41 @@
     >
       <DockerSettings />
     </el-drawer>
+
+    <el-dialog v-model="migrateVisible" :title="t('docker.migrate')" width="520px">
+      <el-form label-width="100px">
+        <el-form-item :label="t('docker.migrateKind')">
+          <el-radio-group v-model="migrateKind">
+            <el-radio value="images">{{ t('docker.migrateImages') }}</el-radio>
+            <el-radio value="volumes">{{ t('docker.migrateVolumes') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="t('docker.migrateNames')">
+          <el-input
+            v-model="migrateNames"
+            type="textarea"
+            :rows="6"
+            :placeholder="t('docker.migrateNamesTip')"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="migrateVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="migrating" @click="submitMigration">
+          {{ t('docker.migrateStart') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import { Box, Refresh, Setting } from '@/icons'
 import { useUserStore } from '@/stores/user'
-import { dockerStatus, type DockerEnvStatus } from '@/api/docker'
+import { dockerStatus, migrateContainer, type DockerEnvStatus } from '@/api/docker'
 import DockerSettings from './components/DockerSettings.vue'
 import Containers from './panels/Containers.vue'
 import Images from './panels/Images.vue'
@@ -94,8 +123,32 @@ const autoRefresh = ref(false)
 const counts = reactive<Record<string, number>>({})
 
 const settingsVisible = ref(false)
+const migrateVisible = ref(false)
+const migrateKind = ref<'images' | 'volumes'>('images')
+const migrateNames = ref('')
+const migrating = ref(false)
 /** 改 daemon.json 走 /system/service-conf，管理员才可见入口 */
 const isAdmin = computed(() => userStore.roles.includes('admin'))
+
+async function submitMigration() {
+  const names = migrateNames.value
+    .split(/[\n,]/)
+    .map((v) => v.trim())
+    .filter(Boolean)
+  if (!names.length) {
+    ElMessage.warning(t('docker.migrateEmpty'))
+    return
+  }
+  migrating.value = true
+  try {
+    const res = await migrateContainer(migrateKind.value, names)
+    ElMessage.success(t('docker.migrateDone', { count: res.data?.count ?? names.length }))
+    migrateVisible.value = false
+    migrateNames.value = ''
+  } finally {
+    migrating.value = false
+  }
+}
 
 const env = ref<DockerEnvStatus | null>(null)
 /** Compose 面板用它判断插件是否可用 */
@@ -118,7 +171,9 @@ const envText = computed(() => {
   if (!env.value) return t('docker.env.unknown')
   if (!env.value.installed) return t('docker.env.missing')
   if (!env.value.daemon) return t('docker.env.stopped')
-  return t('docker.env.ready', { version: env.value.version || '' })
+  const runtime = (env.value.runtime || 'docker').toUpperCase()
+  const mode = env.value.rootless ? t('docker.env.rootless') : ''
+  return `${runtime}${mode ? ` · ${mode}` : ''} ${t('docker.env.ready', { version: env.value.version || '' })}`
 })
 
 const envType = computed(() => (env.value?.daemon ? 'success' : 'danger'))

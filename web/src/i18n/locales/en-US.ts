@@ -2093,7 +2093,13 @@ const enUS: Messages = {
     containerRuntime: 'Active Runtime',
     runtimeAuto: 'auto (detect: docker if present, otherwise podman)',
     containerRuntimeTip:
-      'All container operations (containers / images / Compose) run through the engine selected here. The package "Containers" switch only takes effect for regular users on Podman — on Docker containers run as root with no user isolation, so handing them out is equivalent to giving away host root.',
+      'All container operations (containers / images / Compose) run through the engine selected here. The package "Containers" switch only takes effect for regular users on Podman rootless — Docker and rootful Podman run containers as root with no user isolation.',
+    podmanSocket: 'Podman socket',
+    podmanSocketTip:
+      'Blank uses /run/podman/podman.sock (rootful). For rootless use /run/user/<uid>/podman/podman.sock and start podman system service first.',
+    podmanRootless: 'Podman rootless',
+    podmanRootlessTip:
+      'When enabled, only rootless Podman may be exposed to regular users. Sockets under /run/user/ are detected automatically.',
     fpmDefaultsTitle: 'PHP-FPM Default Pool Spec',
     maxChildren: 'Max Children',
     maxChildrenTip:
@@ -4411,20 +4417,30 @@ const enUS: Messages = {
   docker: {
     title: 'Containers',
     settings: 'Settings',
-    settingsTitle: 'Docker Settings',
+    settingsTitle: 'Container runtime settings',
+    migrate: 'Migrate to Podman',
+    migrateKind: 'Type',
+    migrateImages: 'Images',
+    migrateVolumes: 'Volumes',
+    migrateNames: 'Objects',
+    migrateNamesTip: 'One image reference or volume name per line, e.g. nginx:latest / mysql_data',
+    migrateStart: 'Start migration',
+    migrateEmpty: 'Enter at least one image or volume to migrate',
+    migrateDone: 'Migrated {count} object(s)',
     refresh: 'Refresh',
     autoRefresh: 'Auto refresh',
     autoRefreshTip: 'Refresh current view every 5 seconds',
     env: {
       unknown: 'Checking…',
-      missing: 'Docker not found',
-      stopped: 'Docker daemon not running',
-      ready: 'Docker {version}',
+      missing: 'No container runtime found',
+      stopped: 'Container service not ready',
+      ready: '{version}',
+      rootless: 'rootless',
       composeOff: 'Compose plugin unavailable',
       hintMissing:
-        'Container management needs the Docker CLI and daemon on this host. Install Docker and start its service first.',
+        'Container management needs Docker or Podman on this host. Install one and make sure its socket is reachable.',
       hintStopped:
-        'The Docker CLI works but the daemon is not ready. Run systemctl start docker and try again.',
+        'The container CLI works but the service is not ready. Start docker, or run podman system service for Podman.',
     },
     tabs: {
       containers: 'Containers',
