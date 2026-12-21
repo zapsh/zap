@@ -288,6 +288,7 @@ export function getNodeStatus(id: number, range?: string) {
       range: string
       points: NodeStatPoint[]
       top_processes: NodeProcess[]
+      top_processes_error?: string
     }>
   >('/node/status', { params: range && range !== 'live' ? { id, range } : { id } })
 }

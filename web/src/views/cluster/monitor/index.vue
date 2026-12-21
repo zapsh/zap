@@ -36,6 +36,7 @@ const sort = ref<'id' | 'cpu' | 'load' | 'name'>('cpu')
 const drawer = ref(false)
 const active = ref<NodeOverviewItem | null>(null)
 const topProcesses = ref<NodeProcess[]>([])
+const topProcessError = ref('')
 const countdown = ref(15)
 const groupFilter = ref(0)
 const groups = ref<NodeGroupItem[]>([])
@@ -106,10 +107,12 @@ function sparkPath(trend: NodeOverviewItem['trend'], key: 'cpu' | 'mem'): string
 async function openNode(n: NodeOverviewItem) {
   active.value = n
   topProcesses.value = []
+  topProcessError.value = ''
   drawer.value = true
   try {
     const res = await getNodeStatus(n.id)
     topProcesses.value = res.data?.top_processes || []
+    topProcessError.value = res.data?.top_processes_error || ''
   } catch {
     /* 刷新失败时只少一块进程表，不影响主曲线 */
   }
@@ -404,7 +407,13 @@ onUnmounted(() => {
         <el-table-column prop="cpu" label="CPU %" width="100" />
         <el-table-column prop="memory" :label="t('cluster.procMemory')" width="120" />
         <template #empty>
-          <el-empty :description="t('cluster.noProcessData')" />
+          <el-empty
+            :description="
+              topProcessError
+                ? `${t('cluster.processSnapshotFailed')} ${topProcessError}`
+                : t('cluster.noProcessData')
+            "
+          />
         </template>
       </el-table>
       <NodeTrend v-if="active" :node-id="active.id" />

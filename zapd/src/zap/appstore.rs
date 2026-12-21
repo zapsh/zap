@@ -22,15 +22,12 @@ pub const DONE_MARKER: &str = crate::zap::task::DONE_MARKER;
 /// AppStore 任务在 `task_queue.kind` 里的大类标记。
 pub const KIND: &str = crate::zap::task::KIND_APPSTORE;
 
-/// 自定义脚本任务的大类标记：脚本只是复用 AppStore 的日志目录与执行通道，
-/// 本身不是「应用商店」，在任务队列里要能一眼看出是脚本。
+/// 自定义脚本任务的大类标记：复用通用队列的 `kind` 字段，但在 AppStore 里显示成「自定义脚本」。
 pub const KIND_SCRIPT: &str = crate::zap::task::KIND_SCRIPT;
 
 /// 并发互斥组：源码编译型任务（安装 / 升级）**全局同一时刻只允许一个**。
 ///
-/// 编译吃满 CPU 与内存，并行只会互相拖慢、还让日志交叉难以排查；
-/// 但直接拒绝第二个请求体验太差（用户只能反复重试），所以登记为 `pending`
-/// 排队，由 `task` 的调度器在前者结束后自动放行。
+/// 提交多个任务状态为 `pending` ，但只有一个能进入 `running` 状态。
 pub const COMPILE_GROUP: &str = "appstore:compile";
 
 /// 自定义脚本的并发组：**不互斥，但同时最多跑 `SCRIPT_GROUP_LIMIT` 条**。

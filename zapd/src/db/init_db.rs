@@ -639,6 +639,7 @@ async fn init_node_tables() {
         cred_expires_at BIGINT NOT NULL DEFAULT 0,
         cred_issued_by TEXT NOT NULL DEFAULT '',
         top_processes TEXT NOT NULL DEFAULT '[]',
+        top_processes_error TEXT NOT NULL DEFAULT '',
         created_at BIGINT,
         updated_at BIGINT
     )
@@ -655,6 +656,7 @@ async fn init_node_tables() {
         ("cred_expires_at", "BIGINT NOT NULL DEFAULT 0"),
         ("cred_issued_by", "TEXT NOT NULL DEFAULT ''"),
         ("top_processes", "TEXT NOT NULL DEFAULT '[]'"),
+        ("top_processes_error", "TEXT NOT NULL DEFAULT ''"),
     ] {
         ensure_column("nodes", column, decl).await;
     }
@@ -760,13 +762,13 @@ async fn init_roles_table() {
         updated_at INTEGER
     );
     INSERT INTO roles (name, role_key, description, status, created_at, updated_at)
-    VALUES ('Administrator', 'admin', '系统最高权限角色', 1, strftime('%s','now'), strftime('%s','now'));
+    VALUES ('Administrator', 'admin', 'System Administrator', 1, strftime('%s','now'), strftime('%s','now'));
     INSERT INTO roles (name, role_key, description, status, created_at, updated_at)
-    VALUES ('User', 'user', '普通用户角色', 1, strftime('%s','now'), strftime('%s','now'));
+    VALUES ('User', 'user', 'Regular User', 1, strftime('%s','now'), strftime('%s','now'));
     INSERT INTO roles (name, role_key, description, status, created_at, updated_at)
-    VALUES ('Reseller', 'reseller', '经销商角色', 1, strftime('%s','now'), strftime('%s','now'));
+    VALUES ('Reseller', 'reseller', 'Reseller', 1, strftime('%s','now'), strftime('%s','now'));
     INSERT INTO roles (name, role_key, description, status, created_at, updated_at)
-    VALUES ('Demo', 'demo', '演示角色', 1, strftime('%s','now'), strftime('%s','now'));
+    VALUES ('Demo', 'demo', 'Demo', 1, strftime('%s','now'), strftime('%s','now'));
     "#;
     let _ = get_db_pool().await.execute(sql).await;
 }

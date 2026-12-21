@@ -867,16 +867,19 @@ pub async fn collect_round() {
             let net = fetch_network_rates(&t.base_url, &token, insecure)
                 .await
                 .unwrap_or((0.0, 0.0));
-            let procs = fetch_top_processes(&t.base_url, &token, insecure)
-                .await
-                .unwrap_or_default();
-            (t, need_version, r, net, procs)
+            // 进程快照失败要留下原因：否则界面只看到空表，误以为节点没进程。
+            let (procs, proc_error) = match fetch_top_processes(&t.base_url, &token, insecure).await
+            {
+                Ok(v) => (v, String::new()),
+                Err(e) => (Vec::new(), e),
+            };
+            (t, need_version, r, net, procs, proc_error)
         }));
     }
 
     let pool = get_db_pool().await;
     for h in handles {
-        let Ok((node, need_version, result, net, procs)) = h.await else {
+        let Ok((node, need_version, result, net, procs, proc_error)) = h.await else {
             continue;
         };
         match result {
@@ -906,7 +909,7 @@ pub async fn collect_round() {
                     "UPDATE nodes SET online=1, last_seen=$1, last_error='', \
                      os_name=$2, host_name=$3, public_ip=$4, uptime=$5, cpu_num=$6, \
                      memory_total_b=$7, disk_total_b=$8, disk_json=$9, \
-                     top_processes=$10, updated_at=$1 WHERE id=$11",
+                     top_processes=$10, top_processes_error=$11, updated_at=$1 WHERE id=$12",
                 )
                 .bind(now)
                 .bind(&s.os_name)
@@ -918,6 +921,7 @@ pub async fn collect_round() {
                 .bind(s.disk_total_b)
                 .bind(&s.disk_json)
                 .bind(&procs_json)
+                .bind(&proc_error)
                 .bind(node.id);
                 if need_version && !s.version.is_empty() {
                     let _ = sqlx::query("UPDATE nodes SET version=$1 WHERE id=$2")

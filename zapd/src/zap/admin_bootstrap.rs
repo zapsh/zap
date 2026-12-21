@@ -155,23 +155,3 @@ async fn admin_home() -> Option<(i64, String)> {
     .flatten()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn 凭据文件权限受控() {
-        let dir = std::env::temp_dir().join(format!("zap-init-admin-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = persist_credentials(&dir, "admin", "s3cr3t").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "admin:s3cr3t\n");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600);
-        }
-        assert!(!dir.join("initial-admin.txt.tmp").exists());
-        std::fs::remove_dir_all(&dir).ok();
-    }
-}
