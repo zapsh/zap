@@ -20,6 +20,8 @@
 - 新增 `data/services/podman.yaml`，Podman 配置改为在「服务配置 → Podman」中管理 `/etc/containers/*.conf`。
 - 新增 Docker → Podman 迁移工具：支持镜像（`docker save` → `podman load`）与数据卷（busybox tar 中转），页面提供入口。
 - 新增普通用户独立 Podman rootless 命名空间准备接口 `POST /docker/user-ns/ensure`；普通用户所有容器请求携带 `owner_user`，zapexec 按 uid 自动切到各自 socket，CLI 同步设置 `CONTAINER_HOST` / `XDG_RUNTIME_DIR`，管理员仍用全局 socket。
+- 文件管理器工具栏新增「下载管理器」：支持把远程 URL 作为后台任务下载到用户目录，退出登录后继续运行，可在任务面板看进度 / 日志、取消、查看结果文件。
+- 「计算大小」按钮改为仅显示图标，文字提示保留在 title 中。
 
 ### 修复
 

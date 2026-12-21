@@ -164,7 +164,7 @@
             <el-button size="small" @click="refreshList" :loading="loading">
               <el-icon><Refresh /></el-icon>
             </el-button>
-            <!-- 计算当前目录（递归）大小 -->
+            <!-- 计算当前目录（递归）大小：只留图标，文字放 title 里 -->
             <el-button
               size="small"
               :title="t('filesLocal.computeSize')"
@@ -172,9 +172,16 @@
               @click="computeCurrentDirSize"
             >
               <el-icon><DataLine /></el-icon>
-              {{ t('filesLocal.computeSize') }}
             </el-button>
           </el-button-group>
+          <!-- 离线下载管理器：服务端后台下载，退出登录也会继续 -->
+          <el-button
+            size="small"
+            :title="t('filesLocal.downloadManager')"
+            @click="openDownloadManager"
+          >
+            <el-icon><Download /></el-icon>
+          </el-button>
           <!-- 打开常驻编辑器浮窗：已打开时复用同一实例（可能正缩成图标）；图标按钮 -->
           <el-button
             size="small"
@@ -1042,6 +1049,63 @@
         </div>
       </div>
     </Teleport>
+
+    <!-- 离线下载管理器：任务列表复用通用任务队列，进度 / 取消 / 日志都走 /task/* -->
+    <el-drawer
+      v-model="downloadDrawerVisible"
+      :title="t('filesLocal.downloadManager')"
+      size="620px"
+    >
+      <div class="fm-download-head">
+        <el-button type="primary" size="small" :icon="Plus" @click="openDownloadDialog">
+          {{ t('filesLocal.newDownload') }}
+        </el-button>
+        <span class="fm-download-tip">{{ t('filesLocal.downloadManagerTip') }}</span>
+      </div>
+      <TaskQueuePanel
+        kind="download"
+        :refresh-token="downloadRefreshToken"
+        :show-file-result="true"
+        :compact="true"
+        @result="onDownloadResult"
+      />
+    </el-drawer>
+
+    <el-dialog v-model="downloadDialogVisible" :title="t('filesLocal.newDownload')" width="520px">
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item :label="t('filesLocal.downloadUrl')">
+          <el-input
+            v-model="downloadUrl"
+            :placeholder="t('filesLocal.downloadUrlPlaceholder')"
+            @keyup.enter.prevent="submitRemoteDownload"
+          />
+        </el-form-item>
+        <el-form-item :label="t('filesLocal.downloadName')">
+          <el-input
+            v-model="downloadName"
+            :placeholder="t('filesLocal.downloadNamePlaceholder')"
+            @keyup.enter.prevent="submitRemoteDownload"
+          />
+        </el-form-item>
+        <el-form-item :label="t('filesLocal.downloadDest')">
+          <el-input
+            v-model="downloadDestDir"
+            :placeholder="t('filesLocal.downloadDestPlaceholder')"
+            @keyup.enter.prevent="submitRemoteDownload"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="downloadDialogVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button
+          type="primary"
+          :loading="downloadStarting"
+          @click="submitRemoteDownload"
+        >
+          {{ t('filesLocal.downloadStartRemote') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -1089,6 +1153,7 @@ import {
   User,
   InfoFilled,
   DataLine,
+  Plus,
   Box,
   Search,
   ArrowBack,
@@ -1108,6 +1173,8 @@ import {
   mkdir,
   renameFile,
   downloadFile as downloadFileApi,
+  startRemoteDownload,
+  getRemoteDownloadResult,
   uploadFiles,
   chmodFile,
   chownFile,
@@ -1119,6 +1186,8 @@ import {
 } from '@/api/file'
 import CodeEditor from '@/components/CodeEditor.vue'
 import DirPicker from '@/components/DirPicker.vue'
+import TaskQueuePanel from '@/components/TaskQueuePanel.vue'
+import type { TaskItem } from '@/api/task'
 import ExtractDialog from './ExtractDialog.vue'
 import PluginSlot from '@/components/PluginSlot.vue'
 import type { PluginInfo } from '@/api/plugin'
@@ -1199,6 +1268,17 @@ const extractVisible = ref(false)
 const extractTarget = ref('')
 const canRemove = computed(() => hasSelection.value)
 const canDownload = computed(() => hasSelection.value)
+
+// ── 离线下载管理器 ─────────────────────────────────────────
+
+const downloadDrawerVisible = ref(false)
+const downloadDialogVisible = ref(false)
+const downloadUrl = ref('')
+const downloadName = ref('')
+const downloadDestDir = ref('')
+const downloadStarting = ref(false)
+/** 新建下载后让任务面板立刻刷新 */
+const downloadRefreshToken = ref(0)
 
 // ── file.context 槽位：右键菜单里的插件入口 ──────────────────
 const pluginSlotRef = ref<InstanceType<typeof PluginSlot> | null>(null)
@@ -2623,6 +2703,54 @@ async function downloadSelected() {
   }
 }
 
+function openDownloadManager() {
+  downloadDrawerVisible.value = true
+}
+
+function openDownloadDialog() {
+  downloadUrl.value = ''
+  downloadName.value = ''
+  downloadDestDir.value = ''
+  downloadDialogVisible.value = true
+}
+
+/** 提交后台下载：登记完成即可关页面，执行与登录会话无关 */
+async function submitRemoteDownload() {
+  const url = downloadUrl.value.trim()
+  if (!url) {
+    ElMessage.warning(t('filesLocal.downloadUrlRequired'))
+    return
+  }
+  downloadStarting.value = true
+  try {
+    await startRemoteDownload({
+      url,
+      ...(downloadName.value.trim() ? { name: downloadName.value.trim() } : {}),
+      ...(downloadDestDir.value.trim() ? { dest_dir: downloadDestDir.value.trim() } : {}),
+    })
+    ElMessage.success(t('filesLocal.downloadCreated'))
+    downloadDialogVisible.value = false
+    downloadRefreshToken.value++
+  } catch (e: any) {
+    ElMessage.error(e?.message || t('filesLocal.downloadFailed'))
+  } finally {
+    downloadStarting.value = false
+  }
+}
+
+/** 任务成功后跳到文件所在目录，方便直接打开 */
+async function onDownloadResult(row: TaskItem) {
+  try {
+    const res = await getRemoteDownloadResult(row.task_id)
+    const path = res.data?.path || ''
+    if (!path) return
+    ElMessage.success(t('filesLocal.downloadSaved', { path }))
+    navigateTo(dirnameOf(path))
+  } catch (e: any) {
+    ElMessage.error(e?.message || t('filesLocal.downloadNotReady'))
+  }
+}
+
 /** 打开目录选择窗口：复制 / 移动 / 打包共用同一个窗口，只是标题与确认文案不同 */
 function openPicker(mode: PickMode, fromMenu = false) {
   if (!hasSelection.value) return
@@ -3326,6 +3454,20 @@ watch(
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 离线下载管理器抽屉头部 */
+.fm-download-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.fm-download-tip {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 /* 移动端目录树开关（v-if viewportNarrow 才渲染，位于右侧按钮组首位） */

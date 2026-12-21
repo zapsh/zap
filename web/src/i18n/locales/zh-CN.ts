@@ -1506,6 +1506,22 @@ export default {
     downloadOk: '下载成功',
     downloadFailed: '下载失败',
     errDownloadDir: '不能下载目录',
+    downloadManager: '下载管理器',
+    downloadManagerTip:
+      '远程链接由服务器后台下载，退出登录后仍会继续执行；可在任务面板查看进度、日志或取消。',
+    newDownload: '新建下载',
+    downloadUrl: '下载链接',
+    downloadUrlPlaceholder: 'https://example.com/file.zip',
+    downloadUrlRequired: '请输入下载链接',
+    downloadName: '文件名（可选）',
+    downloadNamePlaceholder: '留空则使用链接中的文件名',
+    downloadDest: '保存到目录（可选）',
+    downloadDestPlaceholder: '留空保存到家目录下的 Downloads',
+    downloadStartRemote: '开始后台下载',
+    downloadCreated: '下载任务已创建，可关闭页面',
+    downloadResult: '查看文件',
+    downloadSaved: '文件已保存到 {path}',
+    downloadNotReady: '下载尚未完成或文件已被移动',
 
     uploadingScan: '正在读取待上传的文件…',
     uploadingCount: '正在上传 {n} 个文件',
@@ -4277,6 +4293,7 @@ export default {
       exitCode: '退出代码',
       started: '开始时间',
       duration: '耗时',
+      progress: '进度',
       ops: '操作',
     },
     status: {
@@ -4296,6 +4313,8 @@ export default {
       site: '站点',
       /** 自定义脚本（scripts/ 下的脚本，手动运行或被计划任务触发） */
       script: '自定义脚本',
+      /** 服务端离线下载（用户退出后仍在后台执行） */
+      download: '离线下载',
     },
     ops: {
       log: '日志',

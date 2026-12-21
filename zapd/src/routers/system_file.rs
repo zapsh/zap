@@ -16,6 +16,7 @@ use crate::db;
 use crate::zap::{
     ZapError, ZapJsonResult, audit,
     jwt::{Claims, is_admin, is_reseller},
+    task,
 };
 use zap_proto::Request;
 
@@ -103,6 +104,21 @@ pub struct ExtractPayload {
     /// 是否覆盖已存在文件
     #[serde(default)]
     overwrite: bool,
+}
+
+/// 新建离线下载任务：URL 由服务端后台抓取，退出登录后继续执行。
+#[derive(Deserialize)]
+pub struct DownloadStartPayload {
+    url: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    dest_dir: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct DownloadResultQuery {
+    task_id: String,
 }
 
 // path helpers
@@ -1093,6 +1109,58 @@ pub async fn file_download(
         )
         .body(Body::from(bytes))
         .unwrap())
+}
+
+/// POST /system/files/download/start：登记一个服务端后台下载任务。
+///
+/// 任务落在 `task_queue`（kind=download），浏览器断开 / 用户退出都不影响执行；
+/// 前端从 `/task/list?kind=download` 读进度，从这里拿最终结果路径。
+pub async fn download_start(
+    claims: Claims,
+    Extension(client_addr): Extension<SocketAddr>,
+    Json(payload): Json<DownloadStartPayload>,
+) -> ZapJsonResult {
+    let t = crate::zap::download::start(
+        &claims,
+        crate::zap::download::StartPayload {
+            url: payload.url,
+            name: payload.name,
+            dest_dir: payload.dest_dir,
+        },
+    )
+    .await?;
+    audit::log(
+        Some(&claims),
+        Some(client_addr.ip().to_string().as_str()),
+        "file_download_start",
+        &t.task_id,
+        &format!("url={} path={}", t.title, t.pkg),
+    )
+    .await;
+    Ok(Json(
+        json!({ "code": 0, "message": "OK", "data": t.to_json() }),
+    ))
+}
+
+/// GET /system/files/download/result?task_id=...：取已完成下载的目标路径。
+pub async fn download_result(
+    claims: Claims,
+    Query(query): Query<DownloadResultQuery>,
+) -> ZapJsonResult {
+    let t = task::ensure_access(&claims, &query.task_id).await?;
+    if t.kind != task::KIND_DOWNLOAD {
+        return Err(ZapError::New(-1, "该任务不是下载任务".to_string()));
+    }
+    if t.status != task::STATUS_SUCCESS {
+        return Err(ZapError::New(-1, "下载尚未完成或已失败".to_string()));
+    }
+    let name = Path::new(&t.pkg)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "download".to_string());
+    Ok(Json(
+        json!({ "code": 0, "message": "OK", "data": { "path": t.pkg, "name": name } }),
+    ))
 }
 
 /// POST /system/files/upload

@@ -37,7 +37,7 @@ use zap_proto::Request;
 pub struct ListQuery {
     pub page: Option<i64>,
     pub page_size: Option<i64>,
-    /// 任务大类（appstore / docker / backup / system / cron / crontab / site）
+    /// 任务大类（appstore / docker / backup / system / cron / crontab / site / script / download）
     pub kind: Option<String>,
     pub action: Option<String>,
     pub status: Option<String>,
@@ -165,6 +165,10 @@ pub async fn cancel(
     if t.status == task::STATUS_PENDING {
         let _ = task::finish(&t.task_id, task::STATUS_CANCELED, -1).await;
     } else {
+        // 离线下载由面板进程内的流任务执行，取消信号直接送到下载流
+        if t.kind == task::KIND_DOWNLOAD {
+            crate::zap::download::cancel(&t.task_id).await;
+        }
         if t.kind == task::KIND_APPSTORE
             || t.kind == task::KIND_PHP
             || t.kind == task::KIND_APPDEPLOY

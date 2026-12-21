@@ -25,6 +25,7 @@ export type TaskKind =
   | 'crontab'
   | 'site'
   | 'script'
+  | 'download'
 
 export interface TaskItem {
   task_id: string

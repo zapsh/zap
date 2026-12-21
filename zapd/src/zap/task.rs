@@ -37,6 +37,8 @@ pub const KIND_PHP: &str = "php";
 pub const KIND_APPDEPLOY: &str = "appdeploy";
 /// 自定义脚本（`scripts/*.sh`）：原先混在 appstore 里，队列只显示「应用商店」分不清谁跑的。
 pub const KIND_SCRIPT: &str = "script";
+/// 离线下载任务（服务端后台下载远程 URL 到用户目录）。
+pub const KIND_DOWNLOAD: &str = "download";
 
 /// 排队中：并发组槽位已满，等前一个任务结束。
 pub const STATUS_PENDING: &str = "pending";

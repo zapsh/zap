@@ -20,6 +20,7 @@ pub mod cloud;
 pub mod cluster_flag;
 pub mod crypto;
 pub mod docker_build;
+pub mod download;
 pub mod fastcgi;
 pub mod feature;
 pub mod global;

@@ -49,26 +49,68 @@
           </el-tag>
         </template>
       </el-table-column>
+      <el-table-column v-if="showFileResult" :label="t('task.columns.progress')" width="140">
+        <template #default="{ row }">
+          <el-progress
+            v-if="row.status === 'running' && row.progress >= 0"
+            :percentage="Math.min(100, row.progress)"
+            :stroke-width="6"
+          />
+          <span v-else>{{ row.status === 'success' ? '100%' : '—' }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
-        v-if="isAdmin"
+        v-if="isAdmin && !compact"
         :label="t('task.columns.user')"
         width="120"
         prop="username"
       />
-      <el-table-column :label="t('task.columns.exitCode')" width="100">
+      <el-table-column v-if="!compact" :label="t('task.columns.exitCode')" width="100">
         <template #default="{ row }">
           <span :class="{ 'tasks-exit--fail': row.exit_code > 0 }">
             {{ row.exit_code >= 0 ? row.exit_code : '—' }}
           </span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('task.columns.started')" width="170">
+      <el-table-column v-if="!compact" :label="t('task.columns.started')" width="170">
         <template #default="{ row }">{{ fmtTime(row.started_at) }}</template>
       </el-table-column>
-      <el-table-column :label="t('task.columns.ops')" width="230" fixed="right">
+      <!-- 下载管理器抽屉里空间有限：隐藏次要列，操作改成纯图标按钮 -->
+      <el-table-column
+        :label="t('task.columns.ops')"
+        :width="compact ? 104 : 230"
+        fixed="right"
+      >
         <template #default="{ row }">
-          <el-button link type="primary" size="small" @click="openLog(row)">
+          <el-button
+            v-if="!compact"
+            link
+            type="primary"
+            size="small"
+            @click="openLog(row)"
+          >
             {{ t('task.ops.log') }}
+          </el-button>
+          <el-button
+            v-else
+            link
+            type="primary"
+            size="small"
+            :icon="Document"
+            :title="t('task.ops.log')"
+            @click="openLog(row)"
+          />
+          <!-- 离线下载：成功后查看落地文件 -->
+          <el-button
+            v-if="showFileResult && row.status === 'success'"
+            link
+            type="primary"
+            size="small"
+            :icon="compact ? Open : undefined"
+            :title="compact ? t('filesLocal.downloadResult') : undefined"
+            @click="emit('result', row)"
+          >
+            {{ compact ? '' : t('filesLocal.downloadResult') }}
           </el-button>
           <!-- 应用商店任务失败后：改快照脚本再重跑（管理员） -->
           <template v-if="isAppstore && canOperate(row)">
@@ -86,6 +128,7 @@
             </el-button>
           </template>
           <el-button
+            v-if="!compact"
             link
             type="danger"
             size="small"
@@ -94,6 +137,16 @@
           >
             {{ t('task.ops.cancel') }}
           </el-button>
+          <el-button
+            v-else
+            link
+            type="danger"
+            size="small"
+            :icon="Close"
+            :title="t('task.ops.cancel')"
+            :disabled="!isActive(row.status)"
+            @click="handleCancel(row)"
+          />
         </template>
       </el-table-column>
       <template #empty>
@@ -121,7 +174,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Refresh } from '@/icons'
+import { Close, Document, Open, Refresh } from '@/icons'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import AppStoreLogDrawer from '@/components/AppStoreLogDrawer.vue'
@@ -130,13 +183,21 @@ import { cancelTask, getTasks, type TaskItem, type TaskStatus } from '@/api/task
 
 const props = withDefaults(
   defineProps<{
-    /** 只看某一类任务（appstore / docker ...）；留空 = 全部 */
+    /** 只看某一类任务（appstore / docker / download ...）；留空 = 全部 */
     kind?: string
     refreshToken?: number
+    /** 文件管理的下载管理器：额外显示进度与「查看文件」 */
+    showFileResult?: boolean
+    /** 紧凑模式：隐藏次要列、操作改图标按钮（下载管理器抽屉用） */
+    compact?: boolean
   }>(),
-  { kind: '', refreshToken: 0 },
+  { kind: '', refreshToken: 0, showFileResult: false, compact: false },
 )
-const emit = defineEmits<{ (e: 'count', n: number): void; (e: 'changed'): void }>()
+const emit = defineEmits<{
+  (e: 'count', n: number): void
+  (e: 'changed'): void
+  (e: 'result', row: TaskItem): void
+}>()
 
 const { t } = useI18n()
 const userStore = useUserStore()

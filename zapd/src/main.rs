@@ -53,9 +53,7 @@ const DEFAULT_LOG: &str = "zapd=info,tower_http=info";
 /// 首字节探测（区分 TLS 与明文）的等待上限
 const PEEK_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 访问日志的请求 span：字段同 tower-http 默认，但 uri 只记 path。
-/// WS 类接口的 token 挂在 query 上（浏览器建 WS 带不了自定义头），
-/// 按默认记完整 URI 等于把长效 JWT 写进日志。
+/// 防止tower-http::TraceLayer在日志中打印JWT Token，导致敏感信息泄露
 fn request_span<B>(req: &Request<B>) -> tracing::Span {
     tracing::info_span!(
         "request",
@@ -67,7 +65,6 @@ fn request_span<B>(req: &Request<B>) -> tracing::Span {
 
 #[tokio::main]
 async fn main() {
-    // 必须早于任何 rustls 用法（原因见 create_tls_acceptor）
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let cli = Cli::parse();
@@ -158,6 +155,8 @@ async fn main() {
     zap::job::init_system_jobs().await;
     // 通用任务队列调度器：并发组空出槽位就放行排队的任务（应用商店编译等）
     zap::task::spawn_scheduler();
+    // 离线下载：把上次面板重启前仍在跑的任务落定为失败，避免永远停在「进行中」
+    zap::download::recover().await;
     // init cron scheduler for 脚本/自动化 计划任务
     zap::script_cron::start();
     // init cron scheduler for 面板用户计划任务（crontab.yaml）

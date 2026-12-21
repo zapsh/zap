@@ -1520,6 +1520,22 @@ const enUS: Messages = {
     downloadOk: 'Download complete',
     downloadFailed: 'Download failed',
     errDownloadDir: 'Directories cannot be downloaded',
+    downloadManager: 'Download Manager',
+    downloadManagerTip:
+      'Remote URLs are fetched by the server in the background and keep running after logout. Track progress, logs or cancel from the task panel.',
+    newDownload: 'New download',
+    downloadUrl: 'Download URL',
+    downloadUrlPlaceholder: 'https://example.com/file.zip',
+    downloadUrlRequired: 'Please enter a download URL',
+    downloadName: 'File name (optional)',
+    downloadNamePlaceholder: 'Leave blank to use the name from the URL',
+    downloadDest: 'Save to directory (optional)',
+    downloadDestPlaceholder: 'Leave blank for ~/Downloads',
+    downloadStartRemote: 'Start background download',
+    downloadCreated: 'Download task created; you can close this page',
+    downloadResult: 'Open file',
+    downloadSaved: 'File saved to {path}',
+    downloadNotReady: 'Download is not finished or the file was moved',
 
     uploadingScan: 'Scanning files to upload…',
     uploadingCount: 'Uploading {n} files',
@@ -4382,6 +4398,7 @@ const enUS: Messages = {
       exitCode: 'Exit code',
       started: 'Started',
       duration: 'Duration',
+      progress: 'Progress',
       ops: 'Actions',
     },
     status: {
@@ -4401,6 +4418,8 @@ const enUS: Messages = {
       site: 'Site',
       /** Custom scripts under scripts/ (run manually or triggered by a cron job) */
       script: 'Custom script',
+      /** Server-side offline download (keeps running after logout) */
+      download: 'Offline download',
     },
     ops: {
       log: 'Log',
