@@ -16,7 +16,7 @@
 //! - POST /system/stream/delete  删除
 //! - POST /system/stream/apply   按当前库里规则重新渲染并生效
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr, TcpListener, UdpSocket};
 use std::path::PathBuf;
 
 use axum::Json;
@@ -167,6 +167,33 @@ fn validate_port(v: i64, label: &str) -> Result<i64, ZapError> {
         ));
     }
     Ok(v)
+}
+
+/// 检查系统层面端口是否真的空闲：库内无重复不代表没有其它进程/服务占用。
+/// 统一按通配地址 bind：0.0.0.0 与具体 IP 监听会互相冲突，只测具体 IP 会漏判。
+fn ensure_listen_port_free(ip: &str, port: i64, protocol: &str) -> Result<(), ZapError> {
+    let p = u16::try_from(port).map_err(|_| ZapError::New(-1, "监听端口超出范围".to_string()))?;
+    let ipv6 = ip.parse::<IpAddr>().map(|v| v.is_ipv6()).unwrap_or(false);
+    let wildcard = if ipv6 { "[::]" } else { "0.0.0.0" };
+    let addr: SocketAddr = format!("{wildcard}:{p}")
+        .parse()
+        .map_err(|e| ZapError::New(-1, format!("监听地址解析失败: {e}")))?;
+    let free = if protocol == "udp" {
+        UdpSocket::bind(addr).is_ok()
+    } else {
+        TcpListener::bind(addr).is_ok()
+    };
+    if free {
+        Ok(())
+    } else {
+        Err(ZapError::New(
+            -1,
+            format!(
+                "监听端口 {ip}:{p}（{protocol}）已被系统上的其它进程占用；\
+                 请先停用该服务或换一个端口"
+            ),
+        ))
+    }
 }
 
 /// 后端地址：域名 / IP / `[IPv6]` 都收，但绝不收引号、空白与 `;` `{` 这类
@@ -971,6 +998,7 @@ pub async fn add(
             format!("{listen_ip}:{listen_port}（{protocol}）已被其它规则占用"),
         ));
     }
+    ensure_listen_port_free(&listen_ip, listen_port, &protocol)?;
 
     let now = chrono::Local::now().timestamp();
     let result = sqlx::query(
@@ -1140,6 +1168,12 @@ pub async fn update(
             -1,
             format!("{listen_ip}:{listen_port}（{protocol}）已被其它规则占用"),
         ));
+    }
+    // 未改监听三元组时，该端口可能正被本规则自己的 nginx 占用，不能当成冲突。
+    let same_listener =
+        cur.listen_ip == listen_ip && cur.listen_port == listen_port && cur.protocol == protocol;
+    if !same_listener {
+        ensure_listen_port_free(&listen_ip, listen_port, &protocol)?;
     }
 
     let now = chrono::Local::now().timestamp();

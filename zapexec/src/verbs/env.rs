@@ -1275,6 +1275,7 @@ fn detect_tools() -> Value {
         ("git", &["--version"][..]),
         ("node", &["--version"][..]),
         ("docker", &["--version"][..]),
+        ("podman", &["--version"][..]),
         ("python3", &["--version"][..]),
         ("composer", &["--version"][..]),
         ("php", &["--version"][..]),

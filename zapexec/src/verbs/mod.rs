@@ -831,29 +831,84 @@ pub async fn dispatch(req: Request) -> Response {
         Request::AcmeHttpWrite { entries } => acme::http_write(entries).await,
         Request::AcmeHttpClear { tokens } => acme::http_clear(tokens).await,
         // Docker 容器管理（面板「容器」）
-        Request::DockerStatus => docker::status().await,
-        Request::DockerContainers { all } => docker::containers(all).await,
-        Request::DockerContainerAction { ids, action } => {
-            docker::container_action(&ids, &action).await
+        Request::DockerStatus { owner_user } => {
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker::status())
+                .await
+        }
+        Request::DockerContainers { all, owner_user } => {
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker::containers(all))
+                .await
+        }
+        Request::DockerContainerAction {
+            ids,
+            action,
+            owner_user,
+        } => {
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker::container_action(&ids, &action))
+                .await
         }
         Request::DockerContainerRun {
+            owner_user,
             image,
             name,
             ports,
             restart,
-        } => docker::container_run(&image, &name, &ports, &restart).await,
-        Request::DockerContainerInspect { id } => docker::container_inspect(&id).await,
+        } => {
+            docker::CONTAINER_OWNER
+                .scope(
+                    owner_user,
+                    docker::container_run(&image, &name, &ports, &restart),
+                )
+                .await
+        }
+        Request::DockerContainerInspect { id, owner_user } => {
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker::container_inspect(&id))
+                .await
+        }
         Request::DockerContainerLogs {
+            owner_user,
             id,
             tail,
             since,
             timestamps,
-        } => docker::container_logs(&id, tail, since.as_deref(), timestamps).await,
-        Request::DockerStats => docker::stats().await,
-        Request::DockerImages => docker::images().await,
-        Request::DockerImageAction { id, action } => docker::image_action(&id, &action).await,
-        Request::DockerImageInspect { id } => docker::image_inspect(&id).await,
+        } => {
+            docker::CONTAINER_OWNER
+                .scope(
+                    owner_user,
+                    docker::container_logs(&id, tail, since.as_deref(), timestamps),
+                )
+                .await
+        }
+        Request::DockerStats { owner_user } => {
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker::stats())
+                .await
+        }
+        Request::DockerImages { owner_user } => {
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker::images())
+                .await
+        }
+        Request::DockerImageAction {
+            id,
+            action,
+            owner_user,
+        } => {
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker::image_action(&id, &action))
+                .await
+        }
+        Request::DockerImageInspect { id, owner_user } => {
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker::image_inspect(&id))
+                .await
+        }
         Request::DockerImageBuild {
+            owner_user,
             run_id,
             log_path,
             context_dir,
@@ -864,26 +919,46 @@ pub async fn dispatch(req: Request) -> Response {
             no_cache,
             pull,
         } => {
-            docker::image_build(
-                run_id,
-                log_path,
-                context_dir,
-                containerfile,
-                tags,
-                build_args,
-                platform,
-                no_cache,
-                pull,
-            )
-            .await
+            docker::CONTAINER_OWNER
+                .scope(
+                    owner_user,
+                    docker::image_build(
+                        run_id,
+                        log_path,
+                        context_dir,
+                        containerfile,
+                        tags,
+                        build_args,
+                        platform,
+                        no_cache,
+                        pull,
+                    ),
+                )
+                .await
         }
+        Request::ContainerUserNamespaceEnsure { user } => {
+            docker::container_user_namespace_ensure(&user).await
+        }
+        Request::ContainerMigrate {
+            kind,
+            names,
+            run_id,
+        } => docker::container_migrate(&kind, &names, &run_id).await,
         Request::DockerVolumes => docker::volumes().await,
         Request::DockerVolumeAction {
             name,
             action,
             owner_home,
             owner_user,
-        } => docker::volume_action(&name, &action, &owner_home, &owner_user).await,
+        } => {
+            let owner = owner_user.clone();
+            docker::CONTAINER_OWNER
+                .scope(
+                    owner,
+                    docker::volume_action(&name, &action, &owner_home, &owner_user),
+                )
+                .await
+        }
         Request::DockerNetworks => docker::networks().await,
         Request::DockerNetworkAction {
             name,
@@ -918,7 +993,7 @@ pub async fn dispatch(req: Request) -> Response {
             Response::err(-1, "容器终端请使用流式会话".to_string())
         }
         Request::HostShellExec { .. } => Response::err(-1, "主机终端请使用流式会话".to_string()),
-        Request::DockerEvents => Response::err(-1, "事件流请使用流式会话".to_string()),
+        Request::DockerEvents { .. } => Response::err(-1, "事件流请使用流式会话".to_string()),
         // 备份（目录 / 数据库）
         Request::BackupList { dir, backup_root } => backup::list(dir, backup_root).await,
         Request::BackupDir {
@@ -1079,6 +1154,7 @@ pub async fn dispatch_stream(
 ) {
     match req {
         Request::DockerContainerExec {
+            owner_user,
             id: container,
             cmd,
             user,
@@ -1086,7 +1162,12 @@ pub async fn dispatch_stream(
             rows,
         } => {
             let sink = StreamSink::new(&id, wr);
-            docker_exec::run(container, cmd, user, cols, rows, stdin_rx, resize_rx, sink).await;
+            docker::CONTAINER_OWNER
+                .scope(
+                    owner_user,
+                    docker_exec::run(container, cmd, user, cols, rows, stdin_rx, resize_rx, sink),
+                )
+                .await;
         }
         Request::HostShellExec {
             user,
@@ -1098,11 +1179,13 @@ pub async fn dispatch_stream(
             host_shell::run(user, cwd, cols, rows, stdin_rx, resize_rx, sink).await;
         }
         // 事件流只有下行：stdin / resize 通道用不上，丢弃即代表客户端断开
-        Request::DockerEvents => {
+        Request::DockerEvents { owner_user } => {
             let sink = StreamSink::new(&id, wr);
             drop(stdin_rx);
             drop(resize_rx);
-            docker_events::run(sink).await;
+            docker::CONTAINER_OWNER
+                .scope(owner_user, docker_events::run(sink))
+                .await;
         }
         other => {
             let sink = StreamSink::new(&id, wr);

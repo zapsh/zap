@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use bollard::API_DEFAULT_VERSION;
@@ -61,16 +61,32 @@ const LONG_TIMEOUT: Duration = Duration::from_secs(600);
 /// compose 动作超时（up / pull 需要拉镜像）
 const COMPOSE_TIMEOUT: Duration = Duration::from_secs(600);
 
-static DOCKER: OnceLock<Docker> = OnceLock::new();
+// 普通用户的容器操作上下文：由 zapd 通过 IPC 请求下发，用于按用户路由 socket。
+tokio::task_local! {
+    pub static CONTAINER_OWNER: String;
+}
 
-/// 取 daemon 客户端（进程内复用一个连接池）。
-fn docker() -> Result<&'static Docker, String> {
+pub fn current_owner() -> Option<String> {
+    CONTAINER_OWNER.try_with(|v| v.clone()).ok()
+}
+
+/// 按 socket 缓存客户端：运维切换 `container_runtime` / `podman_socket` 后，
+/// 下一次调用会按新 key 建连接，不必重启 zapexec。
+static CLIENTS: OnceLock<Mutex<HashMap<String, Docker>>> = OnceLock::new();
+
+fn clients() -> &'static Mutex<HashMap<String, Docker>> {
+    CLIENTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 取 daemon 客户端（进程内复用连接池，返回克隆体，连接本身由缓存持有）。
+fn docker() -> Result<Docker, String> {
     client()
 }
 
 /// 对外暴露的客户端（exec 会话复用到同一个连接池）。
-pub fn client() -> Result<&'static Docker, String> {
-    if let Some(d) = DOCKER.get() {
+pub fn client() -> Result<Docker, String> {
+    let key = socket_path();
+    if let Some(d) = clients().lock().ok().and_then(|m| m.get(&key).cloned()) {
         return Ok(d);
     }
     let host = std::env::var("DOCKER_HOST").unwrap_or_default();
@@ -79,28 +95,87 @@ pub fn client() -> Result<&'static Docker, String> {
     } else if !host.is_empty() {
         Docker::connect_with_host(&host)
     } else {
-        Docker::connect_with_unix(&socket_path(), CALL_TIMEOUT.as_secs(), API_DEFAULT_VERSION)
+        Docker::connect_with_unix(&key, CALL_TIMEOUT.as_secs(), API_DEFAULT_VERSION)
     }
     .map_err(|e| match runtime() {
         Runtime::Podman => format!(
             "连接 Podman 服务失败: {e}（Podman 无守护进程，请先启动兼容服务：\
-             podman system service --time=0 unix://{PODMAN_SOCKET}）"
+             podman system service --time=0 unix://{key}）"
         ),
         Runtime::Docker => format!("连接 Docker daemon 失败: {e}"),
     })?;
-    Ok(DOCKER.get_or_init(|| d))
+    if let Ok(mut m) = clients().lock() {
+        m.insert(key, d.clone());
+    }
+    Ok(d)
+}
+
+/// 去掉 `unix://` 前缀并 trim；面板里允许直接填完整 `DOCKER_HOST` 形式。
+fn normalize_socket(raw: &str) -> String {
+    raw.trim()
+        .strip_prefix("unix://")
+        .unwrap_or(raw.trim())
+        .trim()
+        .to_string()
+}
+
+/// 查用户 uid（短命令，进程内缓存）。
+fn uid_of(user: &str) -> Option<String> {
+    static UIDS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let map = UIDS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(uid) = map.lock().ok().and_then(|m| m.get(user).cloned()) {
+        return Some(uid);
+    }
+    let out = std::process::Command::new("id")
+        .args(["-u", user])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let uid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if uid.is_empty() {
+        return None;
+    }
+    if let Ok(mut m) = map.lock() {
+        m.insert(user.to_string(), uid.clone());
+    }
+    Some(uid)
 }
 
 /// daemon socket 路径（用于「是否已安装 / 可访问」探测）。
 fn socket_path() -> String {
     let host = std::env::var("DOCKER_HOST").unwrap_or_default();
-    if let Some(p) = host.strip_prefix("unix://") {
-        return p.to_string();
-    }
     if !host.is_empty() {
-        return host;
+        return normalize_socket(&host);
+    }
+    // 普通用户走各自的 rootless socket，哪怕面板配置的是 rootful 全局 socket。
+    if runtime() == Runtime::Podman
+        && let Some(owner) = current_owner()
+    {
+        let uid = uid_of(&owner).unwrap_or_default();
+        if !uid.is_empty() {
+            return format!("/run/user/{uid}/podman/podman.sock");
+        }
+    }
+    if runtime() == Runtime::Podman
+        && let Some(p) = panel_conf(CONF_PODMAN_SOCKET)
+    {
+        let p = normalize_socket(&p);
+        if !p.is_empty() {
+            return p;
+        }
     }
     runtime().socket().to_string()
+}
+
+/// Podman 是否以 rootless 方式接入：显式开关或 socket 落在用户 runtime 目录都算。
+fn rootless() -> bool {
+    if runtime() != Runtime::Podman {
+        return false;
+    }
+    panel_conf(CONF_PODMAN_ROOTLESS).as_deref() == Some("true")
+        || socket_path().contains("/run/user/")
 }
 
 // 容器运行时（Docker / Podman）
@@ -137,14 +212,22 @@ impl Runtime {
     }
 }
 
-/// 面板设置项（server_env.yaml 的 `conf.container_runtime`）。
+/// 面板设置项（server_env.yaml 的 `conf.*`）。
 const CONF_RUNTIME: &str = "container_runtime";
+const CONF_PODMAN_SOCKET: &str = "podman_socket";
+const CONF_PODMAN_ROOTLESS: &str = "podman_rootless";
+/// 部署级覆盖（便于容器化 / systemd 环境临时指定，不改面板设置）。
+const ENV_RUNTIME: &str = "ZAP_CONTAINER_RUNTIME";
 
-/// 当前运行时：设置优先；`auto` 时 docker 优先，没有 docker 再看 podman。
+/// 当前运行时：环境变量 > 面板设置 > `auto` 探测（docker 优先）。
 fn runtime() -> Runtime {
-    match panel_conf(CONF_RUNTIME).as_deref() {
-        Some("podman") => Runtime::Podman,
-        Some("docker") => Runtime::Docker,
+    let configured = std::env::var(ENV_RUNTIME)
+        .ok()
+        .or_else(|| panel_conf(CONF_RUNTIME))
+        .unwrap_or_default();
+    match configured.trim().to_ascii_lowercase().as_str() {
+        "podman" => Runtime::Podman,
+        "docker" => Runtime::Docker,
         _ => {
             if bin_exists("docker") {
                 Runtime::Docker
@@ -366,8 +449,12 @@ pub async fn status() -> Response {
         .await
         .unwrap_or(false);
 
+    let rt = runtime();
+    let rootless = rootless();
+    let user_usable = rt == Runtime::Podman && rootless;
+    let version_label = format!("读取 {} 版本", rt.name());
     let version = match docker() {
-        Ok(d) => call(CALL_TIMEOUT, "读取 Docker 版本", d.version()).await,
+        Ok(d) => call(CALL_TIMEOUT, &version_label, d.version()).await,
         Err(e) => Err(e),
     };
 
@@ -377,7 +464,9 @@ pub async fn status() -> Response {
             Some(json!({
                 "installed": true,
                 "daemon": true,
-                "runtime": runtime().name(),
+                "runtime": rt.name(),
+                "rootless": rootless,
+                "user_usable": user_usable,
                 "version": v.version,
                 "api_version": v.api_version,
                 "compose": compose_available().await,
@@ -389,7 +478,9 @@ pub async fn status() -> Response {
             Some(json!({
                 "installed": installed_flag,
                 "daemon": false,
-                "runtime": runtime().name(),
+                "runtime": rt.name(),
+                "rootless": rootless,
+                "user_usable": user_usable,
                 "version": "",
                 "api_version": "",
                 "compose": false,
@@ -422,6 +513,17 @@ fn ports_text(ports: &Option<Vec<bollard::models::PortSummary>>) -> String {
         .join(", ")
 }
 
+/// Compose 项目名：Docker Compose 与 podman-compose 的标签键不同。
+fn compose_project(labels: &Option<HashMap<String, String>>) -> String {
+    let Some(labels) = labels else {
+        return String::new();
+    };
+    ["com.docker.compose.project", "io.podman.compose.project"]
+        .iter()
+        .find_map(|key| labels.get(*key).cloned().filter(|v| !v.is_empty()))
+        .unwrap_or_default()
+}
+
 /// 容器列表（`all = true` 含已停止的）。
 ///
 /// 额外补 `project` 字段：从 compose label 取所属项目，供前端分组筛选。
@@ -449,12 +551,7 @@ pub async fn containers(all: bool) -> Response {
                     .iter()
                     .map(|n| n.trim_start_matches('/').to_string())
                     .collect();
-                let project = c
-                    .labels
-                    .as_ref()
-                    .and_then(|m| m.get("com.docker.compose.project"))
-                    .cloned()
-                    .unwrap_or_default();
+                let project = compose_project(&c.labels);
                 json!({
                     "ID": c.id,
                     "Names": names.join(","),
@@ -1293,7 +1390,12 @@ pub async fn image_build(
         Ok(f) => f,
         Err(e) => return Response::err(-1, format!("打开日志失败: {e}")),
     };
-    let _ = writeln!(log, "=== [{}] docker image build {run_id} ===", now_stamp());
+    let _ = writeln!(
+        log,
+        "=== [{}] {} image build {run_id} ===",
+        now_stamp(),
+        runtime().name()
+    );
     let _ = writeln!(log, "context : {}", ctx.display());
     let _ = writeln!(log, "file    : {}", file.display());
     let _ = writeln!(log, "tags    : {}", tags.join(", "));
@@ -1305,7 +1407,7 @@ pub async fn image_build(
     if !platform.trim().is_empty() {
         let _ = writeln!(log, "platform: {}", platform.trim());
     }
-    let _ = writeln!(log, "cmd     : docker {}", args.join(" "));
+    let _ = writeln!(log, "cmd     : {} {}", runtime().bin(), args.join(" "));
     let _ = writeln!(log, "---");
     let _ = log.flush();
     let log_stderr = match log.try_clone() {
@@ -1321,10 +1423,11 @@ pub async fn image_build(
     let mut child = match child {
         Ok(c) => c,
         Err(e) => {
+            let rt = runtime().name();
             let msg = if e.kind() == std::io::ErrorKind::NotFound {
-                "未检测到 docker 命令，请先在宿主机安装 Docker".to_string()
+                format!("未检测到 {rt} 命令，请先在宿主机安装 {rt}")
             } else {
-                format!("启动 docker build 失败: {e}")
+                format!("启动 {rt} build 失败: {e}")
             };
             append_log(&log_path, &format!("\n!!! {msg}"), Some(-1));
             return Response::err(-1, msg);
@@ -1710,6 +1813,17 @@ where
         "PATH",
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     );
+    // Podman CLI 也认 CONTAINER_HOST；普通用户操作指向自己的 rootless socket。
+    if runtime() == Runtime::Podman
+        && let Some(owner) = current_owner()
+        && let Some(uid) = uid_of(&owner)
+    {
+        cmd.env(
+            "CONTAINER_HOST",
+            format!("unix:///run/user/{uid}/podman/podman.sock"),
+        );
+        cmd.env("XDG_RUNTIME_DIR", format!("/run/user/{uid}"));
+    }
     cmd
 }
 
@@ -1721,7 +1835,11 @@ async fn run_compose(args: &[&str], dur: Duration) -> Result<(bool, String, Stri
     let out = match out {
         Ok(o) => o,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err("未检测到 docker 命令，请先安装 Docker".to_string());
+            let bin = runtime().bin();
+            return Err(format!(
+                "未检测到 {bin} 命令，请先安装 {}",
+                runtime().name()
+            ));
         }
         Err(e) => return Err(format!("命令执行失败: {e}")),
     };
@@ -2554,14 +2672,224 @@ pub async fn compose_logs(project: &str, tail: u32) -> Response {
     compose_response(run_compose(&args, CALL_TIMEOUT).await)
 }
 
+/// 为普通用户准备独立的 Podman rootless 命名空间。
+/// 目录按用户 home / uid 隔离；system service 优先交给 user systemd，失败则后台兜底。
+pub async fn container_user_namespace_ensure(user: &str) -> Response {
+    let user = user.trim();
+    if user.is_empty()
+        || user.len() > 32
+        || !user
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'))
+    {
+        return Response::err(-1, "非法的用户名".to_string());
+    }
+    let user = user.to_string();
+    let result = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let run = |cmd: &str| -> Result<String, String> {
+            match super::root_cmd("bash").arg("-lc").arg(cmd).output() {
+                Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => Err(format!(
+                    "{cmd} 失败: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                )),
+                Err(e) => Err(format!("执行 {cmd} 失败: {e}")),
+            }
+        };
+        let uid = run(&format!("id -u '{user}'"))?;
+        let home = run(&format!("getent passwd '{user}' | cut -d: -f6"))?;
+        if uid.is_empty() || home.is_empty() || !home.starts_with('/') {
+            return Err(format!("无法解析用户 {user} 的 uid / home"));
+        }
+        let runtime = format!("/run/user/{uid}");
+        let containers_dir = format!("{home}/.config/containers");
+        let storage_dir = format!("{home}/.local/share/containers/storage");
+        let sock = format!("{runtime}/podman/podman.sock");
+
+        std::fs::create_dir_all(&containers_dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&storage_dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(format!("{runtime}/podman")).map_err(|e| e.to_string())?;
+        std::fs::write(
+            format!("{containers_dir}/containers.conf"),
+            "[containers]\ncgroup_manager = \"systemd\"\nnetns = \"private\"\n",
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(
+            format!("{containers_dir}/storage.conf"),
+            format!(
+                "[storage]\ndriver = \"overlay\"\ngraphroot = \"{storage_dir}\"\nrunroot = \"{runtime}/containers\"\n"
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+        let _ = run(&format!(
+            "chown -R '{user}:{user}' '{home}/.config/containers' '{home}/.local/share/containers' '{runtime}'"
+        ));
+
+        let _ = run(&format!("loginctl enable-linger '{user}'"));
+        let user_systemctl = format!(
+            "runuser -u '{user}' -- env XDG_RUNTIME_DIR='{runtime}' \
+             DBUS_SESSION_BUS_ADDRESS='unix:path={runtime}/bus' \
+             systemctl --user enable --now podman.socket"
+        );
+        if run(&user_systemctl).is_err() {
+            // 无 user systemd（容器 / 精简系统）时直接后台起兼容服务。
+            let fallback = format!(
+                "setsid runuser -u '{user}' -- env XDG_RUNTIME_DIR='{runtime}' \
+                 podman system service --time=0 'unix://{sock}' \
+                 >/tmp/zap-podman-{user}.log 2>&1 < /dev/null &"
+            );
+            let _ = run(&fallback);
+        }
+        Ok(json!({
+            "user": user,
+            "uid": uid,
+            "home": home,
+            "socket": sock,
+            "rootless": true,
+        }))
+    })
+    .await;
+    match result {
+        Ok(Ok(data)) => Response::ok("用户级 Podman 命名空间已就绪".to_string(), Some(data)),
+        Ok(Err(e)) => Response::err(-1, e),
+        Err(e) => Response::err(-1, format!("准备命名空间失败: {e}")),
+    }
+}
+
+/// Docker → Podman 迁移（镜像 / 数据卷）。执行时显式使用两端 CLI，不受当前运行时影响。
+pub async fn container_migrate(kind: &str, names: &[String], run_id: &str) -> Response {
+    let kind = kind.trim().to_ascii_lowercase();
+    if kind != "images" && kind != "volumes" {
+        return Response::err(-1, "迁移类型只支持 images / volumes".to_string());
+    }
+    if names.is_empty() || names.len() > 50 {
+        return Response::err(-1, "请提供 1–50 个待迁移对象".to_string());
+    }
+    let safe_id: String = run_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(48)
+        .collect();
+    if safe_id.is_empty() {
+        return Response::err(-1, "非法的迁移任务号".to_string());
+    }
+    let valid = names.iter().all(|n| {
+        if kind == "volumes" {
+            !n.is_empty()
+                && n.len() <= 128
+                && n.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        } else {
+            !n.is_empty()
+                && n.len() <= 200
+                && n.chars().all(|c| {
+                    c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | ':' | '@')
+                })
+        }
+    });
+    if !valid {
+        return Response::err(-1, format!("存在非法的{}名称", kind));
+    }
+
+    let kind_owned = kind.clone();
+    let names_owned = names.to_vec();
+    let result = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let tmp = std::path::PathBuf::from(format!("/tmp/zap-migrate-{safe_id}"));
+        std::fs::create_dir_all(&tmp).map_err(|e| format!("创建迁移临时目录失败: {e}"))?;
+        let run = |cmd: &str| -> Result<(), String> {
+            match super::root_cmd("bash").arg("-lc").arg(cmd).output() {
+                Ok(o) if o.status.success() => Ok(()),
+                Ok(o) => Err(format!(
+                    "{} 失败: {}",
+                    cmd,
+                    String::from_utf8_lossy(&o.stderr).trim()
+                )),
+                Err(e) => Err(format!("执行 {cmd} 失败: {e}")),
+            }
+        };
+
+        let mut migrated = Vec::new();
+        for (i, name) in names_owned.iter().enumerate() {
+            let tar = tmp.join(format!("{kind_owned}-{i}.tar"));
+            let tar_s = tar.to_string_lossy();
+            if kind_owned == "images" {
+                run(&format!("docker image save '{name}' -o '{tar_s}'"))?;
+                run(&format!("podman image load -i '{tar_s}'"))?;
+            } else {
+                // 卷通过 busybox 临时容器中转：docker 导出 → podman 导入。
+                run(&format!(
+                    "docker run --rm -v '{name}:/data' -v '{}:/backup' docker.io/library/busybox:latest tar cf '/backup/{}.tar' -C /data .",
+                    tmp.display(),
+                    i
+                ))?;
+                run(&format!("podman volume create '{name}' >/dev/null 2>&1 || true"))?;
+                run(&format!(
+                    "podman run --rm -v '{name}:/data' -v '{}:/backup' docker.io/library/busybox:latest tar xf '/backup/{}.tar' -C /data",
+                    tmp.display(),
+                    i
+                ))?;
+            }
+            migrated.push(name.clone());
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+        Ok(json!({
+            "kind": kind_owned,
+            "count": migrated.len(),
+            "migrated": migrated,
+        }))
+    })
+    .await;
+
+    match result {
+        Ok(Ok(data)) => Response::ok("迁移完成".to_string(), Some(data)),
+        Ok(Err(e)) => Response::err(-1, e),
+        Err(e) => Response::err(-1, format!("迁移任务异常: {e}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        ComposeLocation, in_user_home, installed_from, parse_location, parse_port_spec,
-        prepare_bind_dir, valid_build_arg_key, valid_container_name, valid_platform,
-        valid_project_name, validate_volume_name,
+        ComposeLocation, compose_project, in_user_home, installed_from, normalize_socket,
+        parse_location, parse_port_spec, prepare_bind_dir, valid_build_arg_key,
+        valid_container_name, valid_platform, valid_project_name, validate_volume_name,
     };
+    use std::collections::HashMap;
     use std::path::Path;
+
+    #[test]
+    fn compose_project_accepts_docker_and_podman_labels() {
+        let mut labels = HashMap::new();
+        labels.insert(
+            "io.podman.compose.project".to_string(),
+            "podhome".to_string(),
+        );
+        assert_eq!(compose_project(&Some(labels)), "podhome");
+
+        let mut labels = HashMap::new();
+        labels.insert(
+            "com.docker.compose.project".to_string(),
+            "dockhome".to_string(),
+        );
+        labels.insert(
+            "io.podman.compose.project".to_string(),
+            "podhome".to_string(),
+        );
+        assert_eq!(compose_project(&Some(labels)), "dockhome");
+        assert_eq!(compose_project(&None), "");
+    }
+
+    #[test]
+    fn socket_normalizes_docker_host_form() {
+        assert_eq!(
+            normalize_socket(" unix:///run/podman/podman.sock "),
+            "/run/podman/podman.sock"
+        );
+        assert_eq!(
+            normalize_socket("/run/user/1000/podman/podman.sock"),
+            "/run/user/1000/podman/podman.sock"
+        );
+    }
 
     /// 存放位置只认白名单值，目录由「区域 + 子路径（+ 家目录）」拼出来：
     /// 家目录必须是干净的绝对路径，子路径不能逃出区域根 ——

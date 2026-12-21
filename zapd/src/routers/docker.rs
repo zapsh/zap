@@ -34,6 +34,15 @@ use crate::zap::jwt::ValidatedClaims;
 use crate::zap::jwt::is_admin;
 use crate::zap::jwt::is_demo;
 
+/// Docker → Podman rootless：普通用户才按自己的用户名路由 socket；管理员保持全局配置。
+fn container_owner(claims: &ValidatedClaims) -> String {
+    if is_admin(claims) {
+        String::new()
+    } else {
+        claims.sub.clone()
+    }
+}
+
 /// 容器操作等价于拿到宿主机的 root，两道闸：必须是 admin，且不是演示账号。
 ///
 /// 第二道不是冗余：`Required::Admin` 只看角色列表里有没有 admin，
@@ -83,10 +92,85 @@ async fn exec_audited(
     result
 }
 
+/// 为普通用户准备独立 Podman rootless 命名空间（管理员操作）。
+#[derive(Debug, Deserialize)]
+pub struct UserNamespaceBody {
+    pub user: String,
+}
+
+pub async fn user_namespace_ensure(
+    claims: ValidatedClaims,
+    addr: Extension<SocketAddr>,
+    Json(body): Json<UserNamespaceBody>,
+) -> ZapJsonResult {
+    require_admin(&claims)?;
+    let result = exec(Request::ContainerUserNamespaceEnsure {
+        user: body.user.clone(),
+    })
+    .await;
+    if result.is_ok() {
+        audit::log(
+            Some(&claims),
+            Some(addr.ip().to_string().as_str()),
+            "docker_user_namespace_ensure",
+            "docker",
+            &body.user,
+        )
+        .await;
+    }
+    result
+}
+
+/// Docker → Podman 迁移（镜像 / 卷）。同步执行，结果里返回实际迁移的对象。
+#[derive(Debug, Deserialize)]
+pub struct MigrateBody {
+    pub kind: String,
+    pub names: Vec<String>,
+}
+
+pub async fn migrate(
+    claims: ValidatedClaims,
+    addr: Extension<SocketAddr>,
+    Json(body): Json<MigrateBody>,
+) -> ZapJsonResult {
+    require_admin(&claims)?;
+    let run_id = format!(
+        "mig-{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+        std::process::id()
+    );
+    let resp = crate::zapexec::call(Request::ContainerMigrate {
+        kind: body.kind.clone(),
+        names: body.names.clone(),
+        run_id,
+    })
+    .await?;
+    if resp.code != 0 {
+        return Err(ZapError::New(resp.code, resp.message));
+    }
+    audit::log(
+        Some(&claims),
+        Some(addr.ip().to_string().as_str()),
+        "docker_migrate",
+        "docker",
+        &format!("{}: {}", body.kind, body.names.join(",")),
+    )
+    .await;
+    Ok(Json(
+        json!({ "code": 0, "message": "ok", "data": resp.data }),
+    ))
+}
+
 /// GET /docker/status
 pub async fn status(claims: ValidatedClaims) -> ZapJsonResult {
     require_container_view(&claims).await?;
-    exec(Request::DockerStatus).await
+    exec(Request::DockerStatus {
+        owner_user: container_owner(&claims),
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -101,13 +185,20 @@ pub async fn containers(
     Query(q): Query<ContainersQuery>,
 ) -> ZapJsonResult {
     require_container_view(&claims).await?;
-    exec(Request::DockerContainers { all: q.all }).await
+    exec(Request::DockerContainers {
+        all: q.all,
+        owner_user: container_owner(&claims),
+    })
+    .await
 }
 
 /// GET /docker/stats
 pub async fn stats(claims: ValidatedClaims) -> ZapJsonResult {
     require_container_view(&claims).await?;
-    exec(Request::DockerStats).await
+    exec(Request::DockerStats {
+        owner_user: container_owner(&claims),
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -118,7 +209,11 @@ pub struct IdQuery {
 /// GET /docker/container/inspect?id=..
 pub async fn container_inspect(claims: ValidatedClaims, Query(q): Query<IdQuery>) -> ZapJsonResult {
     require_container_view(&claims).await?;
-    exec(Request::DockerContainerInspect { id: q.id }).await
+    exec(Request::DockerContainerInspect {
+        id: q.id,
+        owner_user: container_owner(&claims),
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -134,6 +229,7 @@ pub struct LogsQuery {
 pub async fn container_logs(claims: ValidatedClaims, Query(q): Query<LogsQuery>) -> ZapJsonResult {
     require_container_view(&claims).await?;
     exec(Request::DockerContainerLogs {
+        owner_user: container_owner(&claims),
         id: q.id,
         tail: q.tail,
         since: q.since,
@@ -180,6 +276,7 @@ pub async fn container_action(
         Request::DockerContainerAction {
             ids: body.ids.clone(),
             action: body.action.clone(),
+            owner_user: container_owner(&claims),
         },
     )
     .await
@@ -236,9 +333,12 @@ async fn require_builder(claims: &ValidatedClaims) -> Result<(), ZapError> {
 /// 管理员在「运行环境」里指定（`server_env.yaml` 的 `container_runtime`）；
 /// 没指定时按 CLI 是否存在推断，顺序与 zapexec 的 `runtime()` 保持一致。
 fn container_runtime() -> String {
-    let conf = crate::zap::server_env::conf_get("container_runtime").unwrap_or_default();
-    match conf.as_str() {
-        "docker" | "podman" => conf,
+    let conf = std::env::var("ZAP_CONTAINER_RUNTIME")
+        .ok()
+        .or_else(|| crate::zap::server_env::conf_get("container_runtime"))
+        .unwrap_or_default();
+    match conf.trim().to_ascii_lowercase().as_str() {
+        v @ ("docker" | "podman") => v.to_string(),
         _ => {
             if bin_installed("docker") {
                 "docker".to_string()
@@ -249,6 +349,17 @@ fn container_runtime() -> String {
             }
         }
     }
+}
+
+/// Podman 是否以 rootless socket 接入。面板设置 `podman_rootless=true`，
+/// 或 `podman_socket` 指向 `/run/user/<uid>/...` 都视为 rootless。
+fn container_rootless() -> bool {
+    if container_runtime() != "podman" {
+        return false;
+    }
+    let rootless = crate::zap::server_env::conf_get("podman_rootless").unwrap_or_default();
+    let socket = crate::zap::server_env::conf_get("podman_socket").unwrap_or_default();
+    rootless.trim() == "true" || socket.contains("/run/user/")
 }
 
 /// 某个容器 CLI 是否已安装（常见安装路径，与 zapexec 的 `bin_exists` 同口径）。
@@ -271,6 +382,27 @@ fn bin_installed(bin: &str) -> bool {
 /// 基本等价于把宿主机 root 交出去（挂载宿主目录、`--privileged`、exec 进容器
 /// 都能绕出去）。所以套餐里的「容器」开关只在 Podman 环境生效；Docker 环境
 /// 下即使开了也不放行，并明确告诉管理员为什么。
+/// 普通用户的 Podman 命名空间是否已就绪（按 uid 找独立 socket）。
+async fn user_namespace_ready(user: &str) -> bool {
+    let user = user.to_string();
+    tokio::task::spawn_blocking(move || {
+        let Ok(out) = std::process::Command::new("id")
+            .args(["-u", &user])
+            .output()
+        else {
+            return false;
+        };
+        if !out.status.success() {
+            return false;
+        }
+        let uid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let socket = format!("/run/user/{uid}/podman/podman.sock");
+        std::path::Path::new(&socket).exists()
+    })
+    .await
+    .unwrap_or(false)
+}
+
 async fn require_user_docker(claims: &ValidatedClaims) -> Result<(), ZapError> {
     if is_admin(claims) {
         return Ok(());
@@ -281,8 +413,23 @@ async fn require_user_docker(claims: &ValidatedClaims) -> Result<(), ZapError> {
             -1,
             format!(
                 "当前容器运行时为 {runtime}：容器以 root 运行、没有用户隔离，\
-                 容器功能仅管理员可用（改用 Podman 后才能在套餐里分配给普通用户）"
+                 容器功能仅管理员可用（改用 Podman rootless 后才能在套餐里分配给普通用户）"
             ),
+        ));
+    }
+    if !container_rootless() {
+        return Err(ZapError::New(
+            -1,
+            "当前 Podman 为 rootful 模式：容器仍以 root 运行、没有用户隔离，\
+             普通用户不可使用。请在「运行环境」配置 rootless socket（podman_socket），\
+             或勾选 Podman rootless 后重试"
+                .to_string(),
+        ));
+    }
+    if !user_namespace_ready(&claims.sub).await {
+        return Err(ZapError::New(
+            -1,
+            "当前账号的 Podman 独立命名空间尚未就绪，请联系管理员准备用户级容器环境".to_string(),
         ));
     }
     match crate::routers::package::effective_package_of(claims.id as i64).await {
@@ -335,7 +482,10 @@ async fn require_container_manage(claims: &ValidatedClaims) -> Result<(), ZapErr
 /// 容器 / 卷 / 网络 / Compose 仍然限 admin（那些操作直接动的是运行中的服务）。
 pub async fn images(claims: ValidatedClaims) -> ZapJsonResult {
     require_builder(&claims).await?;
-    exec(Request::DockerImages).await
+    exec(Request::DockerImages {
+        owner_user: container_owner(&claims),
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -362,6 +512,7 @@ pub async fn image_action(
         Request::DockerImageAction {
             id: body.id.clone(),
             action: body.action.clone(),
+            owner_user: container_owner(&claims),
         },
     )
     .await
@@ -378,7 +529,11 @@ pub async fn image_inspect(
     Query(q): Query<ImageInspectQuery>,
 ) -> ZapJsonResult {
     require_builder(&claims).await?;
-    exec(Request::DockerImageInspect { id: q.id }).await
+    exec(Request::DockerImageInspect {
+        id: q.id,
+        owner_user: container_owner(&claims),
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -448,6 +603,7 @@ pub async fn image_build(
     docker_build::register_build_run(&run_id, &tags, &username, &log).await?;
 
     let resp = crate::zapexec::call(Request::DockerImageBuild {
+        owner_user: container_owner(&claims),
         run_id: run_id.clone(),
         log_path: log.clone(),
         context_dir: paths.context.to_string_lossy().into_owned(),
@@ -543,6 +699,7 @@ pub async fn container_run(
             }
         ),
         Request::DockerContainerRun {
+            owner_user: container_owner(&claims),
             image: body.image.clone(),
             name: body.name.clone(),
             ports: body.ports.clone(),
@@ -924,6 +1081,8 @@ pub async fn ws_exec(
     if let Err(resp) = ws_guard(&params).await {
         return resp;
     }
+    // 容器终端仅管理员可用：保持全局 socket，不按个人 socket 路由。
+    let owner_user = String::new();
 
     let Some(id) = params
         .get("id")
@@ -951,11 +1110,18 @@ pub async fn ws_exec(
         .unwrap_or(30u16)
         .clamp(5, 200);
 
-    ws.on_upgrade(move |socket| handle_exec(socket, id, shell, cols, rows))
+    ws.on_upgrade(move |socket| handle_exec(socket, owner_user, id, shell, cols, rows))
 }
 
 /// 连接建立后的双向转发：WebSocket ↔ zapexec 流式会话。
-async fn handle_exec(socket: WebSocket, container: String, shell: String, cols: u16, rows: u16) {
+async fn handle_exec(
+    socket: WebSocket,
+    owner_user: String,
+    container: String,
+    shell: String,
+    cols: u16,
+    rows: u16,
+) {
     info!("容器终端会话建立: {container}");
 
     let exec_cfg = {
@@ -982,6 +1148,7 @@ async fn handle_exec(socket: WebSocket, container: String, shell: String, cols: 
     let open = ExecMessage::StreamOpen {
         id: stream_id.clone(),
         req: Box::new(Request::DockerContainerExec {
+            owner_user: owner_user.clone(),
             id: container.clone(),
             cmd: vec![shell],
             user: None,
@@ -1127,11 +1294,13 @@ pub async fn ws_events(
     if let Err(resp) = ws_guard(&params).await {
         return resp;
     }
-    ws.on_upgrade(handle_events)
+    // 事件流仅管理员可用：保持全局 socket。
+    let owner_user = String::new();
+    ws.on_upgrade(move |socket| handle_events(socket, owner_user))
 }
 
 /// 把 zapexec 推来的事件流转成 WebSocket 文本帧。
-async fn handle_events(mut socket: WebSocket) {
+async fn handle_events(mut socket: WebSocket, owner_user: String) {
     info!("Docker 事件流建立");
 
     let exec_cfg = {
@@ -1161,7 +1330,7 @@ async fn handle_events(mut socket: WebSocket) {
 
     let open = ExecMessage::StreamOpen {
         id: stream_id.clone(),
-        req: Box::new(Request::DockerEvents),
+        req: Box::new(Request::DockerEvents { owner_user }),
     };
     if crate::zapexec::send(&mut exec_wr, &open).await.is_err() {
         warn!("开启 Docker 事件流失败");

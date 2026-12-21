@@ -518,6 +518,12 @@ pub async fn env_refresh(
     ))
 }
 
+/// 面板里允许粘贴 `unix:///run/...`，存储统一成路径。
+fn normalize_socket_value(raw: &str) -> String {
+    let v = raw.trim();
+    v.strip_prefix("unix://").unwrap_or(v).trim().to_string()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct EnvDefaultsPayload {
     /// 默认 Web 服务器 flavor：空=跟随探测（auto）
@@ -541,6 +547,11 @@ pub struct EnvDefaultsPayload {
     /// 面板的容器操作全部走它；只有设为 podman 时，套餐的「容器能力」才对
     /// 非管理员生效（Docker 下容器由 root 跑，没有隔离）。
     pub container_runtime: Option<String>,
+    /// Podman 兼容 socket：`/run/podman/podman.sock`（rootful）或
+    /// `/run/user/<uid>/podman/podman.sock`（rootless），也接受 `unix://` 前缀。
+    pub podman_socket: Option<String>,
+    /// 显式标记 Podman 为 rootless；socket 落在 `/run/user/` 时会自动识别。
+    pub podman_rootless: Option<bool>,
 }
 
 /// POST /system/env/defaults：保存全局默认配置（admin only）。
@@ -604,6 +615,22 @@ pub async fn env_defaults_save(
             ));
         }
         upserts.push(("container_runtime".to_string(), v));
+    }
+    if let Some(v) = payload.podman_socket {
+        let v = normalize_socket_value(&v);
+        if !v.is_empty() && !v.starts_with('/') {
+            return Err(ZapError::New(
+                -1,
+                "podman_socket 必须是绝对路径（如 /run/podman/podman.sock）".to_string(),
+            ));
+        }
+        if v.len() > 256 {
+            return Err(ZapError::New(-1, "podman_socket 长度超限".to_string()));
+        }
+        upserts.push(("podman_socket".to_string(), v));
+    }
+    if let Some(v) = payload.podman_rootless {
+        upserts.push(("podman_rootless".to_string(), v.to_string()));
     }
 
     server_env::conf_set_many(&upserts, "面板默认配置");

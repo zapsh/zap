@@ -216,6 +216,12 @@ usage() {
                        版本：统一从镜像 latest.txt 获取（GitHub 刚打 tag 时安装包尚未生成，避免拿到未就绪版本）
                        环境变量                ZAP_MIRROR（同上，命令行参数优先）
 
+容器运行时（可选）：
+  --install-runtime <none|docker|podman>
+                       安装时一并安装容器 CLI / Compose 插件。默认 none；
+                       podman 会同时启用 podman.socket。环境变量 ZAP_INSTALL_RUNTIME。
+                       运行时类型仍需在安装后到「系统设置 → 运行环境」选择。
+
 说明：安装末尾会执行 `zapd --init-admin` 建库并写入管理员（凭据只经命令行传递，
 不落任何文件）；已安装过的机器重新执行本脚本不会改动现有管理员密码。
 
@@ -250,6 +256,12 @@ Download channel (auto fallback between CN and overseas mirrors):
                          cf: overseas Cloudflare mirror only (mirrors.zap.sh, GitHub fallback).
                          Version: always resolved from the mirror latest.txt (a fresh GitHub tag may not have packages ready yet, which would 404).
   Env vars               ZAP_MIRROR (same values; CLI args take precedence)
+
+Container runtime (optional):
+  --install-runtime <none|docker|podman>
+                       Install the container CLI / Compose plugin as well. Default none;
+                       podman also enables podman.socket. Env var ZAP_INSTALL_RUNTIME.
+                       The runtime still needs to be selected under Settings → Runtime Environment.
 
 Notes: at the end `zapd --init-admin` creates the DB and writes the admin (credentials passed only via CLI,
 never written to disk); re-running on an installed machine won't change the existing admin password.
@@ -311,6 +323,59 @@ detect_init() {
     else
         INIT_SYS=none
     fi
+}
+
+# ── 容器运行时安装（可选） ────────────────────────────────
+# --install-runtime podman|docker|none；默认 none，不改变既有机器行为。
+install_container_runtime() {
+    [ "${RUNTIME_INSTALL:-none}" = "none" ] && return 0
+    if [ "${OFFLINE:-0}" = "1" ]; then
+        warn "离线安装跳过容器运行时安装，请在有网环境自行安装 ${RUNTIME_INSTALL}"
+        return 0
+    fi
+    local pm=""
+    for c in apt-get dnf yum apk pacman zypper; do
+        command -v "$c" >/dev/null 2>&1 && { pm="$c"; break; }
+    done
+    if [ -z "$pm" ]; then
+        warn "未识别包管理器，跳过容器运行时安装（${RUNTIME_INSTALL}）"
+        return 0
+    fi
+
+    local need_compose=0
+    case "$RUNTIME_INSTALL" in
+        podman)
+            info "安装 Podman 与 podman-compose ..."
+            case "$pm" in
+                apt-get) apt-get update -qq >/dev/null 2>&1 || true; DEBIAN_FRONTEND=noninteractive apt-get install -y podman podman-compose || need_compose=1 ;;
+                dnf|yum) "$pm" install -y podman podman-compose || need_compose=1 ;;
+                apk)     apk add --no-cache podman py3-pip || need_compose=1 ;;
+                pacman)  pacman -Sy --noconfirm podman || need_compose=1 ;;
+                zypper)  zypper --non-interactive install podman || need_compose=1 ;;
+            esac
+            if [ "$need_compose" = "1" ] && command -v pip3 >/dev/null 2>&1; then
+                pip3 install --break-system-packages podman-compose >/dev/null 2>&1 || pip3 install podman-compose >/dev/null 2>&1 || true
+            fi
+            if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+                systemctl enable --now podman.socket >/dev/null 2>&1 || warn "无法启用 podman.socket，请手动执行: systemctl enable --now podman.socket"
+            fi
+            command -v podman >/dev/null 2>&1 && ok "Podman 已安装" || warn "Podman 安装失败，请在面板中检查运行状态"
+            ;;
+        docker)
+            info "安装 Docker 与 Compose 插件 ..."
+            case "$pm" in
+                apt-get) apt-get update -qq >/dev/null 2>&1 || true; DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io docker-compose-plugin || true ;;
+                dnf|yum) "$pm" install -y docker docker-compose-plugin || true ;;
+                apk)     apk add --no-cache docker docker-compose || true ;;
+                pacman)  pacman -Sy --noconfirm docker docker-compose || true ;;
+                zypper)  zypper --non-interactive install docker docker-compose || true ;;
+            esac
+            if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+                systemctl enable --now docker >/dev/null 2>&1 || warn "无法启用 docker.service，请手动执行: systemctl enable --now docker"
+            fi
+            command -v docker >/dev/null 2>&1 && ok "Docker 已安装" || warn "Docker 安装失败，请在面板中检查运行状态"
+            ;;
+    esac
 }
 
 # ── 服务安装（按 init 分发） ──────────────────────────────
@@ -437,6 +502,7 @@ VERSION="latest"
 ADMIN_USER=""; ADMIN_PASS=""; PASS_GENERATED=0; ADMIN_UNCHANGED=0
 LOCAL_PKG=""; OFFLINE=0
 MIRROR_MODE="${ZAP_MIRROR:-github}"
+RUNTIME_INSTALL="${ZAP_INSTALL_RUNTIME:-none}"
 while [ $# -gt 0 ]; do
     case "$1" in
         --mirror)
@@ -445,6 +511,12 @@ while [ $# -gt 0 ]; do
             shift 2 ;;
         --mirror=*)
             MIRROR_MODE="${1#*=}"
+            shift ;;
+        --install-runtime)
+            RUNTIME_INSTALL="${2:-}"
+            shift 2 ;;
+        --install-runtime=*)
+            RUNTIME_INSTALL="${1#*=}"
             shift ;;
         --pkg)
             LOCAL_PKG="${2:-}"
@@ -504,6 +576,11 @@ case "$ADMIN_PASS" in
 esac
 [ "${#ADMIN_PASS}" -ge 8 ] || warn "$L_PASS_SHORT"
 
+
+case "$RUNTIME_INSTALL" in
+    none|docker|podman) ;;
+    *) die "invalid --install-runtime: $RUNTIME_INSTALL (expected none|docker|podman)" ;;
+esac
 
 OS=$(uname -s)
 case "$OS" in
@@ -956,6 +1033,8 @@ init_admin_account() {
 # 期间 zap.db 是 root 属主；若服务先启动，zapadm 打不开 DB 会 panic，
 # systemd 的快速重启窗口（默认 5 次）会在建库完成前耗尽，服务永久 failed。
 init_admin_account || true
+
+install_container_runtime
 
 info "$L_INSTALL_SERVICE"
 install_services

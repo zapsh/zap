@@ -75,6 +75,10 @@ export interface EnvConf {
   user_home_root: string
   /** 容器运行时：auto（跟随探测）/ docker / podman */
   container_runtime: string
+  /** Podman 兼容 socket 路径；空表示按运行时默认值 */
+  podman_socket: string
+  /** Podman 是否 rootless（socket 在 /run/user 下会自动识别） */
+  podman_rootless: boolean
 }
 
 export interface EnvData {
@@ -100,8 +104,9 @@ export interface EnvDefaultsPayload {
   database?: string
   fpm_pool_defaults?: string
   user_home_root?: string
-  /** 容器运行时：auto（跟随探测）/ docker / podman */
   container_runtime?: string
+  podman_socket?: string
+  podman_rootless?: boolean
 }
 
 export const getServerEnv = () =>

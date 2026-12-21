@@ -98,6 +98,9 @@ export interface DockerComposeProject {
 export interface DockerEnvStatus {
   installed: boolean
   daemon: boolean
+  runtime?: string
+  rootless?: boolean
+  user_usable?: boolean
   version: string
   compose: boolean
   error: string
@@ -367,6 +370,21 @@ export function composeLogs(project: string, tail = 300) {
 /** 删除项目：down + 清理受管目录 */
 export function composeRemove(project: string) {
   return http.post<Api<DockerActionResult>>('/docker/compose/remove', { project })
+}
+
+/** 为普通用户准备独立 Podman rootless 命名空间 */
+export function ensureUserNamespace(user: string) {
+  return http.post<Api<{ user: string; uid: string; socket: string; rootless: boolean }>>(
+    '/docker/user-ns/ensure',
+    { user },
+  )
+}
+
+/** Docker → Podman 迁移镜像 / 数据卷 */
+export function migrateContainer(kind: 'images' | 'volumes', names: string[]) {
+  return http.post<
+    Api<{ kind: string; count: number; migrated: string[] }>
+  >('/docker/migrate', { kind, names }, { timeout: 600_000 })
 }
 
 // ── 容器终端（WebSocket）─────────────────────────────────

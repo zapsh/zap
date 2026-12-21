@@ -267,7 +267,7 @@ const filtered = computed(() => {
 
 const current = computed(() => rows.value.find((r) => r.Name === active.value) ?? null)
 
-/** 该项目下的容器：容器列表已带 compose 项目名（`com.docker.compose.project` 标签） */
+/** 该项目下的容器：后端已兼容 Docker / podman-compose 的项目标签 */
 const projectContainers = computed(() =>
   containers.value.filter((c) => c.project && c.project === active.value),
 )

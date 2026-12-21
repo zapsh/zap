@@ -919,6 +919,11 @@ fn api_routers() -> Router {
         .route("/docker/container/inspect", get(docker::container_inspect))
         .route("/docker/container/logs", get(docker::container_logs))
         .route("/docker/container/action", post(docker::container_action))
+        .route(
+            "/docker/user-ns/ensure",
+            post(docker::user_namespace_ensure),
+        )
+        .route("/docker/migrate", post(docker::migrate))
         .route("/docker/images", get(docker::images))
         .route("/docker/image/action", post(docker::image_action))
         .route("/docker/image/inspect", get(docker::image_inspect))
