@@ -21,7 +21,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{bash_bin, root_cmd};
+use super::{bash_bin, env::render_github_url, root_cmd};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use zap_proto::Response;
@@ -1587,13 +1587,24 @@ fn check_store() -> Result<StoreTarget, String> {
     Err(format!("所有通道检查更新失败: {}", errs.join("; ")))
 }
 
-fn download_store(target: &StoreTarget, cache: &Path) -> Result<&'static str, String> {
+fn download_store(
+    target: &StoreTarget,
+    cache: &Path,
+    github_proxy: &str,
+) -> Result<&'static str, String> {
     if let Some(parent) = cache.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let mut errs: Vec<String> = Vec::new();
     for ch in CHANNELS {
-        let url = ch.2.replace("{ref}", &target.ref_name);
+        let raw_url = ch.2.replace("{ref}", &target.ref_name);
+        // 只对 GitHub 源码包套加速模板；镜像通道保持原样。
+        let url = if ch.0 == "github" {
+            render_github_url(github_proxy, &raw_url)
+                .map_err(|e| format!("GitHub 加速模板无效: {e}"))?
+        } else {
+            raw_url
+        };
         match http_download(&url, cache) {
             Ok(()) => return Ok(ch.0),
             Err(e) => {
@@ -1887,7 +1898,7 @@ fn store_check_inner() -> Result<String, String> {
 }
 
 /// 同步商店源：检查更新 → 下载源码包 → 内容摘要校验 → 原子换入 official/。
-fn store_sync_inner(force_ref: Option<String>) -> Result<String, String> {
+fn store_sync_inner(force_ref: Option<String>, github_proxy: &str) -> Result<String, String> {
     bootstrap_store_state();
     let cur = read_store();
     let target = match force_ref {
@@ -1907,7 +1918,7 @@ fn store_sync_inner(force_ref: Option<String>) -> Result<String, String> {
     let cache = store_cache_dir().join(format!("appstore-{}.tar.gz", target.ref_name));
     let mut channel = target.channel;
     if !cache.is_file() {
-        channel = download_store(&target, &cache)?;
+        channel = download_store(&target, &cache, github_proxy)?;
     }
     // 期望摘要：通道公布的优先；同 ref 重下时沿用本地已钉住的值（防同 ref 被换内容）
     let expect_owned;
@@ -1979,7 +1990,7 @@ pub async fn store_check(run_id: String) -> Response {
 }
 
 /// 同步商店源（后台执行）。
-pub async fn store_sync(force_ref: Option<String>, run_id: String) -> Response {
+pub async fn store_sync(force_ref: Option<String>, run_id: String, github_proxy: &str) -> Response {
     if let Some(r) = &force_ref
         && !valid_ref(r)
     {
@@ -1989,7 +2000,12 @@ pub async fn store_sync(force_ref: Option<String>, run_id: String) -> Response {
         Some(r) => format!("同步商店源: {r}"),
         None => "同步商店源".into(),
     };
-    spawn_store_task(run_id, move || store_sync_inner(force_ref), title)
+    let github_proxy = github_proxy.to_string();
+    spawn_store_task(
+        run_id,
+        move || store_sync_inner(force_ref, &github_proxy),
+        title,
+    )
 }
 
 /// 上传商店源码包（同步执行，返回新摘要供面板回显）。

@@ -106,7 +106,7 @@ fn percent_encode(raw: &str) -> String {
 }
 
 /// 按加速模板渲染 GitHub URL，供系统更新与 fnm 安装共用同一套语义。
-/// `{URL}` 原始地址，`{ENC}` 编码地址，`{PATH}` 去掉 github.com 的路径；
+/// `{URL}` 原始地址，`{ENC}` 编码地址，`{PATH}` 去掉 github.com / codeload.github.com 的路径；
 /// 空模板直连，裸域名自动补 `{PATH}`。
 pub fn render_github_url(template: &str, raw_url: &str) -> Result<String, String> {
     let normalized = validate_github_proxy(template)?;
@@ -117,6 +117,8 @@ pub fn render_github_url(template: &str, raw_url: &str) -> Result<String, String
     let path = raw_url
         .strip_prefix("https://github.com/")
         .or_else(|| raw_url.strip_prefix("http://github.com/"))
+        .or_else(|| raw_url.strip_prefix("https://codeload.github.com/"))
+        .or_else(|| raw_url.strip_prefix("http://codeload.github.com/"))
         .unwrap_or_else(|| raw_url.trim_start_matches('/'));
     Ok(normalized
         .replace("{ENCODED_URL}", &encoded)

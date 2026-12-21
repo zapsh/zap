@@ -849,8 +849,7 @@ export default {
     githubProxyUrl: '完整原始地址，原样插入（前缀代理）',
     githubProxyEnc: '编码后的地址，通常用于 url 查询参数',
     githubProxyPath: '去掉 github.com 的路径（路径透传代理）',
-    githubProxyHint:
-      '用于 fnm 安装和系统更新的 GitHub 下载。只填域名会自动按路径透传形式补全（如 https://gh.zap.dev）；改完下一次下载生效。',
+    githubProxyHint: '用于 fnm 安装、系统更新和商店源的 GitHub 下载。',
     current: '当前生效',
     remote: '远端镜像',
     local: '本地目录（离线）',

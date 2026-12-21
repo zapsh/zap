@@ -386,6 +386,7 @@ pub async fn store_sync(
     let resp = zapexec::call(Request::AppstoreStoreSync {
         force_ref: force_ref.clone(),
         run_id: run_id.clone(),
+        github_proxy: crate::zap::mirror::github_proxy(),
     })
     .await?;
     if resp.code != 0 {
