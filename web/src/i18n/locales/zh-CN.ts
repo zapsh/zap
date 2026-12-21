@@ -2611,7 +2611,8 @@ export default {
     topProcesses: '进程快照（Top 10）',
     procName: '进程',
     procMemory: '内存 %',
-    noProcessData: '暂无进程快照（需要管理员 Token）',
+    noProcessData: '暂无进程数据',
+    processSnapshotFailed: '进程快照不可用：',
   },
 
   monitorRange: {

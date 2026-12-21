@@ -2660,7 +2660,8 @@ const enUS: Messages = {
     topProcesses: 'Top processes',
     procName: 'Process',
     procMemory: 'Memory %',
-    noProcessData: 'No process snapshot yet (requires an admin token)',
+    noProcessData: 'No process data',
+    processSnapshotFailed: 'Process snapshot unavailable:',
   },
 
   monitorRange: {

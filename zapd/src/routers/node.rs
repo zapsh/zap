@@ -933,10 +933,19 @@ pub async fn status(claims: ValidatedClaims, q: Query<HashMap<String, String>>) 
         .flatten()
         .unwrap_or_else(|| "[]".to_string());
     let top_processes: Value = serde_json::from_str(&top_processes).unwrap_or_else(|_| json!([]));
+    let top_processes_error: String =
+        sqlx::query_scalar("SELECT top_processes_error FROM nodes WHERE id = ?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
     Ok(Json(json!({
         "code": 0, "message": "OK",
         "data": {"node_id": id, "name": name, "range": if bucket > 0 { "history" } else { "live" },
-                 "points": data, "top_processes": top_processes}
+                 "points": data, "top_processes": top_processes,
+                 "top_processes_error": top_processes_error}
     })))
 }
 
