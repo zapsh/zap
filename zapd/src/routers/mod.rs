@@ -1042,6 +1042,15 @@ fn api_routers() -> Router {
         .route("/system/files/archive", post(system_file::file_archive))
         .route("/system/files/extract", post(system_file::file_extract))
         .route("/system/files/download", get(system_file::file_download))
+        // 离线下载管理器：后台任务 + 结果查询（取消 / 日志复用 /task/*）
+        .route(
+            "/system/files/download/start",
+            post(system_file::download_start),
+        )
+        .route(
+            "/system/files/download/result",
+            get(system_file::download_result),
+        )
         // 放开请求体上限：不放就是 axum 默认的 2 MB，稍大一点的文件都传不上来
         .route(
             "/system/files/upload",

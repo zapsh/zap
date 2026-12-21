@@ -144,3 +144,9 @@ Creating or updating an Nginx stream rule now validates both:
 - actual OS-level listeners (TCP bind probe, and UDP for udp rules).
 
 Conflicts return a specific error; stop the occupying service or choose another port.
+
+## Q13: What is the Download Manager in the file manager? Does it work offline?
+
+The download-manager icon in the toolbar opens the background download panel. Click **New download**, enter a remote URL (optionally a file name and destination directory; the default is `Downloads` under the home directory), and the server streams the file into that account's directory.
+
+Downloads are registered in the shared task queue (`kind=download`) and **keep running after logout or after the browser tab is closed**. Sign in again to see progress and logs, cancel a task, or click **Open file** on a completed task to jump to its directory. Only public http/https URLs are allowed (redirects are revalidated hop by hop); internal addresses are rejected, and the destination is still constrained by the file-manager sandbox. Downloads unfinished when the panel process restarts are marked failed with an explanatory log entry and need to be submitted again.

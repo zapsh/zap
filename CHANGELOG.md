@@ -15,6 +15,8 @@
 - Added `data/services/podman.yaml`; Podman configuration is now managed under Service Config → Podman via `/etc/containers/*.conf`.
 - Added a Docker → Podman migration tool for images (`docker save` → `podman load`) and volumes (tar copy via busybox), with a panel entry point.
 - Added per-user Podman rootless namespace setup via `POST /docker/user-ns/ensure`. All container requests from regular users now carry `owner_user`; `zapexec` routes them to the user's socket by uid, CLI calls receive `CONTAINER_HOST` / `XDG_RUNTIME_DIR`, and administrators keep using the global socket.
+- Added a **Download Manager** icon to the file manager toolbar. Remote URLs are now downloaded as background tasks into the user's directory and keep running after logout; progress, logs, cancellation, and result files are available from the task panel.
+- The file manager's **Compute size** button is now icon-only, with the label kept in the tooltip.
 
 ### Fixed
 

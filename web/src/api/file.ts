@@ -190,6 +190,34 @@ export function downloadFile(path: string) {
   })
 }
 
+/**
+ * 新建服务端后台下载任务（离线下载）。
+ * 任务落在 task_queue，用户退出登录后仍继续执行；进度从 `/task/list?kind=download` 读取。
+ */
+export interface RemoteDownloadTask {
+  task_id: string
+  kind: string
+  status: string
+  title: string
+  /** 最终落地路径 */
+  pkg: string
+}
+
+export function startRemoteDownload(payload: {
+  url: string
+  name?: string
+  dest_dir?: string
+}) {
+  return http.post<ApiResponse<RemoteDownloadTask>>('/system/files/download/start', payload)
+}
+
+/** 取已完成下载任务的目标文件（未完成 / 失败会返回错误） */
+export function getRemoteDownloadResult(taskId: string) {
+  return http.get<ApiResponse<{ path: string; name: string }>>('/system/files/download/result', {
+    params: { task_id: taskId },
+  })
+}
+
 /** Get file/directory metadata */
 export function getFileInfo(path: string) {
   return http.get<ApiResponse<FileEntry>>('/system/files/info', {
