@@ -67,7 +67,7 @@ fn percent_encode(raw: &str) -> String {
 /// - `{PATH}`：去掉 `https://github.com/` 的路径（适合 `https://gh.zap.dev/{PATH}`）
 ///
 /// 空模板直连；只填域名自动按 `{PATH}` 补全；校验失败时返回错误，不静默走失效代理。
-fn render_github_url(template: &str, raw_url: &str) -> Result<String, String> {
+pub(crate) fn render_github_url(template: &str, raw_url: &str) -> Result<String, String> {
     let trimmed = template.trim();
     if trimmed.is_empty() {
         return Ok(raw_url.to_string());
@@ -100,6 +100,8 @@ fn render_github_url(template: &str, raw_url: &str) -> Result<String, String> {
     let path = raw_url
         .strip_prefix("https://github.com/")
         .or_else(|| raw_url.strip_prefix("http://github.com/"))
+        .or_else(|| raw_url.strip_prefix("https://codeload.github.com/"))
+        .or_else(|| raw_url.strip_prefix("http://codeload.github.com/"))
         .unwrap_or_else(|| raw_url.trim_start_matches('/'));
     Ok(normalized
         .replace("{ENCODED_URL}", &encoded)
@@ -1667,6 +1669,11 @@ mod mirror_tests {
         assert_eq!(
             render_github_url("https://gh.zap.dev", FNM_RELEASE_URL).unwrap(),
             expected_path
+        );
+        let codeload = "https://codeload.github.com/zapsh/appstore/tar.gz/refs/tags/v1.0.0";
+        assert_eq!(
+            render_github_url("https://gh.zap.dev/{PATH}", codeload).unwrap(),
+            "https://gh.zap.dev/zapsh/appstore/tar.gz/refs/tags/v1.0.0"
         );
         assert!(render_github_url("https://a/{URL}/{ENC}", FNM_RELEASE_URL).is_err());
     }

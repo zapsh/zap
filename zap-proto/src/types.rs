@@ -1177,6 +1177,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         force_ref: Option<String>,
         run_id: String,
+        /// GitHub 加速模板；仅作用于 github 通道的源码包下载
+        #[serde(default)]
+        github_proxy: String,
     },
     /// 上传商店源码包（离线 / 私有分发）：staged 为 zapd 已落盘的 tar.gz 绝对路径
     #[serde(rename = "appstore.store_upload")]
@@ -3053,9 +3056,10 @@ mod tests {
             serde_json::to_string(&Request::AppstoreStoreSync {
                 force_ref: Some("v1.0.0".into()),
                 run_id: "r9".into(),
+                github_proxy: String::new(),
             })
             .unwrap(),
-            r#"{"verb":"appstore.store_sync","force_ref":"v1.0.0","run_id":"r9"}"#
+            r#"{"verb":"appstore.store_sync","force_ref":"v1.0.0","run_id":"r9","github_proxy":""}"#
         );
         assert_eq!(
             serde_json::to_string(&Request::AppstoreStoreCheck {

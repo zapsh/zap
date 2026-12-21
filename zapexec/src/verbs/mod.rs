@@ -245,9 +245,11 @@ pub async fn dispatch(req: Request) -> Response {
             skip_owner_check,
         } => file::extract(path, dest_dir, overwrite, as_user, skip_owner_check).await,
         Request::AppstoreStoreCheck { run_id } => appstore::store_check(run_id).await,
-        Request::AppstoreStoreSync { force_ref, run_id } => {
-            appstore::store_sync(force_ref, run_id).await
-        }
+        Request::AppstoreStoreSync {
+            force_ref,
+            run_id,
+            github_proxy,
+        } => appstore::store_sync(force_ref, run_id, &github_proxy).await,
         Request::AppstoreStoreUpload {
             staged,
             ref_hint,
