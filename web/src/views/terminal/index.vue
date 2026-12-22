@@ -1529,6 +1529,9 @@ async function openTerminal(conn: SshConnection) {
     status: 'connecting',
   }
   tabs.value.push(tab)
+  // ref 数组是响应式代理：connectTab 里会改 status，必须传从数组取回的代理对象，
+  // 否则 ws.onopen 里的赋值不会触发 sessionByConn 重算，侧栏角标会一直停在“连接中”。
+  const liveTab = tabs.value[tabs.value.length - 1]!
 
   await nextTick()
 
@@ -1587,7 +1590,7 @@ async function openTerminal(conn: SshConnection) {
   })
 
   // 建立 WebSocket 会话（容器尺寸变化交给 observeTerminalContainer 统一处理）
-  connectTab(tab, conn, tempPwd)
+  connectTab(liveTab, conn, tempPwd)
 }
 
 /** 密码认证且未保存密码的连接，需要弹窗临时输入（仅本次会话，不落库） */
