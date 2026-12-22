@@ -208,6 +208,7 @@ const BUILTIN_DEFS: &[&str] = &[
     include_str!("../../../data/services/php.yaml"),
     include_str!("../../../data/services/mysql.yaml"),
     include_str!("../../../data/services/docker.yaml"),
+    include_str!("../../../data/services/podman.yaml"),
 ];
 
 /// 运行时覆盖目录

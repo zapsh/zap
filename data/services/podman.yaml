@@ -1,0 +1,56 @@
+# Podman 服务定义（服务配置 → 其它服务 / Podman）
+# Podman 没有 daemon.json；可编辑的是 /etc/containers 下的 INI 风格配置。
+
+key: podman
+label: Podman
+version: "1.0.0"
+unit_candidates: [podman.socket]
+bin_candidates: [podman]
+version_args: ["--version"]
+version_in_stderr: false
+main:
+  - /etc/containers/containers.conf
+  - /etc/containers/registries.conf
+  - /etc/containers/storage.conf
+exts: [conf]
+format: ini
+ini_comment: "#"
+fields:
+  - key: cgroup_manager
+    label: Cgroup 管理器
+    kind: select
+    help: containers.conf [containers] cgroup_manager；systemd 发行版一般保持 systemd
+    section: containers
+    options: [systemd, cgroupfs]
+  - key: runtime
+    label: OCI 运行时
+    kind: select
+    help: containers.conf [containers] runtime；留空跟随系统默认（crun / runc）
+    section: containers
+    options: ["", crun, runc]
+  - key: search_registries
+    label: 镜像搜索源
+    kind: list
+    help: registries.conf [registries.search] registries；每行一个 registry
+    section: registries.search
+  - key: block_registries
+    label: 禁用仓库
+    kind: list
+    help: registries.conf [registries.block] registries；每行一个禁止拉取的 registry
+    section: registries.block
+  - key: storage_driver
+    label: 存储驱动
+    kind: select
+    help: storage.conf [storage] driver；修改后已有镜像/容器可能不可见
+    section: storage
+    options: [overlay, vfs]
+  - key: graphroot
+    label: 镜像与层目录
+    kind: text
+    help: storage.conf [storage] graphroot；改路径需自行迁移已有数据
+    section: storage
+  - key: runroot
+    label: 运行时目录
+    kind: text
+    help: storage.conf [storage] runroot；通常保持默认即可
+    section: storage
