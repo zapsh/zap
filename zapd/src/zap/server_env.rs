@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 服务器运行环境状态：`{data}/server_env.yaml`。
 //!
-//! 这里取代了原来的 `server_env` 表，YAML 为唯一事实来源：
+//! 这里取代了原来的 `server_env` 表，存储到 server_env.yaml 文件：
 //! - `conf`：管理员维护的全局配置（`webserver` / `php_default` / `database` /
 //!   `fpm_pool_defaults` / `user_home_root` / `basic_*` / `zap_ssl_*` …）；
 //! - `auto`：zapexec 自动探测的快照（payload），由面板刷新。
@@ -349,9 +349,9 @@ pub async fn refresh_on_startup(max_age: i64) {
     match probe().await {
         Ok(v) => {
             save_snapshot(&v);
-            info!("启动时已重新探测服务器运行环境");
+            info!("Startup: re-probed server environment");
         }
-        Err(e) => warn!("启动阶段运行环境探测失败（稍后可在面板手动刷新）: {e}"),
+        Err(e) => warn!("Startup: environment detection failed (will refresh manually in panel later): {e}"),
     }
 }
 
@@ -363,7 +363,7 @@ pub async fn probe() -> Result<Value, String> {
     if resp.code != 0 {
         return Err(resp.message);
     }
-    resp.data.ok_or_else(|| "环境探测未返回数据".to_string())
+    resp.data.ok_or_else(|| ".".to_string())
 }
 
 // conf 区（管理员配置）

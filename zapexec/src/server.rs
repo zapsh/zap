@@ -56,7 +56,7 @@ pub async fn serve(socket: &Path, secret: &[u8], identity: ClientIdentity) {
     };
     set_owner_mode(socket, identity, 0o660);
 
-    info!("监听 {}", socket.display());
+    info!("listening on {}", socket.display());
 
     loop {
         match listener.accept().await {
@@ -64,11 +64,11 @@ pub async fn serve(socket: &Path, secret: &[u8], identity: ClientIdentity) {
                 let secret = secret.to_vec();
                 tokio::spawn(async move {
                     if let Err(e) = handle_conn(stream, &secret, identity.uid).await {
-                        debug!("连接结束: {e}");
+                        debug!("Connection ended with error: {e}");
                     }
                 });
             }
-            Err(e) => warn!("accept 错误: {e}"),
+            Err(e) => warn!("accept error: {e}"),
         }
     }
 }
@@ -96,12 +96,12 @@ async fn handle_conn(stream: UnixStream, secret: &[u8], expected_uid: u32) -> st
     match frame::recv(&mut rd).await? {
         Message::Auth { mac } => {
             if !auth::verify_hex(secret, challenge.as_bytes(), &mac) {
-                warn!("对端认证失败（uid: {uid:?}）");
+                warn!("Peer authentication failed (uid: {uid:?})");
                 return Ok(());
             }
         }
         _ => {
-            warn!("握手阶段收到非法消息");
+            warn!("Illegal message received during handshake");
             return Ok(());
         }
     }
@@ -169,7 +169,7 @@ async fn handle_conn(stream: UnixStream, secret: &[u8], expected_uid: u32) -> st
                 break;
             }
             Err(e) => {
-                debug!("读取错误: {e}");
+                debug!("Read error: {e}");
                 break;
             }
         }
@@ -201,11 +201,11 @@ fn authorize_peer(
         match peer_uid(fd) {
             Some(u) if u == expected_uid => Ok(Some(u)),
             Some(u) => {
-                warn!("拒绝来自 uid {u} 的连接（期望 {expected_uid}）");
+                warn!("Deny connection from uid {u} (expected {expected_uid})");
                 Err(())
             }
             None => {
-                warn!("无法获取对端凭据，拒绝连接");
+                warn!("Unable to get peer credentials, rejecting connection");
                 Err(())
             }
         }
