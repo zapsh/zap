@@ -30,6 +30,7 @@ data/plugins/logs/*
 # 历史 Pro 集群运行期残留（不再使用，仅避免旧库文件出现在 git 状态里）
 data/cluster.*
 data/backups/
+data/upgrade/
 data/task-logs/
 data/users/
 data/server_env.yaml
