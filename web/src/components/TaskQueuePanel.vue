@@ -34,7 +34,11 @@
     </div>
 
     <el-table v-loading="loading" :data="rows" size="small" stripe>
-      <el-table-column :label="t('task.columns.task')" min-width="220" show-overflow-tooltip>
+      <el-table-column
+        :label="t('task.columns.task')"
+        :min-width="compact ? 140 : 220"
+        show-overflow-tooltip
+      >
         <template #default="{ row }">
           <span>{{ row.title || row.pkg || row.action }}</span>
           <el-text v-if="row.status === 'pending'" size="small" type="warning" class="tasks-badge">
@@ -331,6 +335,9 @@ defineExpose({ load })
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* 放进抽屉时不要撑破容器，表格在自身内部横向滚动 */
+  width: 100%;
+  min-width: 0;
 }
 
 .tasks-toolbar {
