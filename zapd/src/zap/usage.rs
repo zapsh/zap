@@ -257,7 +257,7 @@ async fn du_batch_root(dirs: &[String]) -> RootUsage {
         return out;
     };
     if resp.code != 0 {
-        warn!("磁盘用量采集（root）失败: {}", resp.message);
+        warn!("disk usage collection (root) failed: {}", resp.message);
         return out;
     }
     // 目录不存在 / 读不到不算失败（站点尚未创建是常态）：只在跟踪日志里说明
@@ -268,7 +268,7 @@ async fn du_batch_root(dirs: &[String]) -> RootUsage {
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
     {
-        debug!("磁盘用量采集（root）: {}", err);
+        debug!("disk usage collection (root) failed: {}", err);
     }
     if let Some(obj) = resp
         .data
@@ -361,7 +361,7 @@ pub async fn collect_disk_usage() {
                     }
                 }
             }
-            None => warn!("磁盘用量采集失败: user={} home={}", id, home_dir),
+            None => warn!("disk usage collection failed: user={} home={}", id, home_dir),
         }
     }
 }
@@ -442,7 +442,7 @@ pub async fn collect_site_disk() {
                     total = total.saturating_add(v);
                     sampled = true;
                 }
-                None => warn!("站点磁盘用量采集失败: site={} dir={}", id, dir),
+                None => warn!("disk usage collection failed: site={} dir={}", id, dir),
             }
         }
         // 目录存在但采不到时才保留上次结果，避免把有效值覆盖成 0
@@ -494,14 +494,14 @@ pub async fn collect_bandwidth() {
         let agg = match tokio::task::spawn_blocking(move || aggregate(&p, start)).await {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => {
-                warn!("流量日志解析失败: site={} err={}", id, e);
+                warn!("bandwidth log parsing failed: site={} err={}", id, e);
                 continue;
             }
             Err(_) => continue,
         };
         let delta = agg.bytes;
         if delta == 0 {
-            debug!("站点 {} 本轮无新增流量", id);
+            debug!("site {} has no new traffic this round", id);
         }
 
         let new_month_bytes = if row.traffic_month == period {
