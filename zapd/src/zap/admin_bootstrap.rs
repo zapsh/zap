@@ -154,4 +154,3 @@ async fn admin_home() -> Option<(i64, String)> {
     .ok()
     .flatten()
 }
-

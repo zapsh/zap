@@ -82,18 +82,8 @@ pub fn providers() -> Vec<ProviderMeta> {
             kind: "dnspod",
             label: "DNSPod",
             fields: vec![
-                field(
-                    "id",
-                    "SecretId",
-                    false,
-                    "DNSPod 令牌中的 ID 部分",
-                ),
-                field(
-                    "token",
-                    "SecretKey",
-                    true,
-                    "DNSPod 令牌中的 Token 部分",
-                ),
+                field("id", "SecretId", false, "DNSPod 令牌中的 ID 部分"),
+                field("token", "SecretKey", true, "DNSPod 令牌中的 Token 部分"),
             ],
             records: true,
         },

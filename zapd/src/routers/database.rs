@@ -1669,10 +1669,7 @@ pub struct TableQuery {
 /// GET /api/database/table：表结构（列）+ 分页数据。
 pub async fn table(claims: ValidatedClaims, Query(q): Query<TableQuery>) -> ZapJsonResult {
     let schema = ensure_owned(&claims, q.schema.trim())?;
-    let table = q.table.trim().to_string();
-    if table.is_empty() {
-        return Err(ZapError::New(-1, "表名不能为空".to_string()));
-    }
+    let table = check_ident(q.table.trim(), "表名")?;
     let mut conn = connect().await?;
     let cols = rows_of(
         &mut conn,
@@ -1714,14 +1711,14 @@ pub async fn table(claims: ValidatedClaims, Query(q): Query<TableQuery>) -> ZapJ
             } else {
                 "ASC"
             };
-            format!(" ORDER BY `{col}` {o}")
+            format!(" ORDER BY {} {o}", escape_ident(&col))
         }
         _ => String::new(),
     };
     let total = rows_of(
         &mut conn,
         &format!(
-            "SELECT COUNT(*) FROM `{}`.`{}`",
+            "SELECT COUNT(*) FROM {}.{}",
             escape_ident(&schema),
             escape_ident(&table)
         ),
@@ -1734,7 +1731,7 @@ pub async fn table(claims: ValidatedClaims, Query(q): Query<TableQuery>) -> ZapJ
     let rows = rows_of(
         &mut conn,
         &format!(
-            "SELECT * FROM `{}`.`{}`{} LIMIT {} OFFSET {}",
+            "SELECT * FROM {}.{}{} LIMIT {} OFFSET {}",
             escape_ident(&schema),
             escape_ident(&table),
             order_by,
@@ -1770,9 +1767,10 @@ pub async fn export(claims: ValidatedClaims, Query(q): Query<ExportQuery>) -> Za
     let mut conn = connect().await?;
     let table_list: Vec<String> = if let Some(t) = q.tables.as_deref().filter(|s| !s.is_empty()) {
         t.split(',')
-            .map(|s| s.trim().to_string())
+            .map(str::trim)
             .filter(|s| !s.is_empty())
-            .collect()
+            .map(|s| check_ident(s, "表名"))
+            .collect::<Result<Vec<_>, _>>()?
     } else {
         rows_of(
             &mut conn,
@@ -1791,17 +1789,18 @@ pub async fn export(claims: ValidatedClaims, Query(q): Query<ExportQuery>) -> Za
     }
     let mut sql = String::new();
     sql.push_str(&format!("-- zap database export\n-- schema: {schema}\n\n"));
+    let qschema = escape_ident(&schema);
     sql.push_str(&format!(
-        "CREATE DATABASE IF NOT EXISTS `{schema}` DEFAULT CHARACTER SET utf8mb4;\n"
+        "CREATE DATABASE IF NOT EXISTS {qschema} DEFAULT CHARACTER SET utf8mb4;\n"
     ));
-    sql.push_str(&format!("USE `{schema}`;\n\n"));
+    sql.push_str(&format!("USE {qschema};\n\n"));
     const MAX_ROWS_PER_TABLE: u64 = 200_000;
     for tbl in &table_list {
         let qtbl = escape_ident(tbl);
         // 结构：SHOW CREATE TABLE 给出完整 DDL（索引 / 自增 / 外键等）
         let create = rows_of(
             &mut conn,
-            &format!("SHOW CREATE TABLE `{}`.`{}`", escape_ident(&schema), qtbl),
+            &format!("SHOW CREATE TABLE {}.{}", escape_ident(&schema), qtbl),
         )
         .await?;
         if let Some(row) = create.into_iter().next()
@@ -1813,11 +1812,7 @@ pub async fn export(claims: ValidatedClaims, Query(q): Query<ExportQuery>) -> Za
         // 数据
         let count = rows_of(
             &mut conn,
-            &format!(
-                "SELECT COUNT(*) FROM `{}`.`{}`",
-                escape_ident(&schema),
-                qtbl
-            ),
+            &format!("SELECT COUNT(*) FROM {}.{}", escape_ident(&schema), qtbl),
         )
         .await?
         .into_iter()
@@ -1853,7 +1848,7 @@ pub async fn export(claims: ValidatedClaims, Query(q): Query<ExportQuery>) -> Za
         let data = fetch_all_typed(
             &mut conn,
             &format!(
-                "SELECT * FROM `{}`.`{}` LIMIT {}",
+                "SELECT * FROM {}.{} LIMIT {}",
                 escape_ident(&schema),
                 qtbl,
                 MAX_ROWS_PER_TABLE
@@ -1867,7 +1862,7 @@ pub async fn export(claims: ValidatedClaims, Query(q): Query<ExportQuery>) -> Za
             values.push(format!("({})", cells.join(", ")));
             if values.len() >= BATCH {
                 sql.push_str(&format!(
-                    "INSERT INTO `{}` ({}) VALUES\n{};\n",
+                    "INSERT INTO {} ({}) VALUES\n{};\n",
                     qtbl,
                     col_list,
                     values.join(",\n")
@@ -1877,7 +1872,7 @@ pub async fn export(claims: ValidatedClaims, Query(q): Query<ExportQuery>) -> Za
         }
         if !values.is_empty() {
             sql.push_str(&format!(
-                "INSERT INTO `{}` ({}) VALUES\n{};\n",
+                "INSERT INTO {} ({}) VALUES\n{};\n",
                 qtbl,
                 col_list,
                 values.join(",\n")
@@ -1916,7 +1911,7 @@ pub async fn import(claims: ValidatedClaims, Json(req): Json<ImportReq>) -> ZapJ
     }
     let stmts = split_sql_statements(body);
     let mut conn = connect().await?;
-    exec_on(&mut conn, &[format!("USE `{}`", escape_ident(&schema))]).await?;
+    exec_on(&mut conn, &[format!("USE {}", escape_ident(&schema))]).await?;
     let mut executed = 0u32;
     for raw in stmts {
         let s = raw.trim();
@@ -2099,6 +2094,19 @@ mod tests {
         let lit = escape_literal(pwd);
         assert!(!lit.contains('\''), "合法密码经转义后不得含引号: {lit}");
         assert!(!lit.contains('\\'), "合法密码经转义后不得含反斜杠: {lit}");
+    }
+
+    #[test]
+    fn escape_ident_quotes_once() {
+        assert_eq!(escape_ident("api_tokens"), "`api_tokens`");
+        assert_eq!(escape_ident("a`b"), "`a``b`");
+        // 调用方模板不再字面量包反引号，否则会得到 ``zapmail``.``api_tokens``
+        let sql = format!(
+            "SELECT * FROM {}.{}",
+            escape_ident("zapmail"),
+            escape_ident("api_tokens")
+        );
+        assert_eq!(sql, "SELECT * FROM `zapmail`.`api_tokens`");
     }
 
     #[tokio::test]
