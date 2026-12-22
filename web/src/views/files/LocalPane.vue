@@ -1054,7 +1054,7 @@
     <el-drawer
       v-model="downloadDrawerVisible"
       :title="t('filesLocal.downloadManager')"
-      size="620px"
+      :size="downloadDrawerSize"
     >
       <div class="fm-download-head">
         <el-button type="primary" size="small" :icon="Plus" @click="openDownloadDialog">
@@ -1520,6 +1520,8 @@ function updateViewportNarrow() {
   viewportNarrow.value = window.innerWidth <= NARROW_BREAKPOINT
 }
 const editDialogWidth = computed(() => (viewportNarrow.value ? '95%' : '70%'))
+/** 下载抽屉：窄屏铺满，桌面取视口 92% 且最多 960px，不再固定 620px */
+const downloadDrawerSize = computed(() => (viewportNarrow.value ? '100%' : 'min(92vw, 960px)'))
 
 /** macOS 用 ⌘ + S，其余平台用 Ctrl + S：提示文案与实际监听的按键保持一致 */
 const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
@@ -3390,20 +3392,28 @@ watch(
   padding: 8px 16px;
   border-bottom: 1px solid var(--el-border-color-lighter);
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
+  /* 面包屑独占一行，按钮区独占一行：窄屏时不再挤压按钮组导致组内按钮竖着堆叠 */
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
 
   &-left {
     display: flex;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
   }
 
   &-right {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
+
+    /* 整组换行，不让它被压缩；否则 el-button-group 里的浮动按钮会竖着堆叠 */
+    > * {
+      flex: none;
+    }
   }
 }
 
@@ -3449,11 +3459,13 @@ watch(
   }
 }
 
-/* 搜索组：输入框 + 搜索按钮（移动端整行展示） */
+/* 搜索组：输入框 + 搜索按钮，剩余空间不足时整组换行而不是压缩输入框 */
 .fm-search-group {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 260px;
+  min-width: 220px;
 }
 
 /* 离线下载管理器抽屉头部 */
@@ -3483,9 +3495,11 @@ watch(
   background: rgb(0 0 0 / 30%);
 }
 
-/* 搜索框宽度（原内联样式，抽出以便移动端覆盖） */
+/* 搜索框宽度：在搜索组里吃掉剩余宽度，移动端由媒体查询改为 auto */
 .fm-search-input {
-  width: 240px;
+  flex: 1;
+  width: auto;
+  min-width: 160px;
 }
 
 /* 移动端：顶部按钮收成一条紧凑图标带，搜索整组换到下一行占满宽度，不再零散分布 */
@@ -3970,23 +3984,43 @@ watch(
 }
 
 /* ── 地址栏（面包屑）──────────────────────────────────────── */
+/* 做成轻量路径条：视觉上和下方按钮区分开，长路径在条内截断 */
+.fm-toolbar-left {
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+
 .fm-crumbs {
+  width: 100%;
+  font-size: 13px;
+  /* 路径不是正文：禁止选中，避免点击/拖拽后出现蓝色选中块 */
+  user-select: none;
+
   /* 层级用 > 分隔；每段单独截断，路径再长也不会把工具栏挤变形 */
   :deep(.el-breadcrumb__inner) {
     display: inline-flex;
     align-items: center;
-    max-width: 220px;
+    max-width: 260px;
   }
 
   :deep(.el-breadcrumb__inner a) {
+    color: var(--el-text-color-regular);
     font-weight: 400;
+    text-decoration: none;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+
+    &:hover {
+      color: var(--el-color-primary);
+    }
   }
 
   :deep(.el-breadcrumb__separator) {
-    margin: 0 6px;
+    margin: 0 8px;
     font-weight: 400;
     color: var(--el-text-color-placeholder);
   }
@@ -3994,6 +4028,7 @@ watch(
 
 /* "根"段只有图标：别被基线挤偏，也别撑出多余宽度 */
 .fm-crumb-icon {
+  margin-right: 2px;
   vertical-align: middle;
 }
 
