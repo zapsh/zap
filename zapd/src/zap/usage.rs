@@ -361,7 +361,10 @@ pub async fn collect_disk_usage() {
                     }
                 }
             }
-            None => warn!("disk usage collection failed: user={} home={}", id, home_dir),
+            None => warn!(
+                "disk usage collection failed: user={} home={}",
+                id, home_dir
+            ),
         }
     }
 }

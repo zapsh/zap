@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 插件定时任务与 Webhook 触发。
 //!
-//! 插件只有在用户点按钮时才会跑，这在很多场景不够用：每天半夜 `git fetch`、仓库备份、
-//! CI 推送完自动拉取……面板侧因此补一层**触发器**：
-//!
 //! - `cron`：五段 cron 表达式（`*/30 * * * *`），由本模块每 30 秒轮询到期项（与
 //!   `backup_scheduler` 同一节拍）。**所有权归属创建者**：以创建者的 Linux 账号与
 //!   角色运行，管理员看不到别人的任务，避免「借别人的身份定时跑 root 插件」。
@@ -13,10 +10,6 @@
 //! 存储：`{data}/plugins/schedules.yaml`（面板用户 zapadm 可读写）。
 //! 任务本身只是「记一条意志」，真正执行仍走 `zapexec` 的 `plugin.run`，
 //! scope / 降权 / dangerous 拦截与手动点按钮完全一致。
-//!
-//! 为什么不用 `tokio-cron-scheduler`：任务列表会被前端随时改写（增删改 / 开关），
-//! 轮询方案改完即时生效，也不会留下需要显式清理的孤儿调度器
-//! （同 `auto_update.rs` / `script_cron.rs` 的做法）。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
