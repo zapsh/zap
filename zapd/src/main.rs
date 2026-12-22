@@ -153,10 +153,10 @@ async fn main() {
 
     // init job scheduler for system monitoring
     zap::job::init_system_jobs().await;
+    // 离线下载：先把上次面板重启前仍在跑的任务落定为失败，避免调度器放行 / 永远停在「进行中」
+    zap::download::recover().await;
     // 通用任务队列调度器：并发组空出槽位就放行排队的任务（应用商店编译等）
     zap::task::spawn_scheduler();
-    // 离线下载：把上次面板重启前仍在跑的任务落定为失败，避免永远停在「进行中」
-    zap::download::recover().await;
     // init cron scheduler for 脚本/自动化 计划任务
     zap::script_cron::start();
     // init cron scheduler for 面板用户计划任务（crontab.yaml）
@@ -242,7 +242,6 @@ async fn serve_connection(
     acceptor: Arc<TlsAcceptor>,
     app: Router,
 ) {
-    // TLS ClientHello 首字节恒为 0x16：peek 一个字节即可在同一端口上区分 HTTPS 与明文 HTTP
     let mut buf = [0; 1];
     let n = match tokio::time::timeout(PEEK_TIMEOUT, stream.peek(&mut buf)).await {
         Ok(Ok(n)) => n,
@@ -344,17 +343,13 @@ async fn serve_plain_http(
 /// Build a rustls TLS acceptor from the PEM cert/key files.
 /// ALPN 通告 h2 + http/1.1，协商不上就回落 1.1（配合 hyper_util auto 的前言探测）。
 fn create_tls_acceptor(cert: &str, key: &str) -> Arc<TlsAcceptor> {
-    // 显式装 ring（纯 Rust，省掉 aws-lc-rs 的 C 工具链）：依赖树里同时有 aws-lc-rs 时，
-    // 不选定后端会在构造 ServerConfig 时 panic。重复 install_default 无害。
-    let _ = rustls::crypto::ring::default_provider().install_default();
-
     let certs = load_certs(cert).expect("failed to load TLS certificate chain");
     let key = load_private_key(key).expect("failed to load TLS private key");
 
     let mut config = ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(certs, key)
-        .expect("TLS 证书与私钥不匹配，无法构建服务端配置");
+        .expect("TLS Certificate and key are invalid");
 
     config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
@@ -364,13 +359,13 @@ fn create_tls_acceptor(cert: &str, key: &str) -> Arc<TlsAcceptor> {
 /// 读取 PEM 证书链（fullchain 时含中间证书，按文件顺序全部加载）。
 fn load_certs(path: &str) -> anyhow::Result<Vec<CertificateDer<'static>>> {
     let file = std::fs::File::open(path)
-        .map_err(|e| anyhow::anyhow!("打开证书文件 {} 失败: {}", path, e))?;
+        .map_err(|e| anyhow::anyhow!("failed to open certificate file {}: {}", path, e))?;
     let mut reader = std::io::BufReader::new(file);
     let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut reader)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| anyhow::anyhow!("解析证书 {} 失败: {}", path, e))?;
+        .map_err(|e| anyhow::anyhow!("failed to parse certificate {}: {}", path, e))?;
     if certs.is_empty() {
-        return Err(anyhow::anyhow!("证书文件 {} 中没有证书", path));
+        return Err(anyhow::anyhow!("no certificates found in file {}", path));
     }
     Ok(certs)
 }
@@ -378,9 +373,9 @@ fn load_certs(path: &str) -> anyhow::Result<Vec<CertificateDer<'static>>> {
 /// 读取 PEM 私钥（PKCS#8 / PKCS#1 / SEC1 均可）。
 fn load_private_key(path: &str) -> anyhow::Result<PrivateKeyDer<'static>> {
     let file = std::fs::File::open(path)
-        .map_err(|e| anyhow::anyhow!("打开私钥文件 {} 失败: {}", path, e))?;
+        .map_err(|e| anyhow::anyhow!("failed to open private key file {}: {}", path, e))?;
     let mut reader = std::io::BufReader::new(file);
     rustls_pemfile::private_key(&mut reader)
-        .map_err(|e| anyhow::anyhow!("解析私钥 {} 失败: {}", path, e))?
-        .ok_or_else(|| anyhow::anyhow!("私钥文件 {} 中没有可用的私钥", path))
+        .map_err(|e| anyhow::anyhow!("failed to parse private key {}: {}", path, e))?
+        .ok_or_else(|| anyhow::anyhow!("no valid private key found in file {}", path))
 }
