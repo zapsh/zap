@@ -216,11 +216,11 @@ async fn cleanup_monitor_data() {
         .await;
     match (r1, r2) {
         (Ok(a), Ok(b)) => info!(
-            "监控数据清理完成: system_stats {} 行, networks_stats {} 行",
+            "Monitor data cleanup: deleted system_stats {} rows, networks_stats {} rows",
             a.rows_affected(),
             b.rows_affected()
         ),
-        _ => warn!("监控数据清理任务执行异常"),
+        _ => warn!("Monitor data cleanup task failed"),
     }
 }
 

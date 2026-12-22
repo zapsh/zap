@@ -351,7 +351,9 @@ pub async fn refresh_on_startup(max_age: i64) {
             save_snapshot(&v);
             info!("Startup: re-probed server environment");
         }
-        Err(e) => warn!("Startup: environment detection failed (will refresh manually in panel later): {e}"),
+        Err(e) => warn!(
+            "Startup: environment detection failed (will refresh manually in panel later): {e}"
+        ),
     }
 }
 

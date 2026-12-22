@@ -256,7 +256,7 @@ ZAPD_PID=""
 cleanup() {
   trap - EXIT INT TERM
   echo ""
-  info "正在停止服务 ..."
+  info "Now stopping services ..."
   [ -n "$ZAPD_PID" ] && kill "$ZAPD_PID" 2>/dev/null || true
   if [ -n "$ZAPEXEC_PID" ]; then
     "${SUDO_CMD[@]}" kill "$ZAPEXEC_PID" 2>/dev/null || true
@@ -264,12 +264,12 @@ cleanup() {
   fi
   ZAPD_PID=""
   ZAPEXEC_PID=""
-  ok "服务已停止"
+  ok "Services stopped"
 }
 trap cleanup EXIT INT TERM
 
-# ── 4. 启动 zapexec (root) ──────────────────────────────────
-info "启动 zapexec (root)：socket=$EXEC_SOCKET client-user=$DEV_USER"
+# ── 4. starting zapexec (root) ──────────────────────────────────
+info "starting zapexec (root): socket=$EXEC_SOCKET client-user=$DEV_USER"
 ZAPEXEC_ENVS=(env ZAP_PATH="$ROOT_DIR" ZAP_PANEL_GROUP="$DEV_GROUP")
 if [ -n "${ZAP_APPS_DIR:-}" ]; then
   ZAPEXEC_ENVS+=(ZAP_APPS_DIR="$ZAP_APPS_DIR")
@@ -281,32 +281,29 @@ fi
 ZAPEXEC_PID=$!
 sleep 1
 
-# ── 5. 启动 zapd ────────────────────────────────────────────
-info "启动 zapd ..."
-# 库还不存在时先建库并写入初始管理员（凭据走命令行，不落文件；
-# 库已存在则原样不动，避免每次重启都覆盖改动过的密码）
+# ── 5. starting zapd ────────────────────────────────────────────
+info "starting zapd ..."
+# Initialize admin user if database does not exist
 if [ ! -f "$ROOT_DIR/data/zap.db" ]; then
-  info "初始化管理员 ${ADMIN_USER} ..."
+  info "Initializing admin user ${ADMIN_USER} ..."
   ZAP_CONFIG="$DEV_CONF" "$BIN_DIR/zapd" --init-admin "$ADMIN_USER" \
     --admin-password "$ADMIN_PASS"
 fi
-# zapd 也要注入同一个 ZAP_PATH：否则其数据目录回退到默认 /usr/local/zap，
-# 与 zapexec（已注入 ZAP_PATH=$ROOT_DIR）错位 —— 典型表现就是异步插件日志流
-# 打开失败（「非法日志路径」：zapexec 把日志写到 $ROOT_DIR/...，zapd 却只白名单 /usr/local/zap/...）。
+# 开发环境注入环境变量 ZAP_PATH / ZAP_CONFIG / ZAP_PANEL_GROUP
 ZAP_PATH="$ROOT_DIR" ZAP_CONFIG="$DEV_CONF" ZAP_PANEL_GROUP="$DEV_GROUP" "$BIN_DIR/zapd" &
 ZAPD_PID=$!
 
 echo ""
-ok "全部服务已启动"
+ok "All Services Started"
 info "  zapd    : https://127.0.0.1:2663"
-info "  管理员  : ${ADMIN_USER} / ${ADMIN_PASS}（仅全新数据库生效）"
+info "  Admin   : ${ADMIN_USER} / ${ADMIN_PASS}"
 if [ "$RESET_DB" = true ]; then
-  info "  家目录  : /home/${ADMIN_USER}（不存在时由 zapexec 自动创建）"
+  info "  Home Directory : /home/${ADMIN_USER} (if not exist, will be created on first login)"
 fi
-info "  zapexec : $EXEC_SOCKET （root 特权守护进程）"
-info "  zapupgrade: $BIN_DIR/zapupgrade （系统升级器，开发环境为手动重启模式）"
-info "  按 Ctrl+C 停止全部服务"
+info "  zapexec : $EXEC_SOCKET (root privileged executor)"
+info "  zapupgrade: $BIN_DIR/zapupgrade (system updater, development environment is manual restart mode)"
+info "  Press Ctrl+C to stop all services"
 echo ""
 
-# ── 6. 等待任一服务退出 ─────────────────────────────────────
+# ── 6. waiting for any service to exit ─────────────────────────────────────
 wait -n "$ZAPEXEC_PID" "$ZAPD_PID" || true

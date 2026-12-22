@@ -671,7 +671,7 @@ async fn read_done_marker(log_path: &str) -> Option<i64> {
 /// 启动用户计划任务调度器（后台，按分钟对齐评估一次）。
 pub fn start() {
     tokio::spawn(async move {
-        info!("用户计划任务（crontab）调度器已启动");
+        info!("user crontab scheduler started");
         let mut interval = tokio::time::interval(Duration::from_secs(15));
         let mut last_minute: i64 = -1;
         loop {
