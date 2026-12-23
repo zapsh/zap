@@ -8,7 +8,7 @@
 
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?logo=rust)](https://www.rust-lang.org)
 [![Vue](https://img.shields.io/badge/Vue-3.5-brightgreen?logo=vue.js)](https://vuejs.org)
-[![Version](https://img.shields.io/badge/version-1.3.11-blue)](https://github.com/zapsh/zap)
+[![Version](https://img.shields.io/github/v/release/zapsh/zap?label=version&color=blue)](https://github.com/zapsh/zap/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Linux%20amd64%20%7C%20arm64-lightgrey?logo=linux)](https://www.kernel.org)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green)](./LICENSE)
 
