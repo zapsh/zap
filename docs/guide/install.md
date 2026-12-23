@@ -18,7 +18,10 @@ title: 安装
 安装脚本只依赖 `bash` 与 `wget`，联网的三处：查最新版本号、下载发行包、克隆 AppStore 仓库。
 
 ```bash
-# 社区版，管理员密码随机生成并打印
+# 下载安装脚本（仓库内对应 scripts/install.sh）
+wget -O install.sh https://mirrors.zap.cn/zap/install.sh
+
+# 管理员密码随机生成并打印
 sudo bash install.sh
 
 # 指定版本与管理员凭据
@@ -37,6 +40,7 @@ sudo bash install.sh latest --admin-user zapops --admin-pass 'S3cret-Pass'
 | `--pkg <路径>` | 使用本地安装包，不联网下载 |
 | `--offline` | 全程不访问外网 |
 | `--lang <zh\|en>` | 安装脚本输出语言（默认按 `$LANG` 推断，兜底中文；也可用环境变量 `ZAP_LANG`） |
+| `--install-runtime <none\|docker\|podman>` | 是否自动安装容器运行时（默认 `none`；也可用环境变量 `ZAP_INSTALL_RUNTIME`） |
 
 管理员凭据也可用环境变量 `ZAP_ADMIN_USER` / `ZAP_ADMIN_PASSWORD` 传入（命令行参数优先）。
 
@@ -51,7 +55,7 @@ sudo bash install.sh latest --admin-user zapops --admin-pass 'S3cret-Pass'
 
 ```bash
 # 在能联网的机器上：下载发行包（install.sh 也可从镜像 / 仓库手动取）
-wget https://mirrors.zap.cn/zap/releases/zap-v1.5.0-linux-amd64.tar.gz
+wget https://mirrors.zap.cn/zap/releases/zap-v1.8.10-linux-amd64.tar.gz
 wget https://mirrors.zap.cn/zap/install.sh
 # 用 U 盘 / 内网文件服务等方式把上面两个文件拷到目标机
 ```
@@ -59,7 +63,7 @@ wget https://mirrors.zap.cn/zap/install.sh
 目标机上：
 
 ```bash
-sudo bash install.sh --pkg ./zap-v1.5.0-linux-amd64.tar.gz --offline
+sudo bash install.sh --pkg ./zap-v1.8.10-linux-amd64.tar.gz --offline
 ```
 
 - 离线安装用 `install.sh --pkg <发行包> --offline`，需显式指定发行包（不自动挑包、不校验）
@@ -71,7 +75,7 @@ sudo bash install.sh --pkg ./zap-v1.5.0-linux-amd64.tar.gz --offline
 （无需重跑安装脚本）：
 
 ```bash
-sudo zapupgrade upgrade --pkg ./zap-v1.5.0-linux-amd64.tar.gz
+sudo zapupgrade upgrade --pkg ./zap-v1.8.10-linux-amd64.tar.gz
 ```
 
 它走的是与在线升级同一套替换流程（备份 → 原子替换 → 重启 → 失败自动回滚），
