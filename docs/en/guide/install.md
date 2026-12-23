@@ -11,7 +11,7 @@ title: Installation
 | OS | Linux (systemd as the service manager) |
 | Architecture | amd64 / arm64 (ppc64le and s390x packages also exist) |
 | Privileges | root |
-| Port | 2600 (panel; adjustable) |
+| Port | 2663 (panel; adjustable) |
 
 ## Online installation
 
@@ -26,7 +26,7 @@ sudo bash install.sh
 sudo bash install.sh latest --admin-user zapops --admin-pass 'S3cret-Pass'
 ```
 
-When it finishes it prints the access URL `https://<server IP>:2600` together with the admin credentials.
+When it finishes it prints the access URL `https://<server IP>:2663` together with the admin credentials.
 
 ### Common options
 

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Panel | day-to-day: progress, history, scheduled auto-update | System Settings → About ZAP → System Update → Check / Update now |
 | CLI | panel is down, services won't start, fleet ops | `zapupgrade upgrade --to latest` |
-| Offline | air-gapped / intranet: install or upgrade from a local tarball | install: `bash install.sh --pkg <tarball> --offline` / upgrade: `zapupgrade upgrade --pkg <tarball>` |
+| Offline | air-gapped / intranet: install or upgrade from a local tarball | install: `bash scripts/install.sh --pkg <tarball> --offline` / upgrade: `zapupgrade upgrade --pkg <tarball>` |
 | Install script | first deploy, release tarball already at hand | `bash scripts/install.sh [version]` |
 
 The CLI and the panel share the exact same replacement routine
@@ -27,7 +27,7 @@ release tarball, and cloning the AppStore repo. Offline mode skips all three —
 
 ```bash
 # download the release package (or grab it from the GitHub Release / mirror by hand)
-wget https://mirrors.zap.cn/zap/releases/zap-v1.5.0-linux-amd64.tar.gz
+wget https://mirrors.zap.cn/zap/releases/zap-v1.8.10-linux-amd64.tar.gz
 wget https://mirrors.zap.cn/zap/install.sh
 # move both files to the target host via USB / an internal file share / etc.
 ```
@@ -35,7 +35,7 @@ wget https://mirrors.zap.cn/zap/install.sh
 **2. Install on the target host from the local tarball**
 
 ```bash
-sudo bash install.sh --pkg ./zap-v1.5.0-linux-amd64.tar.gz --offline
+sudo bash scripts/install.sh --pkg ./zap-v1.8.10-linux-amd64.tar.gz --offline
 ```
 
 Notes:
@@ -48,7 +48,7 @@ A host that already has ZAP installed upgrades from a local tarball — no reins
 `zapupgrade` is already installed at `/usr/local/zap` (and on `PATH`); use its `--pkg` mode:
 
 ```bash
-sudo zapupgrade upgrade --pkg ./zap-v1.5.0-linux-amd64.tar.gz --dir /usr/local/zap
+sudo zapupgrade upgrade --pkg ./zap-v1.8.10-linux-amd64.tar.gz --dir /usr/local/zap
 ```
 
 `zapupgrade upgrade --pkg <tarball>` runs **the same replace flow as an online upgrade**
@@ -71,9 +71,9 @@ Must run as root (writes `/usr/local/zap` and restarts services):
 
 ```bash
 zapupgrade upgrade                     # latest version
-zapupgrade upgrade --to v1.0.12        # specific version
-zapupgrade upgrade --to 1.0.12 --force # reinstall even if already on that version
-zapupgrade upgrade --pkg ./zap-v1.0.12-linux-amd64.tar.gz   # offline, from a local tarball
+zapupgrade upgrade --to v1.8.10        # specific version
+zapupgrade upgrade --to 1.8.10 --force # reinstall even if already on that version
+zapupgrade upgrade --pkg ./zap-v1.8.10-linux-amd64.tar.gz   # offline, from a local tarball
 ```
 
 Flow: read `latest.txt` from the channel → download
@@ -83,8 +83,8 @@ upstream) → unpack → back up the current binaries to
 
 | Flag | Meaning | Default |
 | --- | --- | --- |
-| `--to` | target version: `latest` / `v1.2.3` / `1.2.3` | `latest` |
-| `--channel` | update channel (mirror URL), same as the panel's channel | `https://mirrors.zap.cn/zap/releases` |
+| `--to` | target version: `latest` / `v1.8.10` / `1.8.10` | `latest` |
+| `--channel` | update channel (mirror URL), same as the panel's channel; use `https://mirrors.zap.cn/zap/releases` for a China mirror | `https://github.com/zapsh/zap/releases` |
 | `--dir` | ZAP installation root | `/usr/local/zap` |
 | `--log` | upgrade log (append) | `data/upgrade/logs/run-cli-<timestamp>.log` |
 | `--force` | install even when the target is not newer | off |
@@ -109,7 +109,7 @@ Every upgrade backs up the previous binaries first:
 ```bash
 zapupgrade rollback --list                     # list available backups
 zapupgrade rollback                            # roll back to the most recent one
-zapupgrade rollback --to 1712345678-v1.0.12    # roll back to a specific backup
+zapupgrade rollback --to 1712345678-v1.8.10    # roll back to a specific backup
 ```
 
 Backup dir: `/usr/local/zap/data/upgrade/backup/<timestamp>-<version>/` (override with `--dir`).
@@ -121,9 +121,9 @@ services.
 Handy for cron or fleet ops; needs an API token issued in **Development → API Token**:
 
 ```bash
-curl -k -X POST https://127.0.0.1:2600/api/system/update/apply \
+curl -k -X POST https://127.0.0.1:2663/api/system/update/apply \
   -H "Authorization: Bearer $ZAP_TOKEN"
-curl -k https://127.0.0.1:2600/api/system/update/log/<run_id> \
+curl -k https://127.0.0.1:2663/api/system/update/log/<run_id> \
   -H "Authorization: Bearer $ZAP_TOKEN"
 ```
 
@@ -132,7 +132,8 @@ Requires zapd to be reachable — use the CLI when the panel is down.
 ## Before Upgrading
 
 1. **Back up the database**: `cp data/zap.db data/zap.db.bak.$(date +%s)`
-   (panel/CLI upgrades back up binaries, never the database)
+   (panel/CLI upgrades snapshot `zap.db` into the backup directory and restore it on rollback,
+   but keeping an extra offline copy is still recommended)
 2. **Back up the config**: `cp -Rf /etc/zap/ /root/zap.bak.$(date +%s)`
 3. **Back up sites**: `tar` custom paths such as `/var/www` as well.
 
@@ -155,6 +156,7 @@ Both files are loaded at start-up (created with defaults when missing) and writt
 atomically immediately after every change; external edits are picked up by mtime without
 restarting the panel.
 
-Any leftover `server_env` / `update_config` tables are dropped on the first start after
-the upgrade and their rows are **not** migrated — the environment is re-detected and the
-auto-update settings can be re-saved from **System Settings → About ZAP → System Update**.
+These files replace the old `server_env` / `update_config` SQL tables, which are no longer
+read after the upgrade (any leftover tables are simply ignored, not migrated or dropped).
+The environment is re-detected on start-up and auto-update settings can be re-saved from
+**System Settings → About ZAP → System Update**.

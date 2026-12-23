@@ -440,10 +440,7 @@ fn render_location_body(
     }
     // raw 自由指令体（高级代理 / raw 类型共用；逐行原样输出，同步前已校验）
     // deny / redirect 以 return 终止请求，raw 指令不会执行，禁止渲染（校验侧也会拒绝）
-    let kind_is_return = matches!(
-        l.kind.trim().to_lowercase().as_str(),
-        "deny" | "redirect"
-    );
+    let kind_is_return = matches!(l.kind.trim().to_lowercase().as_str(), "deny" | "redirect");
     if !kind_is_return && !l.raw.trim().is_empty() {
         for line in l.raw.lines() {
             b.push_str("        ");
@@ -2039,10 +2036,7 @@ mod loc_extra_tests {
     /// 但白名单附加指令（如 access_log off / add_header always）仍保留
     #[test]
     fn deny_and_redirect_reject_raw_but_allow_extra() {
-        for (kind, target, code) in [
-            ("deny", "", 403),
-            ("redirect", "https://example.com", 301),
-        ] {
+        for (kind, target, code) in [("deny", "", 403), ("redirect", "https://example.com", 301)] {
             let mut l = LocationSpec {
                 path: "/blocked".to_string(),
                 kind: kind.to_string(),
