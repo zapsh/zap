@@ -124,9 +124,9 @@ Rollback likewise only restores binaries that actually exist in the backup, then
 Suited to cron or batch operations; requires a token issued from "Development → API Token" in the panel:
 
 ```bash
-curl -k -X POST https://127.0.0.1:2600/api/system/update/apply \
+curl -k -X POST https://127.0.0.1:2663/api/system/update/apply \
   -H "Authorization: Bearer $ZAP_TOKEN"
-curl -k https://127.0.0.1:2600/api/system/update/log/<run_id> \
+curl -k https://127.0.0.1:2663/api/system/update/log/<run_id> \
   -H "Authorization: Bearer $ZAP_TOKEN"
 ```
 
@@ -135,7 +135,8 @@ Depends on zapd being online; if the panel is unavailable, use the CLI method ab
 ## Before upgrading
 
 1. **Back up the database**: `cp data/zap.db data/zap.db.bak.$(date +%s)`
-   (CLI/panel upgrades back up the binaries automatically, but not the database).
+   (CLI/panel upgrades snapshot `zap.db` into the backup directory and restore it on rollback,
+   but keeping an extra offline copy is still recommended).
 2. **Back up the configuration**: `cp -Rf /etc/zap/ /root/zap.bak.$(date +%s)`
 3. **Back up your sites**: if you use custom paths such as `/var/www`, `tar` them as well.
 

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 面板 | 日常升级：有进度条、历史记录、可配自动更新 | 系统设置 → About ZAP → 系统更新 → 检查更新 / 立即更新 |
 | 命令行 | 面板打不开、服务起不来、批量运维 | `zapupgrade upgrade --to latest` |
-| 离线 | 内网 / 无外网：用本地发行包安装或升级 | 安装 `bash install.sh --pkg <发行包> --offline` / 升级 `zapupgrade upgrade --pkg <发行包>` |
+| 离线 | 内网 / 无外网：用本地发行包安装或升级 | 安装 `bash scripts/install.sh --pkg <发行包> --offline` / 升级 `zapupgrade upgrade --pkg <发行包>` |
 | 安装脚本 | 首次部署、手上已有发行包 | `bash scripts/install.sh [版本]` |
 
 命令行与面板走的是同一套替换流程（备份 → 原子替换 → 重启 → 失败回滚），区别只在谁去下载发行包。
@@ -24,7 +24,7 @@
 
 ```bash
 # 下载发行包（install.sh 也可从镜像 / 仓库手动取）
-wget https://mirrors.zap.cn/zap/releases/zap-v1.5.0-linux-amd64.tar.gz
+wget https://mirrors.zap.cn/zap/releases/zap-v1.8.10-linux-amd64.tar.gz
 wget https://mirrors.zap.cn/zap/install.sh
 # 用 U 盘 / 内网文件服务等方式把上面两个文件拷到目标机
 ```
@@ -32,7 +32,7 @@ wget https://mirrors.zap.cn/zap/install.sh
 **2. 在目标机上用本地发行包安装**
 
 ```bash
-sudo bash install.sh --pkg ./zap-v1.5.0-linux-amd64.tar.gz --offline
+sudo bash scripts/install.sh --pkg ./zap-v1.8.10-linux-amd64.tar.gz --offline
 ```
 
 要点：
@@ -45,7 +45,7 @@ sudo bash install.sh --pkg ./zap-v1.5.0-linux-amd64.tar.gz --offline
 （无需重跑安装脚本）：
 
 ```bash
-sudo zapupgrade upgrade --pkg ./zap-v1.5.0-linux-amd64.tar.gz --dir /usr/local/zap
+sudo zapupgrade upgrade --pkg ./zap-v1.8.10-linux-amd64.tar.gz --dir /usr/local/zap
 ```
 
 `zapupgrade upgrade --pkg <包>` 走的是**与在线升级同一套替换流程**
@@ -67,9 +67,9 @@ sudo zapupgrade upgrade --pkg ./zap-v1.5.0-linux-amd64.tar.gz --dir /usr/local/z
 
 ```bash
 zapupgrade upgrade                   # 升级到最新版
-zapupgrade upgrade --to v1.0.12      # 升级到指定版本
-zapupgrade upgrade --to 1.0.12 --force  # 已是该版本也要重装
-zapupgrade upgrade --pkg ./zap-v1.0.12-linux-amd64.tar.gz   # 离线：用本地包
+zapupgrade upgrade --to v1.8.10      # 升级到指定版本
+zapupgrade upgrade --to 1.8.10 --force  # 已是该版本也要重装
+zapupgrade upgrade --pkg ./zap-v1.8.10-linux-amd64.tar.gz   # 离线：用本地包
 ```
 
 流程：查渠道 `latest.txt` → 下载 `zap-v<版本>-linux-<架构>.tar.gz` → sha256 校验
@@ -78,8 +78,8 @@ zapupgrade upgrade --pkg ./zap-v1.0.12-linux-amd64.tar.gz   # 离线：用本地
 
 | 参数 | 说明 | 默认值 |
 | --- | --- | --- |
-| `--to` | 目标版本：`latest` / `v1.2.3` / `1.2.3` | `latest` |
-| `--channel` | 更新渠道（镜像地址），与面板「系统更新」里的渠道一致 | `https://mirrors.zap.cn/zap/releases` |
+| `--to` | 目标版本：`latest` / `v1.8.10` / `1.8.10` | `latest` |
+| `--channel` | 更新渠道（镜像地址），与面板「系统更新」里的渠道一致；国内可填 `https://mirrors.zap.cn/zap/releases` | `https://github.com/zapsh/zap/releases` |
 | `--dir` | ZAP 安装根目录 | `/usr/local/zap` |
 | `--log` | 升级日志（追加写） | `data/upgrade/logs/run-cli-<时间戳>.log` |
 | `--force` | 目标版本不高于当前版本时仍然安装 | 关 |
@@ -103,7 +103,7 @@ zapupgrade upgrade --pkg ./zap-v1.0.12-linux-amd64.tar.gz   # 离线：用本地
 ```bash
 zapupgrade rollback --list                     # 列出可回滚的备份
 zapupgrade rollback                            # 回滚到最近一次备份
-zapupgrade rollback --to 1712345678-v1.0.12    # 回滚到指定备份
+zapupgrade rollback --to 1712345678-v1.8.10    # 回滚到指定备份
 ```
 
 备份目录：`/usr/local/zap/data/upgrade/backup/<时间戳>-<版本>/`（`--dir` 可改）。
@@ -114,9 +114,9 @@ zapupgrade rollback --to 1712345678-v1.0.12    # 回滚到指定备份
 适合 cron 或批量运维，需要面板「开发 → API Token」签发的 token：
 
 ```bash
-curl -k -X POST https://127.0.0.1:2600/api/system/update/apply \
+curl -k -X POST https://127.0.0.1:2663/api/system/update/apply \
   -H "Authorization: Bearer $ZAP_TOKEN"
-curl -k https://127.0.0.1:2600/api/system/update/log/<run_id> \
+curl -k https://127.0.0.1:2663/api/system/update/log/<run_id> \
   -H "Authorization: Bearer $ZAP_TOKEN"
 ```
 
@@ -125,7 +125,7 @@ curl -k https://127.0.0.1:2600/api/system/update/log/<run_id> \
 ## 升级前
 
 1. **备份数据库**：`cp data/zap.db data/zap.db.bak.$(date +%s)`
-   （命令行/面板升级会自动备份二进制，但不会备份数据库）
+   （命令行/面板升级会自动在备份目录生成 `zap.db` 快照并随回滚恢复，但额外留一份离线副本更稳妥）
 2. **备份配置**：`cp -Rf /etc/zap/ /root/zap.bak.$(date +%s)`
 3. **备份站点**：若使用了 `/var/www` 之类的自定义路径，一并 `tar`。
 
@@ -134,3 +134,16 @@ curl -k https://127.0.0.1:2600/api/system/update/log/<run_id> \
 1. 打开面板，确认「仪表盘」显示的版本号与目标版本一致。
 2. 核对 cron 任务是否仍然存在。
 3. 比对 `nginx.conf` 模板与你的自定义片段。
+
+## 设置迁出数据库
+
+两项设置改为存放在 `zap.db` 同目录的 YAML 文件中，不再使用原来的 SQL 表：
+
+| 文件 | 内容 |
+| --- | --- |
+| `data/server_env.yaml` | 环境快照（`auto`）+ 面板默认配置（`conf`） |
+| `data/update_config.yaml` | 自动更新开关 / cron / 渠道 / 上次检查结果 |
+
+两个文件在启动时加载（缺失则按默认值创建），每次变更后立即原子写回；外部直接修改会被 mtime 感知，无需重启面板。
+
+这两个文件取代了旧的 `server_env` / `update_config` 表：升级后不再读取旧表（残留的旧表只会被忽略，不会迁移也不会被删除），环境会在启动时重新探测，自动更新设置可在「系统设置 → About ZAP → 系统更新」里重新保存。
