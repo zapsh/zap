@@ -17,7 +17,7 @@ Rust workspace（根 `Cargo.toml`）：
 | `zap-proto` / `zap-crypto` / `zap-platform` | 公共协议 / 加密 / 平台抽象 |
 
 前端 `web/`：Vue 3 + Vite + Element Plus + Pinia。
-脚本：`rundev.sh`（本地开发）、`build.sh`（发布打包）、`scripts/`（install / uninstall / systemd / offline-pack）。
+脚本：`pr.sh`（fork 分支开发与 PR 流程）、`rundev.sh`（本地开发）、`release.sh`（版本发布）、`build.sh`（发布打包）、`scripts/`（install / uninstall / systemd / offline-pack）。
 
 ## 2. 仓库模型
 
@@ -43,6 +43,84 @@ git fetch --tags upstream
 - 分支推到 `origin`，通过 PR 合入 `upstream`，合并后删除。
 
 ## 4. 日常开发流程
+
+### 4.1 推荐：用 `pr.sh` 一键走完 fork 开发流程
+
+`pr.sh` 是 fork 专用的分支开发工具，把「同步上游 → 开分支 → 提交/rebase → 推 fork → 开 PR 到主库 → 合并后清理」串成 4 条命令。它只做 git 分支操作，**不改版本号、不打 tag**（发布走 `release.sh`）。
+
+#### 第 0 步：一次性准备
+
+```bash
+# 克隆自己的 fork（已克隆可跳过）
+git clone git@github.com:<你的用户名>/zap.git
+cd zap
+
+# 添加官方主库为 upstream（pr.sh 首次运行时也会自动按 origin 协议补上）
+git remote add upstream git@github.com:zapsh/zap.git
+git fetch --tags upstream
+
+# 建议让 main 跟踪 upstream/main
+git branch --set-upstream-to=upstream/main main
+
+# 推荐安装 GitHub CLI 并登录：--finish 可自动开 PR（不装也可，会给出手动链接）
+# 安装见 https://cli.github.com/
+gh auth login
+```
+
+`pr.sh` 从 `origin` 自动解析你的 fork 用户名（如 `bufw/zap`），PR 始终朝向官方主库 `zapsh/zap`。可用环境变量 `BASE_BRANCH`（默认 `main`）、`UPSTREAM_REPO`（默认 `zapsh/zap`）覆盖。`./pr.sh --help` 查看用法。
+
+#### 第 1 步：同步上游并开分支
+
+```bash
+./pr.sh --sync                    # 仅同步：upstream/main -> 本地 main -> 推到 fork（可选，--start 内部已做）
+./pr.sh --start feat/xxx          # 从最新 upstream/main 创建并切换到开发分支
+```
+
+`--start` 会先 `fetch upstream`、快进本地 `main`、把最新 `main` 推到你的 fork，再 `checkout -b <分支名>`，保证分支基于官方最新代码。**分支名必填**，建议 `feat/xxx`、`fix/xxx`、`docs/xxx` 风格。
+
+> 若工作区有未提交改动，会随切换带到新分支；若本地 `main` 有自己误提交的 commit 导致与 upstream 分叉，`--sync`/`--start` 会报 ff-only 失败，按 4.2 节处理。
+
+#### 第 2 步：开发 + 提交前检查
+
+```bash
+# 编码... 然后按第 6 节跑检查
+./rundev.sh --check
+```
+
+#### 第 3 步：提交、推送并开 PR
+
+```bash
+./pr.sh --finish "feat: xxx"
+```
+
+这一条命令依次完成：
+
+1. 把**所有**未提交改动（含新增文件）一起 `git add -A` 并提交，提交信息取参数（不传且终端交互时会询问；工作区干净时无需传）。
+2. `fetch upstream`，若官方 `main` 有新提交则自动 `rebase upstream/main`，避免 PR 落后产生冲突（冲突时解决后 `git rebase --continue`，再重跑 `--finish`）。
+3. `git push -u --force-with-lease origin <分支名>` 推到你的 fork。
+4. 已登录 `gh` 时自动执行 `gh pr create --repo zapsh/zap --base main --head <你的用户名>:<分支名> --fill` 开 PR；未安装/未登录 `gh` 时打印手动链接：
+
+   ```
+   https://github.com/zapsh/zap/compare/main...<你的用户名>:<分支名>
+   ```
+   打开后确认 Base 为 `zapsh/zap` 的 `main`、Compare 为你的 fork 分支，提交即可。
+
+> PR 开着期间上游又前进了，用 rebase 同步（不要 merge）：
+> ```bash
+> git fetch upstream
+> git rebase upstream/main
+> git push --force-with-lease origin feat/xxx
+> ```
+
+#### 第 4 步：PR 合并后收尾
+
+```bash
+./pr.sh --land
+```
+
+回到已合并的开发分支目录执行：切回 `main` → 同步 `upstream/main` 并推到 fork → 删除本地分支与 fork 上的远端分支（squash 合并也能正确处理）。完成后即可 `./pr.sh --start <新分支>` 开始下一个任务。
+
+### 4.2 手动 git 流程（等价命令）
 
 ```bash
 # ① 开工前同步上游
@@ -127,8 +205,12 @@ export COS_ID=xxx COS_KEY=xxx
 
 | 场景 | 命令 |
 | --- | --- |
-| 同步上游 | `git checkout main && git pull --tags upstream main && git push origin main` |
-| 开功能分支 | `git checkout -b feature/xxx` |
+| 同步上游（推荐） | `./pr.sh --sync` |
+| 开功能分支（推荐） | `./pr.sh --start feat/xxx` |
+| 提交 + 推送 + 开 PR（推荐） | `./pr.sh --finish "feat: xxx"` |
+| PR 合并后收尾（推荐） | `./pr.sh --land` |
+| 同步上游（手动） | `git checkout main && git pull --tags upstream main && git push origin main` |
+| 开功能分支（手动） | `git checkout -b feature/xxx` |
 | 同步 PR 分支 | `git fetch upstream && git rebase upstream/main` |
 | 起服务 | `./rundev.sh` |
 | 只改前端 | `./rundev.sh --skip-build` + `cd web && npm run dev` |

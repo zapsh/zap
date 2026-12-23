@@ -17,7 +17,7 @@ Rust workspace (root `Cargo.toml`):
 | `zap-proto` / `zap-crypto` / `zap-platform` | Shared protocol / crypto / platform layer |
 
 Frontend `web/`: Vue 3 + Vite + Element Plus + Pinia.
-Scripts: `rundev.sh` (local development), `build.sh` (release packaging), `scripts/` (install / uninstall / systemd / offline-pack).
+Scripts: `pr.sh` (fork branch & PR workflow), `rundev.sh` (local development), `release.sh` (version release), `build.sh` (release packaging), `scripts/` (install / uninstall / systemd / offline-pack).
 
 ## 2. Repository Model
 
@@ -43,6 +43,86 @@ git fetch --tags upstream
 - Push the branch to `origin`, merge upstream through a PR, delete the branch afterwards.
 
 ## 4. Day-to-Day Workflow
+
+### 4.1 Recommended: one-command fork workflow with `pr.sh`
+
+`pr.sh` is a fork-specific branch tool that chains "sync upstream → create branch → commit/rebase → push fork → open PR against upstream → clean up after merge" into 4 commands. It only performs git branch operations — **it never changes version numbers or creates tags** (releases use `release.sh`).
+
+#### Step 0: One-time setup
+
+```bash
+# Clone your fork (skip if already cloned)
+git clone git@github.com:<your-user>/zap.git
+cd zap
+
+# Add the official repo as upstream (pr.sh also adds it automatically on first run,
+# matching origin's protocol)
+git remote add upstream git@github.com:zapsh/zap.git
+git fetch --tags upstream
+
+# Recommended: make main track upstream/main
+git branch --set-upstream-to=upstream/main main
+
+# Recommended: install GitHub CLI and log in so --finish can open the PR automatically
+# (optional — without it you get a manual PR link)
+# See https://cli.github.com/
+gh auth login
+```
+
+`pr.sh` infers your fork owner from `origin` (e.g. `bufw/zap`) and always targets the official repo `zapsh/zap` for PRs. Override with env vars `BASE_BRANCH` (default `main`) and `UPSTREAM_REPO` (default `zapsh/zap`). Run `./pr.sh --help` for usage.
+
+#### Step 1: Sync upstream and create a branch
+
+```bash
+./pr.sh --sync                    # sync only: upstream/main -> local main -> push to fork (optional; --start does this)
+./pr.sh --start feat/xxx          # create and switch to a branch from the latest upstream/main
+```
+
+`--start` fetches `upstream`, fast-forwards local `main`, pushes the latest `main` to your fork, then runs `checkout -b <branch>`, so your branch is based on the latest official code. **The branch name is required**; `feat/xxx`, `fix/xxx`, `docs/xxx` are recommended.
+
+> Uncommitted changes are carried over to the new branch. If local `main` has your own commits that diverged from upstream, `--sync`/`--start` fails with a ff-only error — see section 4.2.
+
+#### Step 2: Develop + run checks
+
+```bash
+# code... then run the checks from section 6
+./rundev.sh --check
+```
+
+#### Step 3: Commit, push, and open a PR
+
+```bash
+./pr.sh --finish "feat: xxx"
+```
+
+This single command does the following in order:
+
+1. Stages and commits **all** uncommitted changes (including new files) with the given message (if omitted on an interactive terminal, it prompts; if the tree is clean, no message is needed).
+2. Fetches `upstream` and automatically `rebase upstream/main` if the official `main` has moved on, avoiding an outdated PR (on conflicts, resolve them, `git rebase --continue`, then re-run `--finish`).
+3. Pushes to your fork with `git push -u --force-with-lease origin <branch>`.
+4. With `gh` authenticated, runs `gh pr create --repo zapsh/zap --base main --head <your-user>:<branch> --fill` to open the PR; otherwise prints a manual link:
+
+   ```
+   https://github.com/zapsh/zap/compare/main...<your-user>:<branch>
+   ```
+   Open it, confirm Base is `zapsh/zap`'s `main` and Compare is your fork branch, then submit.
+
+> If upstream advances while the PR is open, rebase (do not merge):
+> ```bash
+> git fetch upstream
+> git rebase upstream/main
+> git push --force-with-lease origin feat/xxx
+> ```
+
+#### Step 4: Clean up after the PR is merged
+
+```bash
+./pr.sh --land
+```
+
+Run from the merged development branch directory: switches to `main`, syncs `upstream/main` and pushes to your fork, then deletes both the local branch and the remote branch on your fork (squash merges are handled too). You can then `./pr.sh --start <new-branch>` for the next task.
+
+### 4.2 Manual git workflow (equivalent commands)
 
 ```bash
 # 1. Sync with upstream before you start
@@ -127,8 +207,12 @@ export COS_ID=xxx COS_KEY=xxx
 
 | Task | Command |
 | --- | --- |
-| Sync with upstream | `git checkout main && git pull --tags upstream main && git push origin main` |
-| Start a feature branch | `git checkout -b feature/xxx` |
+| Sync with upstream (recommended) | `./pr.sh --sync` |
+| Start a feature branch (recommended) | `./pr.sh --start feat/xxx` |
+| Commit + push + open PR (recommended) | `./pr.sh --finish "feat: xxx"` |
+| Clean up after merge (recommended) | `./pr.sh --land` |
+| Sync with upstream (manual) | `git checkout main && git pull --tags upstream main && git push origin main` |
+| Start a feature branch (manual) | `git checkout -b feature/xxx` |
 | Rebase an open PR branch | `git fetch upstream && git rebase upstream/main` |
 | Run the stack | `./rundev.sh` |
 | Frontend-only work | `./rundev.sh --skip-build` + `cd web && npm run dev` |
