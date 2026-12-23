@@ -114,6 +114,20 @@ This single command does the following in order:
 > git push --force-with-lease origin feat/xxx
 > ```
 
+#### Step 3 addendum: small fixes after the PR is opened (`--amend`)
+
+When review calls for a one-line fix or a missing file, don't create a new commit — use `--amend` to fold the changes into the **last commit** and force-push; the open PR updates automatically:
+
+```bash
+./pr.sh --amend                       # fold into last commit, keep original message
+./pr.sh --amend "fix: address review"  # fold into last commit and change the message
+```
+
+- Stages all working-tree changes (including new files). With a clean tree and a message given, only the commit message is updated.
+- Force-pushes with `git push --force-with-lease`, which refuses to overwrite if someone else updated the remote branch.
+- **Once the PR is merged, `--amend` refuses to run** (checks PR state via `gh`, or whether the commits are already in `upstream/main`), preventing stray commits on a closed PR — start a new branch with `./pr.sh --start <branch>` instead.
+- If the branch has multiple commits, `--amend` only rewrites the last one (HEAD); for earlier commits use `git rebase -i` manually.
+
 #### Step 4: Clean up after the PR is merged
 
 ```bash
@@ -210,6 +224,7 @@ export COS_ID=xxx COS_KEY=xxx
 | Sync with upstream (recommended) | `./pr.sh --sync` |
 | Start a feature branch (recommended) | `./pr.sh --start feat/xxx` |
 | Commit + push + open PR (recommended) | `./pr.sh --finish "feat: xxx"` |
+| Fold small fixes into last commit (recommended) | `./pr.sh --amend ["msg"]` |
 | Clean up after merge (recommended) | `./pr.sh --land` |
 | Sync with upstream (manual) | `git checkout main && git pull --tags upstream main && git push origin main` |
 | Start a feature branch (manual) | `git checkout -b feature/xxx` |
