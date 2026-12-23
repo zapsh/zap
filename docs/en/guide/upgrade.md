@@ -4,33 +4,34 @@ title: Upgrade
 
 # Upgrade Guide
 
-> Source document: `UPGRADE_zh-CN.md` (repository root).
-> `build.sh` copies it to `data/www/html/UPGRADE_zh-CN.md`, and the backend
-> `GET /api/docs/upgrade?lang=zh-CN` renders it as HTML (both copies stay in sync).
+> Source: `UPGRADE.md` (repo root).
+> Copied to `data/www/html/UPGRADE.md` by `build.sh`,
+> rendered to HTML by `GET /api/docs/upgrade` (both copies are kept in sync).
 
-## Upgrade methods
+## Ways to upgrade
 
-| Method | Use case | Entry point |
+| Method | When to use | Entry point |
 | --- | --- | --- |
-| Panel | Day-to-day upgrades: progress bar, history, configurable automatic updates | System settings → About ZAP → System Update → Check for updates / Update now |
-| CLI | Panel unreachable, service won't start, batch operations | `zapupgrade upgrade --to latest` |
-| Offline | Intranet / no internet: install or upgrade from a local release package | install: `bash install.sh --pkg <package> --offline` / upgrade: `zapupgrade upgrade --pkg <package>` |
-| Install script | First deployment, or you already have a release package | `bash scripts/install.sh [version]` |
+| Panel | day-to-day: progress, history, scheduled auto-update | System Settings → About ZAP → System Update → Check / Update now |
+| CLI | panel is down, services won't start, fleet ops | `zapupgrade upgrade --to latest` |
+| Offline | air-gapped / intranet: install or upgrade from a local tarball | install: `bash scripts/install.sh --pkg <tarball> --offline` / upgrade: `zapupgrade upgrade --pkg <tarball>` |
+| Install script | first deploy, release tarball already at hand | `bash scripts/install.sh [version]` |
 
-The CLI and the panel share the same replacement flow (backup → atomic replace → restart → rollback on failure).
-The only difference is who downloads the release package.
+The CLI and the panel share the exact same replacement routine
+(backup → atomic replace → restart → rollback on failure); they only differ in who downloads
+the release package.
 
-## Offline installation (intranet / machines without internet)
+## Offline install (air-gapped / intranet hosts)
 
-The installer itself does not depend on the internet; only three things do: resolving the latest version,
-downloading the release package, and cloning the AppStore repository. Offline mode skips all three —
-**everything else (deployment, database creation, systemd, admin initialization) is identical to an online install**.
+The installer itself needs no internet; only three steps do: resolving `latest`, downloading the
+release tarball, and cloning the AppStore repo. Offline mode skips all three — everything else
+(deploy, DB init, systemd, admin bootstrap) is identical to an online install.
 
 **1. Obtain the release tarball and `install.sh` on a machine with internet access**
 
 ```bash
 # download the release package (or grab it from the GitHub Release / mirror by hand)
-wget https://mirrors.zap.cn/zap/releases/zap-v1.5.0-linux-amd64.tar.gz
+wget https://mirrors.zap.cn/zap/releases/zap-v1.8.10-linux-amd64.tar.gz
 wget https://mirrors.zap.cn/zap/install.sh
 # move both files to the target host via USB / an internal file share / etc.
 ```
@@ -38,90 +39,90 @@ wget https://mirrors.zap.cn/zap/install.sh
 **2. Install on the target host from the local tarball**
 
 ```bash
-sudo bash install.sh --pkg ./zap-v1.5.0-linux-amd64.tar.gz --offline
+sudo bash scripts/install.sh --pkg ./zap-v1.8.10-linux-amd64.tar.gz --offline
 ```
-
-Key points:
-
-- The AppStore uses the seed package bundled in the release instead of cloning a remote repository;
-  it can be retried from the panel at any time.
-
-## Offline upgrade (intranet / machines without internet)
-
-A machine that already has ZAP installed upgrades from a local tarball — no need to re-run the installer.
-`zapupgrade` is already installed at `/usr/local/zap` (and on `PATH`); use its `--pkg` mode:
-
-```bash
-sudo zapupgrade upgrade --pkg ./zap-v1.5.0-linux-amd64.tar.gz --dir /usr/local/zap
-```
-
-`zapupgrade upgrade --pkg <package>` runs **the same replacement flow as an online upgrade**
-(backup → atomic replace → restart → automatic rollback → `zapupgrade rollback` available).
-Going offline only swaps "download" for "read a local file"; upgrade quality is identical to online.
-
-Offline upgrades reject these kinds of packages **before replacing any binary**
-(copying the wrong package offline is far more likely than downloading the wrong one):
-
-| Rejected | Why | How to fix |
-| --- | --- | --- |
-| Version cannot be parsed from the filename | Offline, the filename is the only source of metadata | Name it `zap-v<version>-linux-<arch>.tar.gz`, or specify the version with `--to` |
-| Package is for another architecture | Loading a wrong-architecture binary breaks the machine outright | Copy the release package for the matching architecture |
-| Package contains no binary | Usually you passed the outer bundle, not the release tarball | Use the `zap-v*.tar.gz` release package |
-| sha256 mismatch | Corrupted in transit, or wrong version | Re-copy; use `--no-verify` when you are certain |
-
-## CLI upgrade
-
-Requires root (it writes to `/usr/local/zap` and restarts services):
-
-```bash
-zapupgrade upgrade                   # upgrade to the latest version
-zapupgrade upgrade --to v1.0.12      # upgrade to a specific version
-zapupgrade upgrade --to 1.0.12 --force  # reinstall even if already on that version
-zapupgrade upgrade --pkg ./zap-v1.0.12-linux-amd64.tar.gz   # offline: use a local package
-```
-
-Flow: read the channel's `latest.txt` → download `zap-v<version>-linux-<arch>.tar.gz` → verify sha256
-(when a `.sha256` file of the same name exists remotely) → extract → back up the current binaries to
-`data/upgrade/backup/<timestamp>-<version>/` → atomic replace → restart `zapexec` then `zapd`.
-
-| Option | Description | Default |
-| --- | --- | --- |
-| `--to` | Target version: `latest` / `v1.2.3` / `1.2.3` | `latest` |
-| `--channel` | Update channel (mirror URL), same as in the panel's "System Update" | `https://mirrors.zap.cn/zap/releases` |
-| `--dir` | ZAP installation root | `/usr/local/zap` |
-| `--log` | Upgrade log (appended) | `data/upgrade/logs/run-cli-<timestamp>.log` |
-| `--force` | Install even when the target version is not newer than the current one | off |
-| `--pkg` | **Offline upgrade**: use a local release package, no network (version / architecture parsed from the filename) | none |
-| `--sha256` | Checksum for the local package (defaults to reading `<package>.sha256`; verification is skipped if neither exists) | none |
-| `--no-verify` | Skip sha256 verification of the local package | off |
 
 Notes:
 
-- When `--pkg` and `--to` are both given, `--to` wins for the version (a mismatch is logged),
-  but architecture is always derived from the filename — offline, the filename
-  is the only trustworthy metadata.
+- AppStore falls back to the seed packages shipped inside the release; retry the update from the panel
+
+## Offline upgrade (air-gapped / intranet hosts)
+
+A host that already has ZAP installed upgrades from a local tarball — no reinstall needed.
+`zapupgrade` is already installed at `/usr/local/zap` (and on `PATH`); use its `--pkg` mode:
+
+```bash
+sudo zapupgrade upgrade --pkg ./zap-v1.8.10-linux-amd64.tar.gz --dir /usr/local/zap
+```
+
+`zapupgrade upgrade --pkg <tarball>` runs **the same replace flow as an online upgrade**
+(backup → atomic replace → restart → auto-rollback on failure → `zapupgrade rollback`).
+Offline only swaps "download" for "read a local file"; the upgrade is just as safe.
+
+Offline upgrades reject these **before** any binary is replaced (copying the wrong file over
+is far more likely offline than a bad download):
+
+| Rejected | Why | What to do |
+| --- | --- | --- |
+| version unparseable from the filename | offline the filename is the only metadata | name it `zap-v<version>-linux-<arch>.tar.gz`, or pass `--to` |
+| wrong architecture | would brick the host | copy the tarball for this architecture |
+| no binaries inside | usually an outer bundle, not the release tarball | use the `zap-v*.tar.gz` release package |
+| sha256 mismatch | corrupted in transit, or wrong file | re-copy; `--no-verify` if you're sure |
+
+## CLI upgrade
+
+Must run as root (writes `/usr/local/zap` and restarts services):
+
+```bash
+zapupgrade upgrade                     # latest version
+zapupgrade upgrade --to v1.8.10        # specific version
+zapupgrade upgrade --to 1.8.10 --force # reinstall even if already on that version
+zapupgrade upgrade --pkg ./zap-v1.8.10-linux-amd64.tar.gz   # offline, from a local tarball
+```
+
+Flow: read `latest.txt` from the channel → download
+`zap-v<version>-linux-<arch>.tar.gz` → verify sha256 (when a sibling `.sha256` exists
+upstream) → unpack → back up the current binaries to
+`data/upgrade/backup/<timestamp>-<version>/` → atomic replace → restart `zapexec`, then `zapd`.
+
+| Flag | Meaning | Default |
+| --- | --- | --- |
+| `--to` | target version: `latest` / `v1.8.10` / `1.8.10` | `latest` |
+| `--channel` | update channel (mirror URL), same as the panel's channel; use `https://mirrors.zap.cn/zap/releases` for a China mirror | `https://github.com/zapsh/zap/releases` |
+| `--dir` | ZAP installation root | `/usr/local/zap` |
+| `--log` | upgrade log (append) | `data/upgrade/logs/run-cli-<timestamp>.log` |
+| `--force` | install even when the target is not newer | off |
+| `--pkg` | **offline upgrade**: use a local tarball, no network (version / arch from the filename) | none |
+| `--sha256` | expected hash for the local tarball (defaults to `<tarball>.sha256`; no hash → skip) | none |
+| `--no-verify` | skip the sha256 check for the local tarball | off |
+
+Notes:
+
+- With both `--pkg` and `--to`, the version comes from `--to` (a mismatch is logged), but the
+  architecture is always taken from the filename — offline, that is the trustworthy part.
 - The panel is briefly unavailable during the upgrade (`zapd` restarts last).
-- On non-systemd environments (Docker, bare processes started by `rundev.sh`) the binaries are replaced
-  successfully but not restarted automatically; the log says "please restart zapd manually".
-- A CLI upgrade does **not** write the `__ZAP_DONE__` marker used by the panel, so it leaves no run record
-  under "About ZAP → System Update".
+- Without systemd (docker, bare `rundev.sh` processes) the binaries are replaced but not
+  restarted; the log says a manual restart is required.
+- CLI upgrades do **not** emit the `__ZAP_DONE__` marker, so no run is recorded in
+  **System Update** history.
 
 ## Rollback
 
-Every upgrade backs up the old binaries automatically, so you can roll back directly:
+Every upgrade backs up the previous binaries first:
 
 ```bash
 zapupgrade rollback --list                     # list available backups
-zapupgrade rollback                            # roll back to the most recent backup
-zapupgrade rollback --to 1712345678-v1.0.12    # roll back to a specific backup
+zapupgrade rollback                            # roll back to the most recent one
+zapupgrade rollback --to 1712345678-v1.8.10    # roll back to a specific backup
 ```
 
-Backup directory: `/usr/local/zap/data/upgrade/backup/<timestamp>-<version>/` (changeable with `--dir`).
-Rollback likewise only restores binaries that actually exist in the backup, then restarts the corresponding services.
+Backup dir: `/usr/local/zap/data/upgrade/backup/<timestamp>-<version>/` (override with `--dir`).
+Rollback restores only the binaries actually present in the backup and restarts the matching
+services.
 
 ## Scripting (optional)
 
-Suited to cron or batch operations; requires a token issued from "Development → API Token" in the panel:
+Handy for cron or fleet ops; needs an API token issued in **Development → API Token**:
 
 ```bash
 curl -k -X POST https://127.0.0.1:2663/api/system/update/apply \
@@ -130,18 +131,36 @@ curl -k https://127.0.0.1:2663/api/system/update/log/<run_id> \
   -H "Authorization: Bearer $ZAP_TOKEN"
 ```
 
-Depends on zapd being online; if the panel is unavailable, use the CLI method above.
+Requires zapd to be reachable — use the CLI when the panel is down.
 
-## Before upgrading
+## Before Upgrading
 
 1. **Back up the database**: `cp data/zap.db data/zap.db.bak.$(date +%s)`
-   (CLI/panel upgrades snapshot `zap.db` into the backup directory and restore it on rollback,
-   but keeping an extra offline copy is still recommended).
-2. **Back up the configuration**: `cp -Rf /etc/zap/ /root/zap.bak.$(date +%s)`
-3. **Back up your sites**: if you use custom paths such as `/var/www`, `tar` them as well.
+   (panel/CLI upgrades snapshot `zap.db` into the backup directory and restore it on rollback,
+   but keeping an extra offline copy is still recommended)
+2. **Back up the config**: `cp -Rf /etc/zap/ /root/zap.bak.$(date +%s)`
+3. **Back up sites**: `tar` custom paths such as `/var/www` as well.
 
-## After upgrading
+## After Upgrading
 
-1. Open the panel and confirm the version shown on the dashboard matches the target version.
-2. Check that your cron jobs are still there.
-3. Compare the `nginx.conf` template against your custom snippets.
+1. Open the panel and confirm **Dashboard** shows the target version.
+2. Verify all cron tasks are still present.
+3. Diff your custom snippets against the new `nginx.conf` template.
+
+## Settings Moved Out of the Database
+
+Two settings are now stored as YAML files next to `zap.db` instead of SQL tables:
+
+| File | Contents |
+| --- | --- |
+| `data/server_env.yaml`   | environment snapshot (`auto`) + panel defaults (`conf`) |
+| `data/update_config.yaml` | auto-update switch / cron / channel / last check result |
+
+Both files are loaded at start-up (created with defaults when missing) and written back
+atomically immediately after every change; external edits are picked up by mtime without
+restarting the panel.
+
+These files replace the old `server_env` / `update_config` SQL tables, which are no longer
+read after the upgrade (any leftover tables are simply ignored, not migrated or dropped).
+The environment is re-detected on start-up and auto-update settings can be re-saved from
+**System Settings → About ZAP → System Update**.

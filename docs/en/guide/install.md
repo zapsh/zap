@@ -19,7 +19,10 @@ The install script only depends on `bash` and `wget`. It touches the network in 
 resolving the latest version, downloading the release package, and cloning the AppStore repository.
 
 ```bash
-# Community edition; admin password is generated randomly and printed
+# Download the installer (in the repository it lives at scripts/install.sh)
+wget -O install.sh https://mirrors.zap.cn/zap/install.sh
+
+# Admin password is generated randomly and printed
 sudo bash install.sh
 
 # Pin a version and set the admin credentials explicitly
@@ -38,6 +41,7 @@ When it finishes it prints the access URL `https://<server IP>:2663` together wi
 | `--pkg <path>` | Use a local release package instead of downloading |
 | `--offline` | Never access the internet |
 | `--lang <zh\|en>` | Language of the installer output (inferred from `$LANG`, falls back to Chinese; `ZAP_LANG` also works) |
+| `--install-runtime <none\|docker\|podman>` | Whether to install a container runtime automatically (default `none`; `ZAP_INSTALL_RUNTIME` also works) |
 
 The admin credentials can also be supplied via `ZAP_ADMIN_USER` / `ZAP_ADMIN_PASSWORD`
 (command-line options take precedence).
@@ -55,7 +59,7 @@ with internet access, then copy both to the intranet host:
 
 ```bash
 # on a machine with internet: download the release package (install.sh too, or grab it from the repo/mirror)
-wget https://mirrors.zap.cn/zap/releases/zap-v1.5.0-linux-amd64.tar.gz
+wget https://mirrors.zap.cn/zap/releases/zap-v1.8.10-linux-amd64.tar.gz
 wget https://mirrors.zap.cn/zap/install.sh
 # move both files to the target host via USB / an internal file share / etc.
 ```
@@ -63,7 +67,7 @@ wget https://mirrors.zap.cn/zap/install.sh
 On the target host:
 
 ```bash
-sudo bash install.sh --pkg ./zap-v1.5.0-linux-amd64.tar.gz --offline
+sudo bash install.sh --pkg ./zap-v1.8.10-linux-amd64.tar.gz --offline
 ```
 
 - Offline installation uses `install.sh --pkg <release package> --offline`; the package must be given
@@ -76,7 +80,7 @@ For a machine that already has ZAP installed, copy the new release tarball over 
 installed `zapupgrade` directly (no need to re-run the installer):
 
 ```bash
-sudo zapupgrade upgrade --pkg ./zap-v1.5.0-linux-amd64.tar.gz
+sudo zapupgrade upgrade --pkg ./zap-v1.8.10-linux-amd64.tar.gz
 ```
 
 It goes through exactly the same replacement flow as an online upgrade
