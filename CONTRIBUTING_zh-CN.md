@@ -112,6 +112,20 @@ gh auth login
 > git push --force-with-lease origin feat/xxx
 > ```
 
+#### 第 3 步补充：PR 提交后微修（`--amend`）
+
+PR 已提交、评审中需要改一两行或补个文件时，不必新建 commit，用 `--amend` 把改动并入**最后一个 commit** 并强推，PR 会自动更新：
+
+```bash
+./pr.sh --amend                  # 并入上一个 commit，保留原提交信息
+./pr.sh --amend "fix: 处理评审意见"  # 并入上一个 commit，同时改提交信息
+```
+
+- 会把工作区所有改动（含新增文件）一起并入；工作区干净时若带消息，则只改提交信息。
+- 用 `git push --force-with-lease` 强推：远端分支若被他人更新会拒绝覆盖，避免误伤。
+- **PR 一旦合并，`--amend` 会自动拒绝**（通过 `gh` 查 PR 状态，或检测提交是否已进 `upstream/main`），避免微修落到已关闭的 PR 上变成僵尸分支；此时应 `./pr.sh --start <branch>` 开新分支。
+- 若分支有多个 commit，`--amend` 只改最后一个（HEAD）；要改更早的提交需手动 `git rebase -i`。
+
 #### 第 4 步：PR 合并后收尾
 
 ```bash
@@ -208,6 +222,7 @@ export COS_ID=xxx COS_KEY=xxx
 | 同步上游（推荐） | `./pr.sh --sync` |
 | 开功能分支（推荐） | `./pr.sh --start feat/xxx` |
 | 提交 + 推送 + 开 PR（推荐） | `./pr.sh --finish "feat: xxx"` |
+| PR 微修并入上个 commit（推荐） | `./pr.sh --amend ["msg"]` |
 | PR 合并后收尾（推荐） | `./pr.sh --land` |
 | 同步上游（手动） | `git checkout main && git pull --tags upstream main && git push origin main` |
 | 开功能分支（手动） | `git checkout -b feature/xxx` |

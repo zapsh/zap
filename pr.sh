@@ -5,10 +5,11 @@
 #   ./pr.sh --sync                  # 同步官方 main -> 本地 main -> fork origin main
 #   ./pr.sh --start feat/xxx        # 从最新 upstream/main 拉开发分支（纯 git，不碰版本号）
 #   ./pr.sh --finish ["feat: xxx"]  # 自动提交改动、rebase upstream、push fork、向官方开 PR
+#   ./pr.sh --amend ["feat: xxx"]   # PR 提交后微修：把改动并入上一个 commit 并强推（PR 自动更新）
 #   ./pr.sh --land                  # PR 合并后：同步 main，清理本地与远端开发分支
 #
 # Usage:
-#   ./pr.sh [--sync | --start <branch> | --finish ["msg"] | --land]
+#   ./pr.sh [--sync | --start <branch> | --finish ["msg"] | --amend ["msg"] | --land]
 #
 # Env:
 #   BASE_BRANCH    base branch on upstream (default: main)
@@ -35,6 +36,7 @@ UPSTREAM_REPO="${UPSTREAM_REPO:-zapsh/zap}"
 ACTION=""
 BRANCH_NAME=""
 FINISH_MSG=""
+AMEND_MSG=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -52,6 +54,12 @@ while [[ $# -gt 0 ]]; do
                 ""|-*) shift ;;
                 *) FINISH_MSG="$2"; shift 2 ;;
             esac ;;
+        --amend)
+            ACTION="amend"
+            case "${2:-}" in
+                ""|-*) shift ;;
+                *) AMEND_MSG="$2"; shift 2 ;;
+            esac ;;
         --land) ACTION="land"; shift ;;
         -h|--help)
             sed -n '/^# Usage:/,/^# __END_USAGE__/p' "$0" | sed 's/^#* *//' | sed '/^__END_USAGE__/d'
@@ -60,7 +68,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[ -n "$ACTION" ] || die "请指定动作：--sync | --start <branch> | --finish [\"msg\"] | --land（--help 查看用法）"
+[ -n "$ACTION" ] || die "请指定动作：--sync | --start <branch> | --finish [\"msg\"] | --amend [\"msg\"] | --land（--help 查看用法）"
 
 git rev-parse --git-dir >/dev/null 2>&1 || die "不在 git 仓库内"
 
@@ -173,6 +181,50 @@ case "$ACTION" in
             echo "  https://github.com/$UPSTREAM_REPO/compare/$BASE_BRANCH...$FORK_OWNER:$cur"
         fi
         info "PR 合并后回本分支目录跑 ./pr.sh --land 收尾"
+        ;;
+
+    amend)
+        cur=$(git rev-parse --abbrev-ref HEAD)
+        [ "$cur" != "$BASE_BRANCH" ] || die "--amend 应在开发分支上执行（当前在 $BASE_BRANCH）"
+
+        # PR 已合并则不能再 amend：改写后的提交进不了已合并的 PR，只会污染 fork 分支
+        if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+            merged_pr=$(gh pr list --repo "$UPSTREAM_REPO" --head "$FORK_OWNER:$cur" \
+                --state merged --json number -q '.[0].number' 2>/dev/null || true)
+            [ -n "$merged_pr" ] \
+                && die "PR #$merged_pr 已合并，不能再 amend；微修请用 ./pr.sh --start <branch> 开新分支"
+        fi
+        # 无 gh 时的兜底：分支提交已进 upstream/main（非 squash 合并）说明已合并
+        git fetch -q upstream "$BASE_BRANCH" 2>/dev/null || true
+        if git merge-base --is-ancestor HEAD "upstream/$BASE_BRANCH" 2>/dev/null; then
+            die "当前分支的提交已在 upstream/$BASE_BRANCH 中（PR 已合并），不能再 amend；微修请用 ./pr.sh --start <branch> 开新分支"
+        fi
+
+        ahead=$(git rev-list --count "upstream/$BASE_BRANCH..$cur" 2>/dev/null || echo 0)
+        [ "$ahead" -gt 0 ] || die "当前分支相对 upstream/$BASE_BRANCH 没有提交，无内容可 amend"
+        [ "$ahead" -eq 1 ] || warn "当前分支有 $ahead 个提交，--amend 只会并入最后一个 commit（HEAD）"
+
+        # 微修：把工作区所有改动（含新增文件）并入最后一个 commit；不传 msg 则保留原信息
+        if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            if [ -n "$AMEND_MSG" ]; then
+                git commit -q --amend -m "$AMEND_MSG"
+                ok "已并入上一个 commit（提交信息改为：$AMEND_MSG）"
+            else
+                git commit -q --amend --no-edit
+                ok "已并入上一个 commit（保留原提交信息）"
+            fi
+        elif [ -n "$AMEND_MSG" ]; then
+            git commit -q --amend -m "$AMEND_MSG"
+            ok "已修改上一个 commit 的提交信息：$AMEND_MSG"
+        else
+            die "工作区干净且未提供提交信息，无需 amend"
+        fi
+
+        # --force-with-lease：远端分支若被他人更新会拒绝强推，避免覆盖
+        git push --force-with-lease origin "$cur" \
+            || die "强推失败（远端 $cur 可能有新提交：git fetch origin $cur 核对后再重试）"
+        ok "已强推 $cur -> $FORK_REPO，已开的 PR 会自动更新"
         ;;
 
     land)
