@@ -6074,14 +6074,14 @@ const enUS: Messages = {
       'On: /njs/a is forwarded to the backend as /a (proxy_pass with URI). Enable when the app only serves /.',
     appStripPrefix: 'Strip mount prefix',
     locMatchModeTip:
-      'Match mode: /path prefix (default, hits the path and its subpaths), = /path exact (only the path itself), ^~ /path prefer (skips later regex), ~ regex (case-sensitive), ~* regex (case-insensitive). Regex mode takes an expression as the path (e.g. \\.(gif|jpg|png)$ to match by filename) and does NOT need a leading /',
+      "Match mode: /path prefix (default, hits the path and its subpaths), = /path exact (only the path itself), ^~ /path prefer (skips later regex), ~ regex (case-sensitive), ~* regex (case-insensitive). Regex mode takes an expression as the path (e.g. \\.(gif{'|'}jpg{'|'}png)$ to match by filename) and does NOT need a leading /",
     matchPrefix: '/path prefix: hits the path and all subpaths (default)',
     matchExact: '= /path exact: only /path itself, not subpaths like /api-docs',
     matchPrefer: '^~ /path prefer: after a hit, later regex locations are skipped (fastest)',
     matchRegex:
-      '~ regex (case-sensitive): path is a regular expression, no leading / required, e.g. \\.(gif|jpg|png)$ to match by filename, /\\.git/ to block the VCS dir',
+      "~ regex (case-sensitive): path is a regular expression, no leading / required, e.g. \\.(gif{'|'}jpg{'|'}png)$ to match by filename, /\\.git/ to block the VCS dir",
     matchRegexNocase:
-      '~* regex (case-insensitive): same as above, e.g. \\.(gif|jpg|png)$ ignoring case to match image extensions',
+      "~* regex (case-insensitive): same as above, e.g. \\.(gif{'|'}jpg{'|'}png)$ ignoring case to match image extensions",
     appNoSite: 'No site available',
     appNoSiteTip: 'No site yet — switch to "Domain" to create a reverse-proxy site',
     appQuotaTotal: '{used}/{max} apps deployed',
@@ -6167,7 +6167,6 @@ const enUS: Messages = {
     tabSecurity: 'Security',
     secLoadFailed:
       'Failed to load security settings: update and restart the backend (API /site/security unavailable)',
-    secSaveWithSite: 'Configure it here; it is saved together with the site (applied on save)',
     secWaf: 'WAF',
     secWafMode: 'WAF mode',
     secWafModeOn: 'Blocking (SecRuleEngine On)',
@@ -6195,7 +6194,7 @@ const enUS: Messages = {
     secReqBurstHint: 'Extra requests tolerated in a burst before rejecting',
     secDryRun: 'Dry run',
     secDryRunHint: 'Log hits only, do not block — observe before enforcing',
-    secWhitelist: 'Rate-limit / WAF whitelist',
+    secWhitelist: 'Rate/WAF whitelist',
     secWhitelistPh: '10.0.0.0/8, 1.2.3.4',
     secWhitelistHint:
       'IP or CIDR, comma/newline separated; exempt from rate limit and WAF (admin only)',
@@ -6208,9 +6207,10 @@ const enUS: Messages = {
     secAntiHotlinkHint:
       'Block off-site Referer from directly hotlinking static assets (images/archives) with 403',
     secAntiHotlinkExts: 'Protected extensions',
-    secAntiHotlinkExtsPh: 'jpg|png (empty = built-in default list)',
-    secAntiHotlinkExtsHint: 'Pipe-separated, e.g. jpg|png|gif; only these extensions are protected',
-    secAntiHotlinkRefs: 'Extra allowed referers',
+    // Note: vue-i18n treats literal | as plural delimiter; escape as {'|'} or only the 2nd segment shows
+    secAntiHotlinkExtsPh: "jpg{'|'}jpeg{'|'}png{'|'}gif{'|'}webp{'|'}zip{'|'}rar{'|'}mp4 (empty = built-in default list)",
+    secAntiHotlinkExtsHint: "Pipe-separated, e.g. jpg{'|'}png{'|'}gif; only these extensions are protected",
+    secAntiHotlinkRefs: 'Allowed referers',
     secAntiHotlinkRefsPh: '*.example.com (space-separated, appended after same-site domains)',
     secAntiHotlinkRefsHint:
       'Cross-site sources allowed to hotlink, e.g. a CDN domain; empty = same-site only',
@@ -6227,8 +6227,7 @@ const enUS: Messages = {
     indexFilesPhProxy: 'Not applicable to reverse proxy sites',
     siteNamePlaceholder: 'Leave empty to use the first domain by default',
     formDomains: 'Domains',
-    domainsPlaceholder: 'Type a domain and press Enter to add; multiple allowed',
-    domainDirTip: 'The first domain is used to auto-generate the site directory name below',
+    domainsPlaceholder: 'Type a domain and press Enter; separate multiple with space/comma',
     formIps: 'Bound IPs',
     ipsPlaceholder: 'Type an IP and press Enter to add; multiple IPv4 / IPv6 supported',
     ipDefaultVirtual: 'Default virtual IP (host default, no explicit bind)',
@@ -6240,8 +6239,7 @@ const enUS: Messages = {
     customRootTip:
       'The selected directory will be used directly as the document root (no default index.html is written and permissions are unchanged).',
     switchToAuto: 'Switch back to auto-create (creates the directory if missing)',
-    autoRootTip:
-      'The directory lives under the owner home directory ({prefix}): after entering the first domain, the domain itself is used as the directory name (e.g. example.com), and you can change it. If the directory is missing it is created automatically when the site is created, without overwriting existing files.',
+    autoRootTip: 'Under {prefix}, named after the first domain by default (editable); created automatically if missing.',
     legacyRootTip:
       'This site current document root {root} is outside the home directory: leave the field above unchanged to keep it, or enter a new directory to migrate the document root into the home directory (files in the old directory are not moved automatically).',
     on: 'On',
@@ -6260,8 +6258,7 @@ const enUS: Messages = {
       'No certificates available: create one owned by this site under SSL/TLS → Certificates first',
     certOptionLabel: '{name} ({domains})',
     certNoDomains: 'no domains recorded',
-    certTip:
-      "Certificates are managed centrally under SSL/TLS → Certificates (upload / self-signed / Let's Encrypt) and isolated by owner: this site can only bind a certificate owned by its owner (admins / resellers can assign the certificate to that user first). Once bound, the site listens on 443 for HTTPS; clearing the selection unbinds it and falls back to HTTP only.",
+    certTip: 'Certificates are managed under SSL/TLS → Certificates; selecting one enables HTTPS.',
     certInfo: 'Certificate Info',
     certName: 'Certificate Name',
     certDomains: 'Covered Domains',
@@ -6269,9 +6266,8 @@ const enUS: Messages = {
     certExpired: '(expired)',
     certMissTip:
       'The following domains are not covered by this certificate and will trigger warnings over https: {domains}',
-    formForceHttps: 'Redirect HTTP to HTTPS',
-    forceHttpsTip:
-      'When enabled, requests to http:// (port 80) are automatically 301-redirected to https://; make sure the selected certificate covers all domains of this site, otherwise uncovered domains will not work.',
+    formForceHttps: 'HTTP → HTTPS',
+    forceHttpsTip: 'When enabled, HTTP requests are 301-redirected to HTTPS (certificate must cover the site domains).',
     tlsAdvanced: 'TLS Advanced Settings',
     tlsProtocols: 'TLS Protocol Versions',
     notRecommended: ' (not recommended)',
@@ -6305,7 +6301,7 @@ const enUS: Messages = {
     locOrderTip:
       'A reverse proxy site needs at least one location / as the default forward (the template generates it automatically); nginx matches the longest prefix, so order rules from specific paths to "/" top-down',
     locPathPlaceholder: 'Path, e.g. / or /api',
-    locRegexPlaceholder: 'Regex, e.g. \\.(gif|jpg|png)$ to match by filename, or \\.php$',
+    locRegexPlaceholder: "Regex, e.g. \\.(gif{'|'}jpg{'|'}png)$ to match by filename, or \\.php$",
     locRegexTip:
       "Regex mode: the path is a regular expression, no leading / required; escape dots with \\. and it renders as a location ~* <expr> {'{}'} block",
     locTargetRedirect: 'e.g. https://example.com/$request_uri',
@@ -6314,8 +6310,6 @@ const enUS: Messages = {
     staticMount: 'Mount mode',
     staticAliasTip: 'alias: replaces the location path (/static/a.png → dir/a.png)',
     staticRootTip: 'root: appends the location path (/static/a.png → dir/static/a.png)',
-    extraDirectives: 'Extra directives',
-    extraDirectivesTip: '(whitelisted nginx directives; values validated server-side)',
     extraKeyPlaceholder: 'Pick a directive',
     addExtra: 'Directive',
     staticPreset: 'Static asset preset',
@@ -6372,9 +6366,12 @@ const enUS: Messages = {
       'Click an example to generate a common rule. "Pseudo-static" examples add/replace a location / raw rule; "Location rule" examples append a location directly',
     presetCatPseudo: 'Pseudo-static (PHP)',
     presetCatLoc: 'Common Location rules',
+    presetGeneric: 'Generic',
     presetThinkphp: 'ThinkPHP',
     presetCodeigniter: 'CodeIgniter',
     presetLaravel: 'Laravel',
+    presetSymfony: 'Symfony',
+    presetYii: 'Yii',
     presetWordpress: 'WordPress',
     presetStaticCache: 'Static asset cache',
     presetDenyHidden: 'Block hidden files',

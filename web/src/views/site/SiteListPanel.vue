@@ -800,6 +800,20 @@ function maybeAutoDirByDomain() {
   lastAutoDir.value = rel
 }
 
+/** 域名支持一次粘贴/输入多个（空格、逗号、分号、换行分隔），拆成独立 tag 并去重 */
+function normalizeDomains() {
+  const out: string[] = []
+  for (const raw of form.domains) {
+    for (const part of String(raw).split(/[\s,，;；\r\n]+/)) {
+      const d = part.trim()
+      if (d && !out.includes(d)) out.push(d)
+    }
+  }
+  if (out.length !== form.domains.length || out.some((d, i) => d !== form.domains[i])) {
+    form.domains = out
+  }
+}
+
 // 编辑时：若站点当前 PHP 实例已不在运行列表（管理员已停用），追加禁用选项以便展示并可改选
 const stalePhpInstance = computed(() => {
   const v = form.php_instance
@@ -1245,9 +1259,12 @@ function onLocationKindChange(loc: LocationSpec) {
   if (loc.kind === 'deny') {
     loc.code = loc.code && denyCodes.includes(loc.code) ? loc.code : 403
     loc.target = ''
+    // deny/redirect 以 return 终止请求，raw 里的 rewrite 等不会执行，切类型时清掉残留
+    loc.raw = ''
   } else if (loc.kind === 'redirect') {
     loc.code = loc.code && redirectCodes.includes(loc.code) ? loc.code : 301
     if (!loc.target) loc.target = 'https://'
+    loc.raw = ''
   } else if (loc.kind === 'proxy') {
     loc.code = 0
     if (!loc.target) loc.target = ''
@@ -1732,7 +1749,7 @@ async function submitForm() {
         code: l.kind === 'redirect' || l.kind === 'deny' ? l.code : 0,
         ws: l.kind === 'proxy' ? !!l.ws : false,
         strip_prefix: l.kind === 'proxy' ? !!l.strip_prefix : false,
-        raw: l.raw || '',
+        raw: l.kind === 'deny' || l.kind === 'redirect' ? '' : l.raw || '',
         conn_timeout: l.kind === 'proxy' ? l.conn_timeout || 0 : 0,
         read_timeout: l.kind === 'proxy' ? l.read_timeout || 0 : 0,
         send_timeout: l.kind === 'proxy' ? l.send_timeout || 0 : 0,
@@ -2416,7 +2433,7 @@ onMounted(() => {
       :close-on-click-modal="false"
       class="site-drawer site-form-drawer"
     >
-      <el-form label-width="118px" class="site-form site-tabs-form" @submit.prevent>
+      <el-form label-width="126px" class="site-form site-tabs-form" @submit.prevent>
         <el-tabs v-model="activeTab" type="border-card" class="site-tabs">
           <!-- 基础设置 -->
           <el-tab-pane :label="t('site.tabBase')" name="base">
@@ -2468,13 +2485,13 @@ onMounted(() => {
                 :reserve-keyword="false"
                 :placeholder="t('site.domainsPlaceholder')"
                 style="width: 100%"
+                @change="normalizeDomains"
               >
                 <el-option v-for="d in form.domains" :key="d" :value="d" :label="d" />
               </el-select>
               <div v-if="domainConflictHint" class="form-tip domain-dup-tip">
                 {{ domainConflictHint }}
               </div>
-              <div v-else class="form-tip">{{ t('site.domainDirTip') }}</div>
             </el-form-item>
 
             <el-form-item :label="t('site.formIps')">
@@ -2732,8 +2749,6 @@ onMounted(() => {
                     <!-- 附加指令：白名单内动态增删（值格式由服务端校验） -->
                     <div v-if="loc.adv && loc.kind !== 'raw'" class="loc-extra">
                       <div class="adv-row adv-col">
-                        <span class="adv-label">{{ t('site.extraDirectives') }}</span>
-                        <div class="form-tip">{{ t('site.extraDirectivesTip') }}</div>
                         <div v-for="(d, j) in loc.extra || []" :key="j" class="extra-row">
                           <el-select
                             v-model="d.key"
@@ -2794,8 +2809,9 @@ onMounted(() => {
                             />
                           </el-select>
                         </div>
-                      <!-- 高级代理 raw 自由指令体（与白名单附加指令并存，可写 rewrite 等自定义规则） -->
-                      <div class="loc-raw-adv">
+                      <!-- 高级代理 raw 自由指令体（与白名单附加指令并存，可写 rewrite 等自定义规则）；
+                           deny/redirect 以 return 终止请求，raw 里的指令不会执行，故不展示 -->
+                      <div v-if="loc.kind !== 'deny' && loc.kind !== 'redirect'" class="loc-raw-adv">
                         <span class="adv-label">
                           {{ t('site.advRaw') }}
                           <span class="form-tip">{{ t('site.advRawTip') }}</span>
@@ -3320,13 +3336,6 @@ onMounted(() => {
               :closable="false"
               :title="t('site.secWafNotReady')"
               :description="capsBlockers.join('；')"
-              style="margin-bottom: 12px"
-            />
-            <el-alert
-              v-else
-              type="info"
-              :closable="false"
-              :title="t('site.secSaveWithSite')"
               style="margin-bottom: 12px"
             />
             <el-form-item :label="t('site.secWaf')">
