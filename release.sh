@@ -510,6 +510,7 @@ if [ "$WITH_TAG" -eq 1 ]; then
     echo "  Tag:       v$VERSION (pushed)"
     echo "  next:      GitHub Release 发布后，单独跑 ./release.sh $VERSION --sync 做镜像"
     echo "              （latest.txt / 安装脚本 / 包体 -> COS + Cloudflare）"
+    echo "  next:      若只想同步 latest.txt（不重传包体/脚本），跑 ./release.sh $VERSION --sync-tag"
 else
     echo "  Tag:       (none; run with --tag to release)"
     if [ "$NO_BRANCH" -ne 1 ]; then
