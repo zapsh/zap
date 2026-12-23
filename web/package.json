@@ -1,6 +1,6 @@
 {
   "name": "zap-admin-vue3",
-  "version": "2.1.3",
+  "version": "2.1.5",
   "description": "A Vue 3 admin template with Element Plus, Pinia, and Vite.",
   "build-date": "",
   "author": "Zap Team <z@zap.cn>",

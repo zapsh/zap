@@ -439,7 +439,12 @@ fn render_location_body(
         _ => {}
     }
     // raw 自由指令体（高级代理 / raw 类型共用；逐行原样输出，同步前已校验）
-    if !l.raw.trim().is_empty() {
+    // deny / redirect 以 return 终止请求，raw 指令不会执行，禁止渲染（校验侧也会拒绝）
+    let kind_is_return = matches!(
+        l.kind.trim().to_lowercase().as_str(),
+        "deny" | "redirect"
+    );
+    if !kind_is_return && !l.raw.trim().is_empty() {
         for line in l.raw.lines() {
             b.push_str("        ");
             b.push_str(line);
@@ -2030,6 +2035,34 @@ mod loc_extra_tests {
         assert!(body.contains("gzip on;"), "{body}");
     }
 
+    /// deny / redirect 的 return 会终止请求：校验拒绝 raw，渲染也不输出 raw，
+    /// 但白名单附加指令（如 access_log off / add_header always）仍保留
+    #[test]
+    fn deny_and_redirect_reject_raw_but_allow_extra() {
+        for (kind, target, code) in [
+            ("deny", "", 403),
+            ("redirect", "https://example.com", 301),
+        ] {
+            let mut l = LocationSpec {
+                path: "/blocked".to_string(),
+                kind: kind.to_string(),
+                target: target.to_string(),
+                code,
+                raw: "rewrite ^/x /y;".to_string(),
+                extra: vec![d("access_log", "off")],
+                ..Default::default()
+            };
+            let err = validate(vec![proxy_root(), l.clone()]).unwrap_err();
+            assert!(err.contains("不支持 raw"), "{kind} => {err}");
+            l.raw.clear();
+            validate(vec![proxy_root(), l.clone()]).unwrap();
+            let body = render_location_body(&l, 0, 1, false, false);
+            assert!(body.contains("return "), "{kind} => {body}");
+            assert!(body.contains("access_log off;"), "{kind} => {body}");
+            assert!(!body.contains("rewrite ^/x"), "{kind} => {body}");
+        }
+    }
+
     /// 白名单之外一律拒绝：否则能塞进 proxy_pass / alias 绕过路径校验
     #[test]
     fn extra_directives_reject_keys_outside_whitelist() {
@@ -2400,6 +2433,13 @@ fn validate_vhost_cfg(
             }
         }
         let kind = l.kind.trim().to_lowercase();
+        // deny / redirect 以 return 终止请求，raw 指令不会执行；同时绕过了 raw 分支的安全校验，
+        // 因此直接拒绝这两种类型携带 raw（确需加响应头/关日志请用附加指令白名单）。
+        if matches!(kind.as_str(), "deny" | "redirect") && !l.raw.trim().is_empty() {
+            return Err(format!(
+                "{kind} 类型的 location 不支持 raw 自由指令体（return 会终止请求，raw 不会生效）"
+            ));
+        }
         match kind.as_str() {
             "proxy" => {
                 let t = l.target.trim();
