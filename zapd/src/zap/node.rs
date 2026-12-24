@@ -126,6 +126,58 @@ pub async fn fetch_network_rates(
     Ok((rx / 10.0, tx / 10.0))
 }
 
+/// 把节点 `/system/config/processes` 的 `data` 折算成前端 `NodeProcess` 数组
+/// （纯函数，便于单测）。
+///
+/// 节点的 `data` 是 `{"processes": [...]}`，每项由 zapexec `process.list` 从
+/// `ps -eo pid,user,pcpu,pmem,stat,etime,args --sort=-pcpu` 解析而来：
+/// `{pid, user, pcpu:"10.2", pmem:"1.5", stat, etime, cmd}`。
+/// 注意 pcpu / pmem 是字符串百分比，需转成数值；命令在 `cmd` 而非 `name`。
+/// 同时兼容直接是数组的形态与 name / cpu_usage / memory_usage 等别名。
+pub fn parse_top_processes(data: &Value) -> Vec<Value> {
+    let items = data
+        .get("processes")
+        .and_then(|v| v.as_array())
+        .or_else(|| data.as_array());
+    let Some(items) = items else {
+        return Vec::new();
+    };
+    let to_num = |v: &Value| -> Value {
+        if let Some(n) = v.as_f64() {
+            return json!(n);
+        }
+        if let Some(s) = v.as_str() {
+            if let Ok(n) = s.trim().parse::<f64>() {
+                return json!(n);
+            }
+        }
+        json!(0)
+    };
+    let mut procs: Vec<Value> = items
+        .iter()
+        .map(|p| {
+            json!({
+                "pid": p.get("pid").cloned().unwrap_or(json!(0)),
+                "name": p.get("cmd").or_else(|| p.get("name"))
+                    .or_else(|| p.get("comm"))
+                    .or_else(|| p.get("process_name")).cloned().unwrap_or(json!("")),
+                "cpu": to_num(&p.get("pcpu").or_else(|| p.get("cpu_usage"))
+                    .or_else(|| p.get("cpu")).cloned().unwrap_or(json!(0))),
+                "memory": to_num(&p.get("pmem").or_else(|| p.get("memory_usage"))
+                    .or_else(|| p.get("memory")).or_else(|| p.get("mem"))
+                    .cloned().unwrap_or(json!(0))),
+            })
+        })
+        .collect();
+    procs.sort_by(|a, b| {
+        let ca = a.get("cpu").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let cb = b.get("cpu").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        cb.partial_cmp(&ca).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    procs.truncate(10);
+    procs
+}
+
 /// Top 进程快照（Admin）：只保留前 10 个，字段统一成 pid / name / cpu / memory。
 pub async fn fetch_top_processes(
     base: &str,
@@ -133,24 +185,12 @@ pub async fn fetch_top_processes(
     insecure: bool,
 ) -> Result<Vec<Value>, String> {
     let data = api_get(base, token, insecure, "/system/config/processes").await?;
-    let Some(items) = data.as_array() else {
-        return Ok(Vec::new());
-    };
-    Ok(items
-        .iter()
-        .take(10)
-        .map(|p| {
-            json!({
-                "pid": p.get("pid").cloned().unwrap_or(json!(0)),
-                "name": p.get("name").or_else(|| p.get("comm"))
-                    .or_else(|| p.get("process_name")).cloned().unwrap_or(json!("")),
-                "cpu": p.get("cpu_usage").or_else(|| p.get("cpu"))
-                    .cloned().unwrap_or(json!(0)),
-                "memory": p.get("memory_usage").or_else(|| p.get("memory"))
-                    .or_else(|| p.get("mem")).cloned().unwrap_or(json!(0)),
-            })
-        })
-        .collect())
+    if data.get("processes").and_then(|v| v.as_array()).is_none()
+        && data.as_array().is_none()
+    {
+        return Err("进程接口返回格式异常（缺少 processes 数组）".to_string());
+    }
+    Ok(parse_top_processes(&data))
 }
 
 /// 一次采集得到的节点快照（已折算成百分比，与本机 `system_stats` 同量纲）。
@@ -1107,6 +1147,43 @@ pub async fn check_alerts() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// 节点 `/system/config/processes` 返回 `{"processes": [...]}`，且 pcpu/pmem
+    /// 是字符串、命令在 cmd：这是集群进程快照一直显示「暂无进程数据」的根因。
+    #[test]
+    fn parse_top_processes_reads_processes_object_and_ps_fields() {
+        let data = json!({
+            "processes": [
+                {"pid": 10, "user": "root", "pcpu": "2.5", "pmem": "0.4",
+                 "stat": "S", "etime": "01:02", "cmd": "/usr/bin/nginx: worker"},
+                {"pid": 20, "user": "root", "pcpu": "40.8", "pmem": "12.3",
+                 "stat": "R", "etime": "00:10", "cmd": "python3 app.py"}
+            ]
+        });
+        let procs = parse_top_processes(&data);
+        assert_eq!(procs.len(), 2);
+        assert_eq!(procs[0], json!({
+            "pid": 20, "name": "python3 app.py", "cpu": 40.8, "memory": 12.3
+        }));
+        assert_eq!(procs[1]["name"], "/usr/bin/nginx: worker");
+        assert_eq!(procs[1]["cpu"], 2.5);
+    }
+
+    #[test]
+    fn parse_top_processes_keeps_top10_by_cpu_and_accepts_aliases() {
+        let items: Vec<Value> = (0..15)
+            .map(|i| json!({
+                "pid": i, "name": format!("p{i}"),
+                "cpu_usage": (i as f64), "memory_usage": 1.0
+            }))
+            .collect();
+        let procs = parse_top_processes(&json!(items));
+        assert_eq!(procs.len(), 10);
+        assert_eq!(procs[0]["pid"], 14);
+        assert_eq!(procs[0]["cpu"], 14.0);
+        assert_eq!(procs[9]["pid"], 5);
+        assert_eq!(parse_top_processes(&json!({})).len(), 0);
+    }
 
     #[test]
     fn normalize_base_fills_scheme_and_strips_noise() {
