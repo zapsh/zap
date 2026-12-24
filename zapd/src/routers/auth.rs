@@ -407,10 +407,10 @@ pub async fn login(
 pub async fn logout(
     claims: ValidatedClaims,
 ) -> Result<(HeaderMap, Json<serde_json::Value>), ZapError> {
-    // 登出即让当前凭据失效：JWT 是无状态的，无法单条吊销，只能把会话版本号 +1，
-    // 使已签发的面板 token、Web 应用 Cookie、静态 API Token 在下次请求时一律判为已下线。
+    // 登出只失效面板 JWT 会话（JWT 无状态，靠 jwt_version +1 作废旧 token 与 Web 应用 Cookie）；
+    // 不动静态 API Token——集群主控用静态 Token 轮询受控端，不能因管理员登出而让节点凭据失效。
     // 浏览器 Cookie 由 clear_session_cookie 清除；当前设备同样被踢出（登出即退出）。
-    let _ = session::bump(claims.id as i64).await;
+    let _ = session::bump_jwt(claims.id as i64).await;
     Ok((
         clear_session_cookie(),
         Json(json!({

@@ -32,7 +32,7 @@ pub struct Claims {
     pub exp: u64,      // 过期时间
     pub roles: String, // 用户角色，逗号分隔
 
-    /// 用于校验 JWT 签名：若会话版本号落后于库中当前值，则拒绝该 JWT。
+    /// 用于校验 JWT 签名：若 JWT 会话版本号落后于 `user.jwt_version`，则拒绝该 JWT。
     #[serde(default, rename = "tv")]
     pub token_version: i64,
     /// 凭据作用域：`''` 普通用户 Token，`'sudo'` 代登录票据。
@@ -96,7 +96,7 @@ pub fn generate_jwt_token_with_expire(
         id,
         exp: now_secs + expire,
         roles: roles.to_string(),
-        token_version: crate::zap::session::version_of(id),
+        token_version: crate::zap::session::jwt_version_of(id),
         scope: String::new(),
     };
     let secure_key = &config::get_config().read().unwrap().jwt.jwt_secure;
@@ -124,7 +124,7 @@ pub fn refresh_jwt_token(orig: &Claims, expire: u64) -> Result<String, Error> {
         id: orig.id,
         exp: now_secs + expire,
         roles: orig.roles.clone(),
-        token_version: crate::zap::session::version_of(orig.id),
+        token_version: crate::zap::session::jwt_version_of(orig.id),
         scope: orig.scope.clone(),
     };
     let secure_key = &config::get_config().read().unwrap().jwt.jwt_secure;
@@ -164,7 +164,7 @@ pub fn generate_scoped_jwt(
         id,
         exp: now_secs + expire,
         roles: roles.to_string(),
-        token_version: crate::zap::session::version_of(id),
+        token_version: crate::zap::session::jwt_version_of(id),
         scope: scope.to_string(),
     };
     let secure_key = &config::get_config().read().unwrap().jwt.jwt_secure;
@@ -219,7 +219,7 @@ pub fn decode_verified(raw_token: &str) -> Option<Claims> {
     )
     .ok()?
     .claims;
-    if crate::zap::session::version_of(claims.id) > claims.token_version {
+    if crate::zap::session::jwt_version_of(claims.id) > claims.token_version {
         return None;
     }
     Some(claims)
@@ -310,8 +310,8 @@ async fn extract_claims(parts: &mut Parts) -> Result<Claims, AuthError> {
     };
 
     let claims = token_data.claims;
-    // 「下线所有设备」后，此前签发的 token 版本号落后，一律作废
-    if crate::zap::session::version_of(claims.id) > claims.token_version {
+    // 登出 / 下线所有设备 / 改密后，此前签发的 JWT 会话版本号落后，一律作废
+    if crate::zap::session::jwt_version_of(claims.id) > claims.token_version {
         audit_auth_denied(parts, "revoked").await;
         return Err(AuthError::TokenRevoked);
     }
@@ -397,9 +397,9 @@ async fn resolve_api_token(raw: &str) -> Option<Claims> {
     .ok()?;
     let r = row?;
 
-    // 静态 Token 与 JWT 走同一套「下线所有设备」吊销规则：Token 的 `token_version`
-    // 固定在创建时（= 用户当时版本号），而 `session::bump`「下线所有设备」只推高
-    // `user.token_version`（不再同步 Token 行），于是落后即判为已下线。
+    // 静态 Token 的 `token_version` 固定在创建时（= 用户当时 token_version），
+    // 「下线所有设备」/ 改密 / 禁用账号会推高 `user.token_version`（不再同步 Token 行），
+    // 于是落后即判为已下线；普通「登出」只推高 `user.jwt_version`，不影响这里。
 
     let now = time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -413,8 +413,7 @@ async fn resolve_api_token(raw: &str) -> Option<Claims> {
         return None;
     }
 
-    // 「下线所有设备」把用户版本号推高；静态 Token 的 token_version 落后于它即已作废
-    // （与 JWT 共用 session::version_of 校验）。
+    // 「下线所有设备」/ 改密 / 禁用账号把用户 token_version 推高；静态 Token 落后即作废。
     if crate::zap::session::version_of(r.user_id as u64) > r.token_version {
         return None;
     }
@@ -445,8 +444,8 @@ async fn resolve_api_token(raw: &str) -> Option<Claims> {
         iss: "Zap".to_string(),
         exp,
         roles: r.roles,
-        // 用 Token 自己记录的版本号：它与用户当前版本号相同即有效，
-        // 「下线所有设备」把两边一起推高后，未同步的旧 Token 随即失效
+        // 用 Token 自己记录的版本号：它与用户当前 token_version 相同即有效，
+        // 「下线所有设备」把用户版本号推高后，未同步的旧 Token 随即失效
         token_version: r.token_version,
         scope: r.scope,
     })
