@@ -165,10 +165,10 @@ pub fn parse_top_processes(data: &Value) -> Vec<Value> {
         if let Some(n) = v.as_f64() {
             return json!(n);
         }
-        if let Some(s) = v.as_str() {
-            if let Ok(n) = s.trim().parse::<f64>() {
-                return json!(n);
-            }
+        if let Some(s) = v.as_str()
+            && let Ok(n) = s.trim().parse::<f64>()
+        {
+            return json!(n);
         }
         json!(0)
     };
