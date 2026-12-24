@@ -1038,8 +1038,8 @@ export default {
   zapCfg: {
     title: 'Zap 设置',
     notifyTitle: '通知设置',
-    subtitle: '面板端口、绑定 IP、HTTPS 证书与访问前缀（保存后需重启 Zap 服务生效）',
-    pillHint: '面板端口 / 绑定 IP / HTTPS 证书 / 访问前缀',
+    subtitle: '面板端口、绑定 IP、HTTPS 证书、访问域名与访问前缀（保存后需重启 Zap 服务生效）',
+    pillHint: '面板端口 / 绑定 IP / HTTPS 证书 / 访问域名 / 访问前缀',
     restart: '重启 Zap 服务',
     tabServer: '服务设置',
     tabSsl: 'SSL 证书',
@@ -1047,7 +1047,7 @@ export default {
     tabFile: '配置文件',
 
     serverHint:
-      '面板仅支持 HTTPS , 修改绑定 IP 或端口后需重启 Zap 服务，请确认新端口未被占用且防火墙已放行。',
+      '面板仅支持 HTTPS , 修改绑定 IP、端口或访问域名后需重启 Zap 服务，请确认新端口未被占用且防火墙已放行。',
     bindIp: '绑定 IP',
     bindAll: '0.0.0.0（全部）',
     bindLocal: '127.0.0.1（仅本机）',
@@ -1055,6 +1055,16 @@ export default {
     bindIpHint: '0.0.0.0 表示监听全部IP，也可填写服务器上的单个 IP',
     listenPort: '监听端口',
     portHint: '默认 2663，访问地址形如 https://服务器IP:端口/',
+    allowedHosts: '允许访问的域名',
+    allowedHostsPlaceholder: '输入域名后回车添加；留空不限制',
+    allowedHostsHint:
+      '支持精确域名、*.example.com 通配（匹配多级子域）与 IP；非清单内的 Host 返回 421，本机回环（127.0.0.1 / ::1）始终放行',
+    importFromCert: '从当前证书导入',
+    allowedHostsUncovered: '以下域名未被当前证书覆盖：{hosts}',
+    defaultHost: '默认跳转域名',
+    defaultHostPlaceholder: '如 panel.example.com（留空 = 直接拒绝）',
+    defaultHostHint:
+      '仅对明文 HTTP 的非白名单访问做 301 跳转；HTTPS 下证书不匹配会先在浏览器侧被拦截。须在允许清单中',
     saveServer: '保存服务设置',
 
     sslHint:
@@ -1107,7 +1117,7 @@ export default {
     notExist: '不存在（使用内置默认值）',
 
     tipTitle: '提示',
-    tipAddressPort: '监听地址 / 端口',
+    tipAddressPort: '监听地址 / 端口 / 访问域名',
     tipCert: '面板证书',
     tipPrefix: 'URL 前缀',
     willRestart: '{tip}已写入 zap.yaml，需要重启 Zap 服务后生效。是否立即重启？',
@@ -1119,6 +1129,8 @@ export default {
 
     invalidIp: '绑定 IP 格式不正确（示例：0.0.0.0、192.168.1.10、::）',
     invalidPort: '监听端口需在 1 - 65535 之间',
+    invalidHost: '域名格式不正确：{host}（只填主机名，不要带协议 / 端口 / 路径）',
+    defaultHostNotAllowed: '默认跳转域名必须包含在允许访问的域名清单中',
     serverSaved: '服务设置已保存',
     certPathRequired: '证书文件路径与私钥文件路径不能为空',
     sameFile: '证书文件与私钥文件不能是同一个文件',

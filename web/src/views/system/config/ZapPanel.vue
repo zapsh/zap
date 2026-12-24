@@ -57,6 +57,44 @@
               />
               <div class="hint">{{ t('zapCfg.portHint') }}</div>
             </el-form-item>
+            <el-form-item :label="t('zapCfg.allowedHosts')">
+              <el-select
+                v-model="server.allowed_hosts"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                :placeholder="t('zapCfg.allowedHostsPlaceholder')"
+                style="width: 100%"
+                @change="normalizeAllowedHosts"
+              >
+                <el-option v-for="h in server.allowed_hosts" :key="h" :label="h" :value="h" />
+              </el-select>
+              <div class="hint">{{ t('zapCfg.allowedHostsHint') }}</div>
+              <div class="hint host-extra">
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="!certDomains.length"
+                  @click="importCertDomains"
+                >
+                  {{ t('zapCfg.importFromCert') }}
+                </el-button>
+                <span v-if="uncoveredHosts.length" class="uncovered">
+                  {{ t('zapCfg.allowedHostsUncovered', { hosts: uncoveredHosts.join(', ') }) }}
+                </span>
+              </div>
+            </el-form-item>
+            <el-form-item :label="t('zapCfg.defaultHost')">
+              <el-input
+                v-model="server.default_host"
+                :placeholder="t('zapCfg.defaultHostPlaceholder')"
+                clearable
+                style="width: 280px"
+              />
+              <div class="hint">{{ t('zapCfg.defaultHostHint') }}</div>
+            </el-form-item>
             <el-form-item>
               <el-button type="primary" :loading="savingServer" @click="saveServer">
                 {{ t('zapCfg.saveServer') }}
@@ -274,7 +312,13 @@ const savingPrefix = ref(false)
 const restarting = ref(false)
 const regening = ref(false)
 
-const server = reactive({ address: '0.0.0.0', port: 2663, url_prefix: '' })
+const server = reactive({
+  address: '0.0.0.0',
+  port: 2663,
+  url_prefix: '',
+  allowed_hosts: [] as string[],
+  default_host: '',
+})
 const sslForm = reactive({
   source: 'self-signed' as ZapSslSource,
   cert_id: undefined as number | undefined,
@@ -311,6 +355,86 @@ const addressOptions = computed(() => [
   { value: '::', label: t('zapCfg.bindAllV6') },
 ])
 
+/** 当前面板证书覆盖的域名列表（来自证书 SAN / CN） */
+const certDomains = computed(() =>
+  (current.value.domains || '')
+    .split(/[,\s]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+)
+
+/** 单条域名条目是否与 host 匹配（与后端 host_guard 规则一致） */
+function hostEntryMatches(entry: string, host: string): boolean {
+  if (entry === host) return true
+  if (entry.startsWith('*.')) {
+    const suffix = entry.slice(1) // ".example.com"
+    return host.endsWith(suffix) && host.length > suffix.length
+  }
+  return false
+}
+
+/** 证书是否覆盖某个允许域名（标准证书的 *. 通配只覆盖一级子域） */
+function certCoversHost(host: string, domains: string[]): boolean {
+  for (const d of domains) {
+    if (d === host) return true
+    if (d.startsWith('*.')) {
+      const suffix = d.slice(1)
+      if (host.endsWith(suffix)) {
+        const prefix = host.slice(0, host.length - suffix.length)
+        if (prefix && !prefix.includes('.')) return true
+      }
+    }
+  }
+  return false
+}
+
+/** 允许清单里未被当前证书覆盖的域名（仅提示，不阻止保存） */
+const uncoveredHosts = computed(() => {
+  if (!current.value.cert_exists || !certDomains.value.length) return []
+  return server.allowed_hosts
+    .map((h) => h.trim().toLowerCase())
+    .filter((h) => h && !certCoversHost(h, certDomains.value))
+})
+
+/** 域名输入支持一次粘贴/输入多个（空格、逗号、分号、换行分隔），拆成独立项并去重 */
+function normalizeAllowedHosts() {
+  const out: string[] = []
+  for (const raw of server.allowed_hosts) {
+    for (const part of String(raw).split(/[\s,，;；\r\n]+/)) {
+      const h = part.trim().toLowerCase().replace(/\.$/, '')
+      if (h && !out.includes(h)) out.push(h)
+    }
+  }
+  if (
+    out.length !== server.allowed_hosts.length ||
+    out.some((h, i) => h !== server.allowed_hosts[i])
+  ) {
+    server.allowed_hosts = out
+  }
+}
+
+/** 从当前证书的域名列表导入（去重合并） */
+function importCertDomains() {
+  normalizeAllowedHosts()
+  const merged = [...server.allowed_hosts]
+  for (const d of certDomains.value) {
+    if (!merged.includes(d)) merged.push(d)
+  }
+  server.allowed_hosts = merged
+}
+
+/** 前端域名格式校验：只填主机名（支持 *. 前缀与 IP），不带协议/端口/路径 */
+function validHostEntry(h: string): boolean {
+  if (!h) return false
+  if (h.startsWith('*.')) {
+    const suffix = h.slice(2)
+    return suffix.includes('.') && /^[a-z0-9.-]+$/.test(suffix) && !suffix.includes('*')
+  }
+  // IPv6 字面量允许冒号；IPv4 / 域名不允许
+  if (h.includes(':')) return /^[0-9a-f:]+$/.test(h)
+  return /^[a-z0-9.-]+$/.test(h) && !h.startsWith('-') && !h.endsWith('-')
+}
+
 const previewUrl = computed(() => {
   const p = server.url_prefix.trim().replace(/^\/+|\/+$/g, '')
   const { protocol, hostname } = window.location
@@ -338,6 +462,10 @@ async function load() {
     server.address = d.server.address || '0.0.0.0'
     server.port = d.server.port || 2663
     server.url_prefix = d.server.url_prefix ?? ''
+    server.allowed_hosts = Array.isArray(d.server.allowed_hosts)
+      ? [...d.server.allowed_hosts]
+      : []
+    server.default_host = d.server.default_host ?? ''
     sslForm.source = d.ssl.source || 'self-signed'
     sslForm.cert_id = d.ssl.cert_id || undefined
     sslForm.cert_file = d.ssl.current.cert_file
@@ -402,9 +530,37 @@ async function saveServer() {
     ElMessage.warning(t('zapCfg.invalidPort'))
     return
   }
+  normalizeAllowedHosts()
+  for (const h of server.allowed_hosts) {
+    if (!validHostEntry(h)) {
+      ElMessage.warning(t('zapCfg.invalidHost', { host: h }))
+      return
+    }
+  }
+  const defaultHost = server.default_host.trim().toLowerCase().replace(/\.$/, '')
+  if (defaultHost) {
+    if (defaultHost.startsWith('*.') || !validHostEntry(defaultHost)) {
+      ElMessage.warning(t('zapCfg.invalidHost', { host: defaultHost }))
+      return
+    }
+    if (
+      server.allowed_hosts.length > 0 &&
+      !server.allowed_hosts.some((e) => hostEntryMatches(e, defaultHost))
+    ) {
+      ElMessage.warning(t('zapCfg.defaultHostNotAllowed'))
+      return
+    }
+  }
   savingServer.value = true
   try {
-    const res = await saveZapSettings({ server: { address, port } })
+    const res = await saveZapSettings({
+      server: {
+        address,
+        port,
+        allowed_hosts: server.allowed_hosts,
+        default_host: defaultHost,
+      },
+    })
     ElMessage.success(res.message || t('zapCfg.serverSaved'))
     await confirmRestart(t('zapCfg.tipAddressPort'))
   } catch {
@@ -548,6 +704,15 @@ export default { name: 'ZapConfigPanel' }
   color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.6;
+}
+.host-extra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.uncovered {
+  color: var(--el-color-warning);
 }
 .preview {
   font-family: var(--el-font-family-monospace, monospace);

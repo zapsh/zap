@@ -9,6 +9,10 @@ export interface ZapServerPane {
   address: string
   port: number
   url_prefix: string
+  /** 允许访问面板的域名 / IP 白名单（空 = 不限制；支持 *.example.com 通配） */
+  allowed_hosts: string[]
+  /** 非白名单明文 HTTP 访问跳转到的默认域名（留空 = 拒绝） */
+  default_host: string
 }
 
 export interface ZapSslCurrent {
