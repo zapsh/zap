@@ -107,8 +107,32 @@ pub async fn check_admin(base: &str, token: &str, insecure: bool) -> Result<(), 
     }
 }
 
-/// 从节点的 `/system/status` 取最新一轮网络累计量，折算成 B/s。
-/// 节点自身每 10 秒采样一次，这里取各网卡 `received / transmitted` 求和后除以采样间隔。
+/// 从节点的 `network_stats` 取最新一个采样时刻各网卡的速率之和（B/s）。
+///
+/// `received / transmitted` 在节点侧已经是「10 秒增量 / 10」的 B/s，
+/// 而 `range=live` 返回近 5 分钟每 10s 一条的原始点（每网卡一行）。
+/// 只能取 `created_at` 最大的那一批求和，不能把 5 分钟所有点累加再除以 10：
+/// 那样既把速率放大约 30 倍，又变成滑动窗口总和，看起来几乎不随实时流量变化。
+pub fn network_rates_from_points(points: &[Value]) -> (f64, f64) {
+    let Some(latest) = points
+        .iter()
+        .map(|p| p.get("created_at").and_then(|v| v.as_i64()).unwrap_or(0))
+        .max()
+    else {
+        return (0.0, 0.0);
+    };
+    let (mut rx, mut tx) = (0.0, 0.0);
+    for p in points {
+        if p.get("created_at").and_then(|v| v.as_i64()).unwrap_or(0) != latest {
+            continue;
+        }
+        rx += p.get("received").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
+        tx += p.get("transmitted").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
+    }
+    (rx, tx)
+}
+
+/// 从节点的 `/system/status?range=live` 取最新一轮网络速率（B/s）。
 pub async fn fetch_network_rates(
     base: &str,
     token: &str,
@@ -118,12 +142,7 @@ pub async fn fetch_network_rates(
     let Some(points) = data.get("network_stats").and_then(|v| v.as_array()) else {
         return Ok((0.0, 0.0));
     };
-    let (mut rx, mut tx) = (0.0, 0.0);
-    for p in points {
-        rx += p.get("received").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-        tx += p.get("transmitted").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-    }
-    Ok((rx / 10.0, tx / 10.0))
+    Ok(network_rates_from_points(points))
 }
 
 /// 把节点 `/system/config/processes` 的 `data` 折算成前端 `NodeProcess` 数组
@@ -1145,6 +1164,18 @@ pub async fn check_alerts() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn network_rates_use_only_latest_sample_across_interfaces() {
+        let points = vec![
+            json!({"created_at": 100, "name": "eth0", "received": 100, "transmitted": 10}),
+            json!({"created_at": 100, "name": "eth1", "received": 20, "transmitted": 5}),
+            json!({"created_at": 110, "name": "eth0", "received": 300, "transmitted": 40}),
+            json!({"created_at": 110, "name": "eth1", "received": 50, "transmitted": 15}),
+        ];
+        assert_eq!(network_rates_from_points(&points), (350.0, 55.0));
+        assert_eq!(network_rates_from_points(&[]), (0.0, 0.0));
+    }
 
     /// 节点 `/system/config/processes` 返回 `{"processes": [...]}`，且 pcpu/pmem
     /// 是字符串、命令在 cmd：这是集群进程快照一直显示「暂无进程数据」的根因。
