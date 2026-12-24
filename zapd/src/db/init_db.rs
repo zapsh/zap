@@ -41,6 +41,11 @@ pub async fn init_schema() {
 
     // system user
     init_system_user_table_schema().await;
+    // 登出只失效面板 JWT、不吊销静态 API Token（集群受控端采集依赖它）：
+    // 会话版本号拆成 user.jwt_version（JWT）与 user.token_version（静态 Token）。
+    // 老库补列后初始化为 token_version，保证已签发的 JWT 不因升级被踢下线。
+    ensure_column("user", "jwt_version", "INTEGER NOT NULL DEFAULT 0").await;
+    migrate_jwt_version().await;
     init_system_monitor_table_schema().await;
     init_system_monitor_networks_table_schema().await;
     init_monitor_indexes().await;
@@ -267,9 +272,12 @@ async fn init_system_user_table_schema() {
         suspend_apps TEXT NOT NULL DEFAULT '',
         totp_secret TEXT NOT NULL DEFAULT '',
         totp_enabled INTEGER NOT NULL DEFAULT 0,
-        -- token_version：会话版本号。「下线所有设备」时 +1，JWT Claims 里带 tv，
-        --   小于库中当前值的 token 一律判为已下线（见 zap::session）。
+        -- token_version：静态 API Token 吊销版本号。「下线所有设备」/ 改密 / 禁用账号时 +1，
+        --   落后于它的 zap_ Token 一律判为已下线（见 zap::session）。
         token_version INTEGER NOT NULL DEFAULT 0,
+        -- jwt_version：面板 JWT 会话版本号。「登出」只推高它，不动 token_version，
+        --   这样集群受控端采集用的静态 API Token 不会因管理员登出而失效。
+        jwt_version INTEGER NOT NULL DEFAULT 0,
         -- 磁盘用量（字节）与采集时间：定时任务 du 家目录写入（0 = 尚未采集）
         disk_used_bytes INTEGER NOT NULL DEFAULT 0,
         disk_stat_at INTEGER NOT NULL DEFAULT 0,
@@ -1819,6 +1827,16 @@ async fn ensure_column(table: &str, column: &str, decl: &str) {
     {
         eprintln!("补列失败 {table}.{column}: {e}");
     }
+}
+
+/// 老库新增 `jwt_version` 时，按 `token_version` 对齐，避免升级后已登录会话集体失效。
+async fn migrate_jwt_version() {
+    let pool = get_db_pool().await;
+    let _ = sqlx::query(
+        "UPDATE user SET jwt_version = token_version WHERE jwt_version = 0 AND token_version > 0",
+    )
+    .execute(pool)
+    .await;
 }
 
 /// 列是否存在（`pragma_table_info` 查表结构，用于幂等改名 / 补列）。
