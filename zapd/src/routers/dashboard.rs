@@ -291,13 +291,15 @@ type SiteRow = (i64, String, i64, String, String, i64, i64, i64);
 
 async fn site_rows(pool: &sqlx::SqlitePool, scope: &Scope, limit: i64) -> Vec<SiteRow> {
     let cond = scope.cond("s.user_id");
+    let period = crate::zap::usage::period_now();
     let sql = format!(
         "SELECT s.id, s.name, s.status, COALESCE(s.run_state, ''), \
          COALESCE((SELECT d.domain FROM site_domain d WHERE d.site_id = s.id ORDER BY d.id LIMIT 1), ''), \
-         COALESCE(s.traffic_month_bytes, 0), COALESCE(s.disk_used_bytes, 0), s.created_at \
+         CASE WHEN s.traffic_month = ? THEN COALESCE(s.traffic_month_bytes, 0) ELSE 0 END, \
+         COALESCE(s.disk_used_bytes, 0), s.created_at \
          FROM site s WHERE s.deleted = 0 AND {cond} ORDER BY s.id DESC LIMIT ?"
     );
-    let mut query = sqlx::query_as::<_, SiteRow>(sqlx::AssertSqlSafe(sql));
+    let mut query = sqlx::query_as::<_, SiteRow>(sqlx::AssertSqlSafe(sql)).bind(&period);
     for b in &scope.binds {
         query = query.bind(*b);
     }
@@ -467,7 +469,8 @@ mod tests {
             "CREATE TABLE packages (id INTEGER PRIMARY KEY, name TEXT)",
             "CREATE TABLE site (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, status INTEGER, \
              deleted INTEGER DEFAULT 0, run_state TEXT, traffic_month_bytes INTEGER DEFAULT 0, \
-             disk_used_bytes INTEGER DEFAULT 0, created_at INTEGER DEFAULT 0)",
+             traffic_month TEXT DEFAULT '', disk_used_bytes INTEGER DEFAULT 0, \
+             created_at INTEGER DEFAULT 0)",
             "CREATE TABLE site_domain (id INTEGER PRIMARY KEY, site_id INTEGER, domain TEXT)",
             "CREATE TABLE site_apps (id INTEGER PRIMARY KEY, site_id INTEGER)",
             "CREATE TABLE ssl_cert (id INTEGER PRIMARY KEY, user_id INTEGER, not_after INTEGER)",

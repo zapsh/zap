@@ -566,6 +566,11 @@ pub async fn dispatch(req: Request) -> Response {
             keep_days,
         } => logs::rotate(log_roots, keep_days).await,
         Request::SiteLogList { log_root } => logs::list(log_root).await,
+        Request::SiteLogTrafficScan {
+            log_root,
+            offset,
+            inode,
+        } => logs::traffic_scan(log_root, offset, inode).await,
         Request::SiteLogRead {
             log_root,
             kind,
