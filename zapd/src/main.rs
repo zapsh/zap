@@ -7,6 +7,7 @@ use axum::{
     Router,
     extract::Request,
     http::{HeaderValue, StatusCode, header},
+    middleware,
 };
 use clap::Parser;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -115,7 +116,21 @@ async fn main() {
         std::process::exit(1);
     }
 
-    if !zap::certmgr::ensure_certs(&cert_file, &key_file) {
+    // 允许访问的域名清单：启动时快照进 HostGuard（保存后需重启生效，与端口/证书一致）
+    let (allowed_hosts, default_host) = {
+        let cfg = config::get_config().read().unwrap();
+        (
+            cfg.server.allowed_hosts.clone(),
+            cfg.server.default_host.clone(),
+        )
+    };
+    let host_guard = Arc::new(zap::host_guard::HostGuard::new(
+        &allowed_hosts,
+        &default_host,
+        web_port,
+    ));
+
+    if !zap::certmgr::ensure_certs_with_hosts(&cert_file, &key_file, &allowed_hosts) {
         error!(
             "HTTPS certificate unavailable ({} / {}) , Please confirm that the Zapd running user (zapd.service User=)\
              has write permissions for the directory where the certificate files are located, or place the certificate manually and restart.",
@@ -186,34 +201,40 @@ async fn main() {
         base-uri 'self'; \
         form-action 'self'; \
         object-src 'none'";
-    let app = Router::new().merge(routers::routers()).layer((
-        TraceLayer::new_for_http().make_span_with(request_span),
-        // 全局超时只做兜底，给到 30 分钟：上传下载、云存储与节点互传都是长任务，秒级会误杀，
-        // 细粒度超时交给各自客户端（zapexec、opendal/reqwest）。
-        // TimeoutLayer::new 已废弃，with_status_code 是等价写法（超时返回 408）
-        TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(1800)),
-        CompressionLayer::new(),
-        SetResponseHeaderLayer::overriding(
-            header::STRICT_TRANSPORT_SECURITY,
-            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
-        ),
-        SetResponseHeaderLayer::overriding(
-            header::X_FRAME_OPTIONS,
-            HeaderValue::from_static("DENY"),
-        ),
-        SetResponseHeaderLayer::overriding(
-            header::X_CONTENT_TYPE_OPTIONS,
-            HeaderValue::from_static("nosniff"),
-        ),
-        SetResponseHeaderLayer::overriding(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(SECURITY_CSP),
-        ),
-        SetResponseHeaderLayer::overriding(
-            header::REFERRER_POLICY,
-            HeaderValue::from_static("strict-origin-when-cross-origin"),
-        ),
-    ));
+    let app = Router::new()
+        .merge(routers::routers())
+        .layer((
+            TraceLayer::new_for_http().make_span_with(request_span),
+            // 全局超时只做兜底，给到 30 分钟：上传下载、云存储与节点互传都是长任务，秒级会误杀，
+            // 细粒度超时交给各自客户端（zapexec、opendal/reqwest）。
+            // TimeoutLayer::new 已废弃，with_status_code 是等价写法（超时返回 408）
+            TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(1800)),
+            CompressionLayer::new(),
+            SetResponseHeaderLayer::overriding(
+                header::STRICT_TRANSPORT_SECURITY,
+                HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+            ),
+            SetResponseHeaderLayer::overriding(
+                header::X_FRAME_OPTIONS,
+                HeaderValue::from_static("DENY"),
+            ),
+            SetResponseHeaderLayer::overriding(
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+            SetResponseHeaderLayer::overriding(
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static(SECURITY_CSP),
+            ),
+            SetResponseHeaderLayer::overriding(
+                header::REFERRER_POLICY,
+                HeaderValue::from_static("strict-origin-when-cross-origin"),
+            ),
+        ))
+        .layer(middleware::from_fn_with_state(
+            host_guard.clone(),
+            zap::host_guard::guard_middleware,
+        ));
 
     loop {
         let (stream, client_addr) = match tcp_listener.accept().await {
@@ -230,8 +251,9 @@ async fn main() {
 
         let tls_acceptor = tls_acceptor.clone();
         let app = app.clone();
+        let guard = host_guard.clone();
         tokio::spawn(async move {
-            serve_connection(stream, client_addr, tls_acceptor, app).await;
+            serve_connection(stream, client_addr, tls_acceptor, app, guard).await;
         });
     }
 }
@@ -241,6 +263,7 @@ async fn serve_connection(
     client_addr: std::net::SocketAddr,
     acceptor: Arc<TlsAcceptor>,
     app: Router,
+    host_guard: Arc<zap::host_guard::HostGuard>,
 ) {
     let mut buf = [0; 1];
     let n = match tokio::time::timeout(PEEK_TIMEOUT, stream.peek(&mut buf)).await {
@@ -258,7 +281,7 @@ async fn serve_connection(
 
     if n > 0 && buf[0] == 0x16 {
         serve_tls_connection(stream, client_addr, acceptor, app).await;
-    } else if let Err(e) = serve_plain_http(stream, client_addr).await {
+    } else if let Err(e) = serve_plain_http(stream, client_addr, host_guard).await {
         warn!("Error serving plain HTTP from {}: {}", client_addr, e);
     }
 }
@@ -295,13 +318,18 @@ async fn serve_tls_connection(
 }
 
 /// Serve a plain HTTP connection: 301 everything to HTTPS, keeping host, path and query.
+///
+/// 启用访问域名白名单后，非白名单 Host（非回环来源）改跳 `default_host`；
+/// 未配置 `default_host` 时直接返回 421，不再把错误 Host 带到 HTTPS 上。
 /// Parsed by hyper rather than by hand, so oversized headers and odd requests behave correctly.
 async fn serve_plain_http(
     stream: tokio::net::TcpStream,
-    _client_addr: std::net::SocketAddr,
+    client_addr: std::net::SocketAddr,
+    guard: Arc<zap::host_guard::HostGuard>,
 ) -> anyhow::Result<()> {
-    let redirect =
-        hyper::service::service_fn(move |req: Request<hyper::body::Incoming>| async move {
+    let redirect = hyper::service::service_fn(move |req: Request<hyper::body::Incoming>| {
+        let guard = guard.clone();
+        async move {
             let host = req
                 .headers()
                 .get(hyper::header::HOST)
@@ -321,6 +349,23 @@ async fn serve_plain_http(
                     .header("Content-Length", "0")
                     .body(axum::body::Body::empty())
                     .unwrap()
+            } else if !client_addr.ip().is_loopback() && guard.is_enabled() && !guard.allows(&host)
+            {
+                match guard.redirect_url(target) {
+                    Some(url) => axum::http::Response::builder()
+                        .status(301)
+                        .header("Location", url)
+                        .header("Content-Length", "0")
+                        .header("Connection", "close")
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                    None => axum::http::Response::builder()
+                        .status(421)
+                        .header("Content-Length", "0")
+                        .header("Connection", "close")
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                }
             } else {
                 axum::http::Response::builder()
                     .status(301)
@@ -331,7 +376,8 @@ async fn serve_plain_http(
                     .unwrap()
             };
             Ok::<_, std::convert::Infallible>(response)
-        });
+        }
+    });
 
     hyper::server::conn::http1::Builder::new()
         .serve_connection(TokioIo::new(stream), redirect)

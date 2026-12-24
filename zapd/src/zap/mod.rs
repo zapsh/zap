@@ -24,6 +24,7 @@ pub mod download;
 pub mod fastcgi;
 pub mod feature;
 pub mod global;
+pub mod host_guard;
 pub mod ip_ban;
 pub mod job;
 pub mod jwt;

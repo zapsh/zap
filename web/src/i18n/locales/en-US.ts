@@ -1021,8 +1021,8 @@ const enUS: Messages = {
     title: 'Zap Settings',
     notifyTitle: 'Notifications',
     subtitle:
-      'Panel port, bind address, HTTPS certificate and URL prefix (restart the Zap service after saving)',
-    pillHint: 'Panel port / bind address / HTTPS certificate / URL prefix',
+      'Panel port, bind address, HTTPS certificate, allowed hosts and URL prefix (restart the Zap service after saving)',
+    pillHint: 'Panel port / bind address / HTTPS certificate / allowed hosts / URL prefix',
     restart: 'Restart Zap Service',
     tabServer: 'Server',
     tabSsl: 'SSL Certificate',
@@ -1030,7 +1030,7 @@ const enUS: Messages = {
     tabFile: 'Config File',
 
     serverHint:
-      'The panel serves HTTPS only (HTTP requests are redirected). After changing the bind address or port, restart the Zap service and make sure the new port is free and allowed by the firewall.',
+      'The panel serves HTTPS only (HTTP requests are redirected). After changing the bind address, port or allowed hosts, restart the Zap service and make sure the new port is free and allowed by the firewall.',
     bindIp: 'Bind Address',
     bindAll: '0.0.0.0 (all interfaces)',
     bindLocal: '127.0.0.1 (localhost only)',
@@ -1038,6 +1038,16 @@ const enUS: Messages = {
     bindIpHint: '0.0.0.0 listens on all interfaces; a single server IP can also be used',
     listenPort: 'Listen Port',
     portHint: 'Default 2663; the panel is reachable at https://<server-ip>:<port>/',
+    allowedHosts: 'Allowed Hosts',
+    allowedHostsPlaceholder: 'Type a host and press Enter; leave empty for no restriction',
+    allowedHostsHint:
+      'Exact hostnames, *.example.com wildcards (matches multiple subdomain levels) and IPs; other Hosts get 421, loopback (127.0.0.1 / ::1) is always allowed',
+    importFromCert: 'Import from current certificate',
+    allowedHostsUncovered: 'Not covered by the current certificate: {hosts}',
+    defaultHost: 'Default Redirect Host',
+    defaultHostPlaceholder: 'e.g. panel.example.com (empty = reject)',
+    defaultHostHint:
+      'Only used to 301-redirect plain-HTTP requests from non-allowed hosts; over HTTPS the browser rejects an unmatched certificate first. Must be in the allowed list.',
     saveServer: 'Save Server Settings',
 
     sslHint:
@@ -1094,7 +1104,7 @@ const enUS: Messages = {
     notExist: 'Not found (built-in defaults in use)',
 
     tipTitle: 'Notice',
-    tipAddressPort: 'Listen address / port ',
+    tipAddressPort: 'Listen address / port / allowed hosts ',
     tipCert: 'Panel certificate ',
     tipPrefix: 'URL prefix ',
     willRestart:
@@ -1109,6 +1119,8 @@ const enUS: Messages = {
 
     invalidIp: 'Invalid bind address (e.g. 0.0.0.0, 192.168.1.10, ::)',
     invalidPort: 'The listen port must be between 1 and 65535',
+    invalidHost: 'Invalid hostname: {host} (hostname only, no scheme / port / path)',
+    defaultHostNotAllowed: 'The default redirect host must be included in the allowed hosts list',
     serverSaved: 'Server settings saved',
     certPathRequired: 'Certificate and private key file paths are required',
     sameFile: 'Certificate and private key must not be the same file',

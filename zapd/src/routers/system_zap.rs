@@ -51,6 +51,14 @@ fn conf_set(key: &str, value: &str) {
     crate::zap::server_env::conf_set(key, value, "Zap 设置");
 }
 
+/// 当前允许访问的域名清单（用于自签证书 SAN）。
+fn current_allowed_hosts() -> Vec<String> {
+    crate::config::get_config()
+        .read()
+        .map(|c| c.server.allowed_hosts.clone())
+        .unwrap_or_default()
+}
+
 /// 当前生效的服务配置快照。
 fn server_snapshot() -> Result<(String, u16, String, String, String), String> {
     let guard = crate::config::get_config()
@@ -157,6 +165,15 @@ pub async fn zap_get(claims: ValidatedClaims) -> ZapJsonResult {
     }
     let (address, port, url_prefix, cert_file, key_file) =
         server_snapshot().map_err(|e| ZapError::New(-1, e))?;
+    let (allowed_hosts, default_host) = {
+        let guard = crate::config::get_config()
+            .read()
+            .map_err(|_| ZapError::New(-1, "配置读取失败".to_string()))?;
+        (
+            guard.server.allowed_hosts.clone(),
+            guard.server.default_host.clone(),
+        )
+    };
     let path = crate::config::config_path();
 
     let source = conf_get(K_SSL_SOURCE);
@@ -178,6 +195,8 @@ pub async fn zap_get(claims: ValidatedClaims) -> ZapJsonResult {
                 "port": port,
                 "url_prefix": url_prefix,
                 "url_prefix_path": crate::config::url_prefix_path(),
+                "allowed_hosts": allowed_hosts,
+                "default_host": default_host,
             },
             "ssl": {
                 "source": source,
@@ -197,6 +216,10 @@ pub struct ZapServerPane {
     pub address: Option<String>,
     pub port: Option<u16>,
     pub url_prefix: Option<String>,
+    /// 允许访问面板的域名 / IP 白名单（空 = 不限制）
+    pub allowed_hosts: Option<Vec<String>>,
+    /// 非白名单明文 HTTP 访问跳转到的默认域名（留空 = 拒绝）
+    pub default_host: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -263,9 +286,51 @@ fn apply_server(pane: &ZapServerPane) -> Result<String, String> {
     if let Some(u) = &pane.url_prefix {
         prefix = Some(validate_prefix(u)?);
     }
+    let mut allowed_hosts: Option<Vec<String>> = None;
+    if let Some(list) = &pane.allowed_hosts {
+        allowed_hosts = Some(crate::zap::host_guard::normalize_allowed_hosts(list)?);
+    }
+    let mut default_host: Option<String> = None;
+    if let Some(dh) = &pane.default_host {
+        let raw = dh.trim();
+        if raw.is_empty() {
+            default_host = Some(String::new());
+        } else {
+            let norm = crate::zap::host_guard::normalize_entry(raw)?;
+            if norm.starts_with('*') {
+                return Err("默认跳转域名不能使用通配符".to_string());
+            }
+            default_host = Some(norm);
+        }
+    }
 
-    if address.is_none() && port.is_none() && prefix.is_none() {
+    if address.is_none()
+        && port.is_none()
+        && prefix.is_none()
+        && allowed_hosts.is_none()
+        && default_host.is_none()
+    {
         return Ok("服务设置未变更".to_string());
+    }
+
+    // 默认跳转域名必须在（保存后的）允许清单内，且非空清单不配默认域名时拒绝非白名单访问
+    {
+        let (cur_allowed, cur_default) = {
+            let guard = crate::config::get_config()
+                .read()
+                .map_err(|_| "配置读取失败".to_string())?;
+            (
+                guard.server.allowed_hosts.clone(),
+                guard.server.default_host.clone(),
+            )
+        };
+        let eff_allowed = allowed_hosts.as_ref().unwrap_or(&cur_allowed);
+        let eff_default = default_host.as_ref().unwrap_or(&cur_default);
+        if !eff_default.is_empty()
+            && !crate::zap::host_guard::is_host_allowed(eff_default, eff_allowed)
+        {
+            return Err("默认跳转域名必须包含在允许访问的域名清单中".to_string());
+        }
     }
 
     let mut detail = Vec::new();
@@ -281,6 +346,22 @@ fn apply_server(pane: &ZapServerPane) -> Result<String, String> {
             if u.is_empty() { "(空)" } else { u }
         ));
     }
+    if let Some(list) = &allowed_hosts {
+        detail.push(format!(
+            "allowed_hosts={}",
+            if list.is_empty() {
+                "(空)".to_string()
+            } else {
+                list.join("|")
+            }
+        ));
+    }
+    if let Some(dh) = &default_host {
+        detail.push(format!(
+            "default_host={}",
+            if dh.is_empty() { "(空)" } else { dh }
+        ));
+    }
 
     crate::config::mutate_config(|c| {
         if let Some(a) = &address {
@@ -291,6 +372,12 @@ fn apply_server(pane: &ZapServerPane) -> Result<String, String> {
         }
         if let Some(u) = &prefix {
             c.server.url_prefix = u.clone();
+        }
+        if let Some(list) = &allowed_hosts {
+            c.server.allowed_hosts = list.clone();
+        }
+        if let Some(dh) = &default_host {
+            c.server.default_host = dh.clone();
         }
     })?;
 
@@ -360,7 +447,11 @@ async fn resolve_ssl(
 
     match source.as_str() {
         SRC_SELF => {
-            if !crate::zap::certmgr::ensure_certs(&cert_file, &key_file) {
+            if !crate::zap::certmgr::ensure_certs_with_hosts(
+                &cert_file,
+                &key_file,
+                &current_allowed_hosts(),
+            ) {
                 return Err("自签证书生成失败，请检查目标目录是否可写".to_string());
             }
             let cert = tokio::fs::read_to_string(&cert_file)
@@ -499,7 +590,11 @@ pub async fn ssl_self_sign(
     let (_, _, _, cert_file, key_file) = server_snapshot().map_err(|e| ZapError::New(-1, e))?;
     let _ = tokio::fs::remove_file(&cert_file).await;
     let _ = tokio::fs::remove_file(&key_file).await;
-    if !crate::zap::certmgr::ensure_certs(&cert_file, &key_file) {
+    if !crate::zap::certmgr::ensure_certs_with_hosts(
+        &cert_file,
+        &key_file,
+        &current_allowed_hosts(),
+    ) {
         return Err(ZapError::New(
             -1,
             "自签证书生成失败，请检查目标目录是否可写".to_string(),

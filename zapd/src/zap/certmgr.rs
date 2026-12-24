@@ -1,8 +1,60 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use std::net::IpAddr;
 use std::path::Path;
 use std::process::Command;
 
 use tracing::{info, warn};
+
+/// 证书 SAN 条目：域名（含通配）或 IP。
+enum SanItem {
+    Dns(String),
+    Ip(IpAddr),
+}
+
+/// 证书 SAN 列表：固定含 localhost / 127.0.0.1，再附加允许访问的域名清单里的域名与 IP。
+/// 通配条目会按原样写入 SAN（标准证书通配只覆盖一级子域）。
+fn san_items(hosts: &[String]) -> Vec<SanItem> {
+    let mut out: Vec<SanItem> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut push = |item: SanItem, out: &mut Vec<SanItem>| {
+        let key = match &item {
+            SanItem::Dns(d) => format!("dns:{d}"),
+            SanItem::Ip(ip) => format!("ip:{ip}"),
+        };
+        if !seen.contains(&key) {
+            seen.push(key);
+            out.push(item);
+        }
+    };
+
+    push(SanItem::Dns("localhost".to_string()), &mut out);
+    push(
+        SanItem::Ip(IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1))),
+        &mut out,
+    );
+    for raw in hosts {
+        let Ok(h) = crate::zap::host_guard::normalize_entry(raw) else {
+            continue;
+        };
+        if let Ok(ip) = h.parse::<IpAddr>() {
+            push(SanItem::Ip(ip), &mut out);
+        } else {
+            push(SanItem::Dns(h), &mut out);
+        }
+    }
+    out
+}
+
+fn openssl_san(hosts: &[String]) -> String {
+    san_items(hosts)
+        .iter()
+        .map(|item| match item {
+            SanItem::Dns(d) => format!("DNS:{d}"),
+            SanItem::Ip(ip) => format!("IP:{ip}"),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
 
 /// Check if certificate files exist, generate self-signed certs if missing.
 /// Returns true if certificates are ready (either existed or were generated).
@@ -10,6 +62,12 @@ use tracing::{info, warn};
 /// 注意：zapd 通常以 zapadm 身份运行（见 zapd.service 的 `User=`），
 /// 因此 cert_file / key_file 所在目录必须对该用户可写，否则会生成失败。
 pub fn ensure_certs(cert_file: &str, key_file: &str) -> bool {
+    ensure_certs_with_hosts(cert_file, key_file, &[])
+}
+
+/// 同 [`ensure_certs`]，但把 `hosts`（面板允许访问的域名 / IP）写进自签证书 SAN，
+/// 减少用这些域名访问时的证书告警。
+pub fn ensure_certs_with_hosts(cert_file: &str, key_file: &str, hosts: &[String]) -> bool {
     if Path::new(cert_file).exists() && Path::new(key_file).exists() {
         return true;
     }
@@ -29,14 +87,14 @@ pub fn ensure_certs(cert_file: &str, key_file: &str) -> bool {
     }
 
     // Try using openssl command first
-    if try_openssl_gen(cert_file, key_file) {
+    if try_openssl_gen(cert_file, key_file, hosts) {
         tighten_mode(cert_file, key_file);
         info!("Self-signed certificate generated successfully using openssl");
         return true;
     }
 
     // Fallback: try using rcgen crate
-    if try_rcgen_gen(cert_file, key_file) {
+    if try_rcgen_gen(cert_file, key_file, hosts) {
         tighten_mode(cert_file, key_file);
         info!("Self-signed certificate generated successfully using rcgen");
         return true;
@@ -74,7 +132,8 @@ fn tighten_mode(cert_file: &str, key_file: &str) {
     }
 }
 
-fn try_openssl_gen(cert_file: &str, key_file: &str) -> bool {
+fn try_openssl_gen(cert_file: &str, key_file: &str, hosts: &[String]) -> bool {
+    let san = format!("subjectAltName={}", openssl_san(hosts));
     let output = Command::new("openssl")
         .args([
             "req",
@@ -91,7 +150,7 @@ fn try_openssl_gen(cert_file: &str, key_file: &str) -> bool {
             "-subj",
             "/CN=zap-local",
             "-addext",
-            "subjectAltName=DNS:localhost,IP:127.0.0.1",
+            &san,
         ])
         .output();
 
@@ -108,17 +167,21 @@ fn try_openssl_gen(cert_file: &str, key_file: &str) -> bool {
     }
 }
 
-fn try_rcgen_gen(cert_file: &str, key_file: &str) -> bool {
+fn try_rcgen_gen(cert_file: &str, key_file: &str, hosts: &[String]) -> bool {
     // Use rcgen to generate a self-signed certificate
     let mut params = rcgen::CertificateParams::default();
-    params
-        .subject_alt_names
-        .push(rcgen::SanType::DnsName("localhost".try_into().unwrap()));
-    params
-        .subject_alt_names
-        .push(rcgen::SanType::IpAddress(std::net::IpAddr::V4(
-            std::net::Ipv4Addr::new(127, 0, 0, 1),
-        )));
+    for item in san_items(hosts) {
+        match item {
+            SanItem::Dns(d) => {
+                if let Ok(dns) = rcgen::Ia5String::try_from(d) {
+                    params.subject_alt_names.push(rcgen::SanType::DnsName(dns));
+                }
+            }
+            SanItem::Ip(ip) => {
+                params.subject_alt_names.push(rcgen::SanType::IpAddress(ip));
+            }
+        }
+    }
 
     let key_pair = match rcgen::KeyPair::generate() {
         Ok(kp) => kp,
@@ -155,4 +218,35 @@ fn try_rcgen_gen(cert_file: &str, key_file: &str) -> bool {
     }
 
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn san_includes_loopback_and_allowed_hosts() {
+        let hosts = vec![
+            "panel.example.com".to_string(),
+            "*.example.org".to_string(),
+            "203.0.113.10".to_string(),
+            "2001:db8::1".to_string(),
+        ];
+        let san = openssl_san(&hosts);
+        assert!(san.contains("DNS:localhost"));
+        assert!(san.contains("IP:127.0.0.1"));
+        assert!(san.contains("DNS:panel.example.com"));
+        assert!(san.contains("DNS:*.example.org"));
+        assert!(san.contains("IP:203.0.113.10"));
+        assert!(san.contains("IP:2001:db8::1"));
+        // 去重：重复的域名只出现一次
+        let dup = openssl_san(&[
+            "panel.example.com".to_string(),
+            "panel.example.com".to_string(),
+        ]);
+        assert_eq!(dup.matches("panel.example.com").count(), 1);
+        // 非法条目直接忽略，不影响其余 SAN
+        let bad = openssl_san(&["https://bad.example.com".to_string()]);
+        assert!(!bad.contains("bad.example.com"));
+    }
 }

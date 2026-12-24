@@ -31,6 +31,14 @@ pub struct ServerConfig {
     /// default is empty string, which means no prefix.
     #[serde(default)]
     pub url_prefix: String,
+    /// 允许访问面板的域名 / IP 白名单（Host 校验）。空 = 不限制。
+    /// 支持精确域名、`*.` 通配（匹配任意多级子域）与 IP 字面量；保存后需重启生效。
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
+    /// 非白名单的明文 HTTP 访问重定向到的默认域名（仅主机名，不含协议/端口/路径）。
+    /// 留空时非白名单访问直接拒绝。
+    #[serde(default)]
+    pub default_host: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -128,6 +136,8 @@ pub fn new() -> ZapConfig {
             cert_file: "conf/zap.crt".to_string(),
             key_file: "conf/zap.key".to_string(),
             url_prefix: String::new(),
+            allowed_hosts: Vec::new(),
+            default_host: String::new(),
         },
         jwt: JWTConfig {
             jwt_secure: DEFAULT_JWT_SECURE.to_string(),
@@ -194,6 +204,8 @@ const YAML_HEADER: &str = "\
 # server.cert_file  https certificate file
 # server.key_file   private key file
 # server.url_prefix url prefix (optional) , if not empty, the url will be like: https://<server>:2663/{url_prefix}/login 
+# server.allowed_hosts allowed hostnames / IPs (optional; empty = unrestricted; supports *.example.com)
+# server.default_host  default host for plain-HTTP redirects from non-allowed hosts (must be in allowed_hosts)
 # jwt.jwt_expire    Login credential expiration time (in seconds)
 # jwt.jwt_secure    Issuance key for the credential (automatically generated on the first startup. Do not disclose it)
 #
@@ -252,6 +264,8 @@ fn load_config() -> (ZapConfig, Option<String>) {
                     default_conf.server.cert_file = cnf.server.cert_file;
                     default_conf.server.key_file = cnf.server.key_file;
                     default_conf.server.url_prefix = normalize_url_prefix(&cnf.server.url_prefix);
+                    default_conf.server.allowed_hosts = cnf.server.allowed_hosts;
+                    default_conf.server.default_host = cnf.server.default_host;
                     default_conf.exec = cnf.exec;
 
                     // Rotate JWT secret if still using default
