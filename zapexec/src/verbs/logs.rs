@@ -8,10 +8,12 @@
 //! - **读取**：只回扫文件尾部（大日志避免整体读入），支持关键词 / 状态码过滤。
 //! - **清空**：truncate 当前日志后同样 reopen。
 
-use std::io::{Read, Seek, SeekFrom};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
+use chrono::{DateTime, Local};
 use serde_json::{Value, json};
 use zap_proto::Response;
 
@@ -587,6 +589,271 @@ pub async fn clear(log_root: String, kind: String) -> Response {
     .unwrap_or_else(|e| Response::err(-1, e))
 }
 
+// ── 站点流量统计（解析 access.log 增量）─────────────────────────────
+//
+// 面板进程 zapadm 对用户家目录下的日志目录（www:www 770）没有读权限，
+// 流量统计因此统一由 root 侧的 zapexec 读取并聚合后返回（与磁盘占用同思路）。
+
+/// access.log 单行解析结果。
+struct LineStat {
+    /// 响应字节数（$body_bytes_sent）
+    bytes: u64,
+    /// 请求日期 YYYYMMDD（解析失败为空串）
+    day: String,
+    /// 请求路径（去掉 query string）
+    path: String,
+}
+
+/// 一次日志解析的聚合结果
+#[derive(Default)]
+struct TrafficAgg {
+    /// 总响应字节数
+    bytes: u64,
+    /// day -> (bytes, requests)
+    days: HashMap<String, (u64, u64)>,
+    /// (day, path) -> (hits, bytes)
+    paths: HashMap<(String, String), (u64, u64)>,
+}
+
+/// nginx 时间字段 `15/Sep/2026:10:00:00` → `20260915`；解析失败返回空串。
+fn day_of_nginx_time(t: &str) -> String {
+    let date = t.split(':').next().unwrap_or(t);
+    let mut it = date.split('/');
+    let dd = it.next().unwrap_or("");
+    let mon = it.next().unwrap_or("");
+    let yyyy = it.next().unwrap_or("");
+    let mm = match mon {
+        "Jan" => "01",
+        "Feb" => "02",
+        "Mar" => "03",
+        "Apr" => "04",
+        "May" => "05",
+        "Jun" => "06",
+        "Jul" => "07",
+        "Aug" => "08",
+        "Sep" => "09",
+        "Oct" => "10",
+        "Nov" => "11",
+        "Dec" => "12",
+        _ => "",
+    };
+    if mm.is_empty() || dd.len() != 2 || yyyy.len() != 4 {
+        return String::new();
+    }
+    format!("{yyyy}{mm}{dd}")
+}
+
+/// ISO8601 / RFC3339 时间 → `YYYYMMDD`；解析失败返回空串。
+fn day_of_iso8601(t: &str) -> String {
+    DateTime::parse_from_rfc3339(t)
+        .or_else(|_| DateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%S%.f%:z"))
+        .map(|dt| dt.format("%Y%m%d").to_string())
+        .unwrap_or_default()
+}
+
+/// 解析一行 access.log，支持两种格式：
+/// - 传统 combined / main：`ip - - [time] "GET /path?x=1 HTTP/1.1" 200 1234 "ref" "ua"`
+/// - JSON：`{"time":"2026-10-15T10:00:00+08:00","uri":"/path?x=1","status":200,"body_bytes_sent":1234,...}`
+///
+/// 解析失败按 0 / 空值处理。
+fn parse_line(line: &str) -> LineStat {
+    let trimmed = line.trim();
+    if trimmed.starts_with('{') {
+        parse_json_line(trimmed)
+    } else {
+        parse_main_line(trimmed)
+    }
+}
+
+fn parse_json_line(line: &str) -> LineStat {
+    let mut stat = LineStat {
+        bytes: 0,
+        day: String::new(),
+        path: String::new(),
+    };
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return stat;
+    };
+    let map = match v {
+        Value::Object(m) => m,
+        _ => return stat,
+    };
+    // 时间字段可能是 ISO8601（time / time_iso8601）或 nginx local 格式（time_local）
+    if let Some(t) = map
+        .get("time")
+        .or_else(|| map.get("time_iso8601"))
+        .and_then(|v| v.as_str())
+    {
+        stat.day = day_of_iso8601(t);
+    } else if let Some(t) = map.get("time_local").and_then(|v| v.as_str()) {
+        let t = t
+            .strip_prefix('[')
+            .unwrap_or(t)
+            .strip_suffix(']')
+            .unwrap_or(t);
+        stat.day = day_of_nginx_time(t);
+    }
+    // 路径字段可能是 uri（单独拆出）或 request（"METHOD /path HTTP/1.1"）
+    if let Some(uri) = map.get("uri").and_then(|v| v.as_str()) {
+        stat.path = match uri.find('?') {
+            Some(i) => uri[..i].to_string(),
+            None => uri.to_string(),
+        };
+    } else if let Some(req) = map.get("request").and_then(|v| v.as_str())
+        && let Some(p) = req.split_whitespace().nth(1)
+    {
+        stat.path = match p.find('?') {
+            Some(i) => p[..i].to_string(),
+            None => p.to_string(),
+        };
+    }
+    if let Some(b) = map.get("body_bytes_sent").and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+    }) {
+        stat.bytes = b;
+    }
+    stat
+}
+
+fn parse_main_line(line: &str) -> LineStat {
+    let mut stat = LineStat {
+        bytes: 0,
+        day: String::new(),
+        path: String::new(),
+    };
+    // 时间：[15/Sep/2026:10:00:00 +0800]
+    if let (Some(s), Some(e)) = (line.find('['), line.find(']'))
+        && s < e
+    {
+        stat.day = day_of_nginx_time(&line[s + 1..e]);
+    }
+    let Some(start) = line.find('"') else {
+        return stat;
+    };
+    let rest = &line[start + 1..];
+    let Some(end) = rest.find('"') else {
+        return stat;
+    };
+    // 请求行：METHOD path PROTO
+    let req = &rest[..end];
+    let mut ri = req.split_whitespace();
+    let _method = ri.next();
+    if let Some(p) = ri.next() {
+        stat.path = match p.find('?') {
+            Some(i) => p[..i].to_string(),
+            None => p.to_string(),
+        };
+    }
+    // 请求行之后：status bytes "referer" ...
+    let mut it = rest[end + 1..].split_whitespace();
+    let _status = it.next();
+    if let Some(v) = it.next() {
+        stat.bytes = v.parse::<u64>().unwrap_or(0);
+    }
+    stat
+}
+
+/// 从 `offset` 增量读取完整行并聚合，返回（聚合结果，实际消费到的字节偏移）。
+///
+/// 只消费以换行结尾的完整行：nginx 正在写的最后一行可能尚未写完，
+/// 留给下一轮再统计，避免把半行算进去后又重读造成重复计数。
+fn aggregate_file(path: &Path, offset: u64) -> std::io::Result<(TrafficAgg, u64)> {
+    let mut f = std::fs::File::open(path)?;
+    f.seek(SeekFrom::Start(offset))?;
+    let mut agg = TrafficAgg::default();
+    let mut reader = BufReader::new(f);
+    let mut consumed: u64 = 0;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 {
+            break;
+        }
+        if !line.ends_with('\n') {
+            // 最后一行尚未写完（无换行），不计入、不推进偏移
+            break;
+        }
+        consumed += n as u64;
+        let stat = parse_line(line.trim_end());
+        agg.bytes = agg.bytes.saturating_add(stat.bytes);
+        if stat.day.is_empty() {
+            // 时间解析失败的行只累计总字节，不进入按天/Top URL 统计
+            continue;
+        }
+        let e = agg.days.entry(stat.day.clone()).or_insert((0, 0));
+        e.0 = e.0.saturating_add(stat.bytes);
+        e.1 += 1;
+        if !stat.path.is_empty() {
+            let e = agg
+                .paths
+                .entry((stat.day.clone(), stat.path.clone()))
+                .or_insert((0, 0));
+            e.0 += 1;
+            e.1 = e.1.saturating_add(stat.bytes);
+        }
+    }
+    Ok((agg, offset + consumed))
+}
+
+/// site.log_traffic_scan：增量解析站点 access.log 并返回聚合结果（root 执行）。
+///
+/// 返回数据：`{exists, inode, size, next_offset, bytes, days: [[day, bytes, reqs]],
+/// paths: [[day, path, hits, bytes]]}`；日志不存在时 `exists=false`。
+pub async fn traffic_scan(log_root: String, offset: u64, inode: String) -> Response {
+    tokio::task::spawn_blocking(move || -> Result<Response, String> {
+        let dir = safe_log_root(&log_root)?;
+        let path = current_log(&dir, "access");
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return Ok(Response::ok(
+                "access.log not found",
+                Some(json!({ "exists": false })),
+            ));
+        };
+        let cur_inode = meta.ino().to_string();
+        let size = meta.len();
+        // 日志轮转 / 重建：inode 变化或文件变小 → 从头重新统计
+        let start = if cur_inode != inode || size < offset {
+            0
+        } else {
+            offset
+        };
+        let (agg, next_offset) = if size <= start {
+            (TrafficAgg::default(), start)
+        } else {
+            aggregate_file(&path, start).map_err(|e| format!("解析 access.log 失败: {e}"))?
+        };
+        let mut days: Vec<(String, u64, u64)> = agg
+            .days
+            .into_iter()
+            .map(|(d, (bytes, reqs))| (d, bytes, reqs))
+            .collect();
+        days.sort();
+        let mut paths: Vec<(String, String, u64, u64)> = agg
+            .paths
+            .into_iter()
+            .map(|((d, p), (hits, bytes))| (d, p, hits, bytes))
+            .collect();
+        paths.sort();
+        Ok(Response::ok(
+            "ok",
+            Some(json!({
+                "exists": true,
+                "inode": cur_inode,
+                "size": size,
+                "next_offset": next_offset,
+                "bytes": agg.bytes,
+                "days": days,
+                "paths": paths,
+            })),
+        ))
+    })
+    .await
+    .unwrap_or_else(|e| Ok(Response::err(-1, format!("任务执行失败: {e}"))))
+    .unwrap_or_else(|e| Response::err(-1, e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -681,6 +948,70 @@ mod tests {
         assert!(!old.exists(), "空日志仍应清理过期归档");
         // 原文件保持为空（不应被创建归档）
         assert!(std::fs::read_dir(&dir).unwrap().count() == 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_line_fields() {
+        let line = r#"1.2.3.4 - - [15/Sep/2026:10:00:00 +0800] "GET /a/b?x=1 HTTP/1.1" 200 1234 "http://ref" "Mozilla/5.0 (X11)""#;
+        let s = parse_line(line);
+        assert_eq!(s.bytes, 1234);
+        assert_eq!(s.day, "20260915");
+        assert_eq!(s.path, "/a/b");
+
+        let s3 = parse_line("garbage");
+        assert_eq!(s3.bytes, 0);
+        assert!(s3.day.is_empty());
+    }
+
+    #[test]
+    fn parses_json_line_fields() {
+        let line = r#"{"time_local":"[15/Sep/2026:10:00:00 +0800]","remote_addr":"1.2.3.4","request":"GET /a/b?x=1 HTTP/1.1","status":"200","body_bytes_sent":"1234"}"#;
+        let s = parse_line(line);
+        assert_eq!(s.bytes, 1234);
+        assert_eq!(s.day, "20260915");
+        assert_eq!(s.path, "/a/b");
+
+        let line2 = r#"{"time_iso8601":"2026-01-01T00:00:00Z","uri":"/p","status":404,"body_bytes_sent":"56"}"#;
+        let s2 = parse_line(line2);
+        assert_eq!(s2.bytes, 56);
+        assert_eq!(s2.day, "20260101");
+        assert_eq!(s2.path, "/p");
+    }
+
+    #[test]
+    fn nginx_time_to_day() {
+        assert_eq!(day_of_nginx_time("15/Sep/2026:10:00:00"), "20260915");
+        assert_eq!(day_of_nginx_time("9/Feb/2025:1:2:3"), "");
+        assert_eq!(day_of_nginx_time("bad"), "");
+    }
+
+    #[test]
+    fn aggregate_file_is_incremental_and_skips_partial_line() {
+        let dir = std::env::temp_dir().join("zap-traffic-scan-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("access.log");
+        let l1 = r#"{"time_local":"[15/Sep/2026:10:00:00 +0800]","request":"GET /a?x=1 HTTP/1.1","status":"200","body_bytes_sent":"100"}"#;
+        let l2 = r#"{"time_local":"[15/Sep/2026:10:00:01 +0800]","request":"GET /b HTTP/1.1","status":"200","body_bytes_sent":"50"}"#;
+        let l3 = r#"{"time_local":"[15/Sep/2026:10:00:02 +0800]","request":"GET /c HTTP/1.1","status":"200","body_bytes_sent":"7"}"#;
+        let content = format!("{l1}\n{l2}\n{l3}"); // l3 未写完（无换行）
+        std::fs::write(&path, &content).unwrap();
+
+        let (agg, off) = aggregate_file(&path, 0).unwrap();
+        assert_eq!(agg.bytes, 150);
+        assert_eq!(agg.days.get("20260915"), Some(&(150, 2)));
+        assert_eq!(agg.paths.get(&("20260915".into(), "/a".into())), Some(&(1, 100)));
+        let expect_off = (l1.len() + 1 + l2.len() + 1) as u64;
+        assert_eq!(off, expect_off, "未换行的半行不应推进偏移");
+
+        // 补全换行后从上次偏移继续，只统计新行
+        std::fs::write(&path, format!("{content}\n")).unwrap();
+        let (agg2, off2) = aggregate_file(&path, off).unwrap();
+        assert_eq!(agg2.bytes, 7);
+        assert_eq!(agg2.days.get("20260915"), Some(&(7, 1)));
+        assert_eq!(off2, format!("{content}\n").len() as u64);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

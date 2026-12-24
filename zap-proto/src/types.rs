@@ -1463,6 +1463,19 @@ pub enum Request {
     /// 站点日志归档列表（`access.log-YYYYMMDD.gz` / `error.log-YYYYMMDD.gz`）
     #[serde(rename = "site.log_list")]
     SiteLogList { log_root: String },
+    /// 增量解析站点 access.log 供流量统计（root 执行：日志目录归 www:www 770，
+    /// 面板进程 zapadm 读不到，统一经 zapexec 完成）
+    #[serde(rename = "site.log_traffic_scan")]
+    SiteLogTrafficScan {
+        /// 站点日志目录
+        log_root: String,
+        /// 上次解析到的字节偏移
+        #[serde(default)]
+        offset: u64,
+        /// 上次解析时的 inode（变化 = 日志被轮转 / 重建，从 0 重新读）
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        inode: String,
+    },
     /// 读取站点日志（当前日志或归档）尾部行，支持关键词 / 状态码过滤
     #[serde(rename = "site.log_read")]
     SiteLogRead {

@@ -1957,21 +1957,24 @@ pub async fn site_list(claims: ValidatedClaims, Query(q): Query<SiteListQuery>) 
         }
         // 站点文档根 / 日志目录 / 磁盘占用（独立 map，不进入主行 tuple）
         let dirsql = format!(
-            "SELECT id, web_root, log_root, disk_used_bytes, disk_stat_at, traffic_month_bytes \
+            "SELECT id, web_root, log_root, disk_used_bytes, disk_stat_at, \
+                    traffic_month_bytes, traffic_month \
              FROM site WHERE id IN ({}) ORDER BY id",
             ph
         );
-        let mut dirq = sqlx::query_as::<_, (i64, String, String, i64, i64, i64)>(
+        let mut dirq = sqlx::query_as::<_, (i64, String, String, i64, i64, i64, String)>(
             sqlx::AssertSqlSafe(dirsql.as_str()),
         );
         for id in &ids {
             dirq = dirq.bind(id);
         }
-        for (sid, w, l, disk, ds_at, tmon) in dirq.fetch_all(pool).await? {
+        let period = crate::zap::usage::period_now();
+        for (sid, w, l, disk, ds_at, tmon, tmonth) in dirq.fetch_all(pool).await? {
             dir_map.insert(sid, (w, l));
             disk_map.insert(sid, disk);
             disk_stat_map.insert(sid, ds_at);
-            traffic_map.insert(sid, tmon);
+            // 跨月后、下一轮采集重置前的旧月计数按 0 展示
+            traffic_map.insert(sid, if tmonth == period { tmon } else { 0 });
         }
         // 站点扩展档案（类型 / 自定义目录 / upstream / location / SSL 绑定 / TLS 高级）
         let psql2 = format!(
