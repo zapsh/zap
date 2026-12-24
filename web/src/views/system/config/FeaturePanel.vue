@@ -174,7 +174,8 @@ function createSwitch(cfg: {
       cfg.pull()
       ElMessage.success(cfg.savedText(state.enabled))
       // 侧栏立刻重算：点了开关却看着菜单纹丝不动，只会让人怀疑没保存成功。
-      // 动态引入 router 与 stores/user.ts 一致，省得把这个大模块拖进设置页的 chunk。
+      // 动态引入与 stores/user.ts 一致：router 已被 main.ts 静态引入，此处不为分包，
+      // 而是调用时才取模块，规避 store → router → store 的循环依赖。
       const { refreshMenusNow } = await import('@/router')
       await refreshMenusNow()
     } catch (e: any) {

@@ -239,6 +239,10 @@ const enUS: Messages = {
     totpTip:
       'Two-factor authentication is enabled for this account. Enter the 6-digit code shown in your authenticator app.',
     welcome: 'Welcome back',
+    capsLockTip: 'Caps Lock is on — check before typing your password',
+    totpTitle: 'Two-factor authentication',
+    totpSubmit: 'Verify and sign in',
+    backToPassword: 'Back to password sign-in',
     strengthLabel: 'Password strength: ',
     strengthWeak: 'Weak',
     strengthFair: 'Fair',
@@ -6208,8 +6212,10 @@ const enUS: Messages = {
       'Block off-site Referer from directly hotlinking static assets (images/archives) with 403',
     secAntiHotlinkExts: 'Protected extensions',
     // Note: vue-i18n treats literal | as plural delimiter; escape as {'|'} or only the 2nd segment shows
-    secAntiHotlinkExtsPh: "jpg{'|'}jpeg{'|'}png{'|'}gif{'|'}webp{'|'}zip{'|'}rar{'|'}mp4 (empty = built-in default list)",
-    secAntiHotlinkExtsHint: "Pipe-separated, e.g. jpg{'|'}png{'|'}gif; only these extensions are protected",
+    secAntiHotlinkExtsPh:
+      "jpg{'|'}jpeg{'|'}png{'|'}gif{'|'}webp{'|'}zip{'|'}rar{'|'}mp4 (empty = built-in default list)",
+    secAntiHotlinkExtsHint:
+      "Pipe-separated, e.g. jpg{'|'}png{'|'}gif; only these extensions are protected",
     secAntiHotlinkRefs: 'Allowed referers',
     secAntiHotlinkRefsPh: '*.example.com (space-separated, appended after same-site domains)',
     secAntiHotlinkRefsHint:
@@ -6239,7 +6245,8 @@ const enUS: Messages = {
     customRootTip:
       'The selected directory will be used directly as the document root (no default index.html is written and permissions are unchanged).',
     switchToAuto: 'Switch back to auto-create (creates the directory if missing)',
-    autoRootTip: 'Under {prefix}, named after the first domain by default (editable); created automatically if missing.',
+    autoRootTip:
+      'Under {prefix}, named after the first domain by default (editable); created automatically if missing.',
     legacyRootTip:
       'This site current document root {root} is outside the home directory: leave the field above unchanged to keep it, or enter a new directory to migrate the document root into the home directory (files in the old directory are not moved automatically).',
     on: 'On',
@@ -6267,7 +6274,8 @@ const enUS: Messages = {
     certMissTip:
       'The following domains are not covered by this certificate and will trigger warnings over https: {domains}',
     formForceHttps: 'HTTP → HTTPS',
-    forceHttpsTip: 'When enabled, HTTP requests are 301-redirected to HTTPS (certificate must cover the site domains).',
+    forceHttpsTip:
+      'When enabled, HTTP requests are 301-redirected to HTTPS (certificate must cover the site domains).',
     tlsAdvanced: 'TLS Advanced Settings',
     tlsProtocols: 'TLS Protocol Versions',
     notRecommended: ' (not recommended)',

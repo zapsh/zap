@@ -257,6 +257,10 @@ export default {
     totpRequired: '请输入6位数字验证码',
     totpTip: '该账号已启用两步验证，请输入身份验证器中显示的 6 位动态码',
     welcome: '欢迎回来',
+    capsLockTip: '大写锁定已开启，请确认后再输入密码',
+    totpTitle: '两步验证',
+    totpSubmit: '验证并登录',
+    backToPassword: '返回重新输入密码',
     strengthLabel: '密码强度：',
     strengthWeak: '弱',
     strengthFair: '一般',
@@ -836,7 +840,8 @@ export default {
 
     hintTitle: '应用商店安装软件时从此处下载源码包。',
     hintLine1: '国内服务器：mirrors.zap.cn；海外服务器：Cloudflare mirrors.zap.sh。',
-    hintLine2: '离线机房没有外网时，可填 file:///opt/zap-pkg 形式的本地目录，并按相同目录结构预放源码包。',
+    hintLine2:
+      '离线机房没有外网时，可填 file:///opt/zap-pkg 形式的本地目录，并按相同目录结构预放源码包。',
     hintLine3: '改动只对下一次安装生效，正在跑的任务不受影响。',
     source: '下载源',
     sourceHint:
@@ -4352,7 +4357,8 @@ export default {
       rootless: 'rootless',
       composeOff: 'Compose 插件不可用',
       hintMissing: '容器管理依赖宿主机的 Docker 或 Podman，请先安装并确保兼容 socket 可访问。',
-      hintStopped: '容器命令可用，但服务未就绪：Docker 请启动 docker 服务；Podman 请启动 podman system service。',
+      hintStopped:
+        '容器命令可用，但服务未就绪：Docker 请启动 docker 服务；Podman 请启动 podman system service。',
     },
     tabs: {
       containers: '容器',
@@ -6030,7 +6036,8 @@ export default {
     secAntiHotlinkHint: '禁止站外 Referer 直接引用图片/压缩包等静态资源（返回 403）',
     secAntiHotlinkExts: '保护扩展名',
     // 注意：vue-i18n 把字面量 | 当作复数分隔符，必须用 {'|'} 转义，否则只显示第 2 段
-    secAntiHotlinkExtsPh: "jpg{'|'}jpeg{'|'}png{'|'}gif{'|'}webp{'|'}zip{'|'}rar{'|'}mp4（留空=内置默认列表）",
+    secAntiHotlinkExtsPh:
+      "jpg{'|'}jpeg{'|'}png{'|'}gif{'|'}webp{'|'}zip{'|'}rar{'|'}mp4（留空=内置默认列表）",
     secAntiHotlinkExtsHint: "竖线分隔，如 jpg{'|'}png{'|'}gif；仅这些后缀的静态文件受保护",
     secAntiHotlinkRefs: '允许的 Referer',
     secAntiHotlinkRefsPh: '*.example.com（空格分隔，追加到同站域名之后）',

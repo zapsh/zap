@@ -15,10 +15,7 @@ function workspaceVersion(): string {
   const fromEnv = process.env.ZAP_VERSION?.trim()
   if (fromEnv) return fromEnv
   try {
-    const cargo = readFileSync(
-      fileURLToPath(new URL('../Cargo.toml', import.meta.url)),
-      'utf-8',
-    )
+    const cargo = readFileSync(fileURLToPath(new URL('../Cargo.toml', import.meta.url)), 'utf-8')
     return cargo.match(/^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m)?.[1] ?? ''
   } catch {
     return ''
@@ -41,7 +38,7 @@ export default defineConfig(({ mode }) => {
       UnoCSS(),
       AutoImport({
         resolvers: [ElementPlusResolver()],
-        imports:['vue','vue-router','pinia']
+        imports: ['vue', 'vue-router', 'pinia'],
       }),
       Components({
         resolvers: [ElementPlusResolver()],
@@ -68,13 +65,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      host: "0.0.0.0",
+      host: '0.0.0.0',
       port: 5173,
-      allowedHosts: [
-        '.cn',
-        '127.0.0.1',
-        'localhost'
-      ],
+      allowedHosts: ['.cn', '127.0.0.1', 'localhost'],
       proxy: useProxy
         ? {
             '/api': {
@@ -89,10 +82,40 @@ export default defineConfig(({ mode }) => {
     define: {
       // Zap 版本：workspace 统一版本（根 Cargo.toml [workspace.package]），
       // 由 build.sh 通过 ZAP_VERSION 传入（单独构建时自行解析 Cargo.toml）
-      "import.meta.env.VITE_APP_VERSION": JSON.stringify(APP_VERSION),
+      'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
       // Web 版本：前端包自身版本（web/package.json），与 Zap 版本相互独立
-      "import.meta.env.VITE_WEB_VERSION": JSON.stringify(process.env.npm_package_version),
+      'import.meta.env.VITE_WEB_VERSION': JSON.stringify(process.env.npm_package_version),
     },
-   
+    build: {
+      rolldownOptions: {
+        output: {
+          // 只把**首屏必需**的框架与组件库单独成 chunk：它们比业务代码稳定，
+          // 分组后改业务代码时用户不用重下框架部分，也消除主包 >500kB 的告警。
+          // 刻意不做 node_modules 一刀切分组：xterm / codemirror 等是路由懒加载的，
+          // 一旦混进公共 vendor 会被入口连带首屏加载，反而更慢。
+          codeSplitting: {
+            groups: [
+              {
+                name: 'framework',
+                test: /node_modules[\\/](?:vue|vue-router|vue-i18n|pinia|@vue|@intlify|@pinia)[\\/]/,
+                priority: 20,
+              },
+              {
+                // element-plus 的运行时依赖（弹层定位 / 日期 / 校验等）与组件本体分开，
+                // 否则组件本体 + 依赖合成一块会略超 500kB 告警线。
+                name: 'ui-deps',
+                test: /node_modules[\\/](?:@element-plus|@floating-ui|@popperjs|dayjs|lodash-es|lodash-unified|async-validator|memoize-one)[\\/]/,
+                priority: 15,
+              },
+              {
+                name: 'element-plus',
+                test: /node_modules[\\/]element-plus[\\/]/,
+                priority: 10,
+              },
+            ],
+          },
+        },
+      },
+    },
   }
 })

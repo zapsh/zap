@@ -2,6 +2,10 @@
 import type { RouteRecordRaw } from 'vue-router'
 import type { MenuItem } from '@/types/menu'
 
+// Layout 已被 router/index.ts 静态引用、必进入口 chunk，这里直接复用组件对象，
+// 再写 () => import() 不会多切出一块，只会多一条 INEFFECTIVE_DYNAMIC_IMPORT 警告。
+import Layout from '@/layout/index.vue'
+
 // 预加载所有视图组件
 const modules = import.meta.glob('../views/**/*.vue')
 
@@ -14,7 +18,7 @@ const modules = import.meta.glob('../views/**/*.vue')
 function loadComponent(component: string) {
   // 处理布局组件
   if (component === 'Layout') {
-    return () => import('@/layout/index.vue')
+    return Layout
   }
 
   // 处理其他组件
