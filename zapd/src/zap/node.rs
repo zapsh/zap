@@ -185,9 +185,7 @@ pub async fn fetch_top_processes(
     insecure: bool,
 ) -> Result<Vec<Value>, String> {
     let data = api_get(base, token, insecure, "/system/config/processes").await?;
-    if data.get("processes").and_then(|v| v.as_array()).is_none()
-        && data.as_array().is_none()
-    {
+    if data.get("processes").and_then(|v| v.as_array()).is_none() && data.as_array().is_none() {
         return Err("进程接口返回格式异常（缺少 processes 数组）".to_string());
     }
     Ok(parse_top_processes(&data))
@@ -1162,9 +1160,12 @@ mod tests {
         });
         let procs = parse_top_processes(&data);
         assert_eq!(procs.len(), 2);
-        assert_eq!(procs[0], json!({
-            "pid": 20, "name": "python3 app.py", "cpu": 40.8, "memory": 12.3
-        }));
+        assert_eq!(
+            procs[0],
+            json!({
+                "pid": 20, "name": "python3 app.py", "cpu": 40.8, "memory": 12.3
+            })
+        );
         assert_eq!(procs[1]["name"], "/usr/bin/nginx: worker");
         assert_eq!(procs[1]["cpu"], 2.5);
     }
@@ -1172,10 +1173,12 @@ mod tests {
     #[test]
     fn parse_top_processes_keeps_top10_by_cpu_and_accepts_aliases() {
         let items: Vec<Value> = (0..15)
-            .map(|i| json!({
-                "pid": i, "name": format!("p{i}"),
-                "cpu_usage": (i as f64), "memory_usage": 1.0
-            }))
+            .map(|i| {
+                json!({
+                    "pid": i, "name": format!("p{i}"),
+                    "cpu_usage": (i as f64), "memory_usage": 1.0
+                })
+            })
             .collect();
         let procs = parse_top_processes(&json!(items));
         assert_eq!(procs.len(), 10);
